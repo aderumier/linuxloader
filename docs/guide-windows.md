@@ -186,3 +186,51 @@ C:\path\to\linuxloader.exe -g C:\path\to\game -o C:\path\to\configfile\myconfig.
 ## ID4 and ID5 Card Support
 
 Read the guide inside `docs` folder.
+
+## Wheels
+
+Cruis'n Blast reads a wheel and its pedals directly, with force feedback, without any configuration if the wheel has the axes of a Logitech PRO Racing Wheel (steering 0, gas 3, brake 4).
+
+For any other wheel, or to use the wheel's buttons, close the game and run `setup-wheel.bat` once. It asks you to move each control, finds its axis and direction, sends a weak force to find the force's direction, then asks for a button for each of a standard pad's (A, B, X, Y, Start, Select, L1, R1, L2, R2, L3, R3 and the d-pad; Enter skips one). Each game gives them the meaning it gives a gamepad's. The result is kept for all the games in `%LOCALAPPDATA%\linuxloader\wheel.ini`:
+
+```ini
+[Driving]
+Steer = JOY0_AXIS_0
+Gas = JOY0_AXIS_3
+Brake = JOY0_AXIS_4_INVERTED
+
+[Config]
+Wheel_Setup = 1
+Wheel_FFB_Inverted = 0
+Wheel_SDL_Mapping = <written by setup-wheel>
+
+[Buttons]
+A = JOY0_BUTTON_0
+Start = JOY0_BUTTON_9
+Up = JOY0_HAT0_UP
+L2 = NONE
+```
+
+You can also edit this file by hand: add `_INVERTED` to an axis to reverse it. Without this file, the games read the axes from `controls.ini` in the game's folder. `Wheel_SDL_Mapping` is the same mapping for the games with the SDL input layer (the Lindbergh games), to which the wheel is then a gamepad: run `setup-wheel.bat` again rather than editing only `[Buttons]`.
+
+## Two light guns (Raw Thrills games)
+
+The mouse over the game's window is player 1's gun. Every mouse moves the same Windows cursor, so for two guns (GUN4IR, Sinden… in mouse mode) the loader reads each gun on its own through Raw Input. It is on by default; to turn it off (the Windows cursor only), set in `linuxloader.ini`:
+
+```
+[Input]
+ENABLE_RAW_GUNS = 0
+```
+
+The guns are then the first two mice reporting absolute positions (a desktop mouse or touchpad is ignored), sorted by their device names, so each gun keeps its player from one start to the next. To choose which gun is which player instead, the log lists each mouse's device name at startup (`Desktop input: mouse 2: \\?\HID#VID_2341&PID_8042&MI_02#...`): give each player a part of its gun's name, the `VID_xxxx&PID_yyyy` when the guns differ, the whole name for two identical guns (it holds the USB port):
+
+```
+PLAYER_1_GUN = VID_2341&PID_8042
+PLAYER_2_GUN = VID_2341&PID_8043
+```
+
+A mouse named there that moves relatively (a normal mouse) aims with the Windows cursor.
+
+## Webcams (Raw Thrills games)
+
+Cruis'n Blast's player photos use the first webcam Windows sees (through SDL), with no configuration; the game also runs without one. Windows' "Let desktop apps access your camera" setting must be on. The test menu's camera settings (brightness...) have no effect.

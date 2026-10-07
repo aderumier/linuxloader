@@ -15,6 +15,7 @@ namespace CppBridge
 {
 
     void initBridges();
+    void initLibstdcxxBridges();
 
     void *bridgeOperatorNew(size_t size);
     void *bridgeOperatorNewArray(size_t size);

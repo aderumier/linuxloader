@@ -44,6 +44,7 @@ if(CMAKE_SYSTEM_NAME MATCHES "Linux" AND NOT MINGW AND NOT CMAKE_C_COMPILER MATC
         src/loader/mainShared.c
         src/loader/config/iniParser.c
         src/loader/input/sdlInput.c
+        src/loader/input/wheelSetup.c
         src/loader/input/controlIniGen.c
         src/loader/log/log.c
         src/loader/hardware/lindbergh/output.c
@@ -82,6 +83,7 @@ if(CMAKE_SYSTEM_NAME MATCHES "Linux" AND NOT MINGW AND NOT CMAKE_C_COMPILER MATC
     target_link_libraries(segaapi ${PROJECT_SOURCE_DIR}/libs/linux_x86/libFAudio.a)
     target_compile_options(segaapi PRIVATE ${LIBSEGAAPI_C_FLAGS})
 
+
     # linuxloader.so
     set(LINUX_LOADER_SO_LINKER_FLAGS -m32 -Wl,-z,defs -rdynamic -static-libstdc++ -static-libgcc -lc -ldl -lGL -lglut -lX11 -lXcursor -lSDL3 -lSDL3_ttf -lSDL3_image -ludev -lm -lpthread -shared -lstdc++ -nostdlib)
     set(LINUX_LOADER_SO_C_FLAGS -g -fPIC -m32 -mincoming-stack-boundary=2 -Wall -Wno-unused-variable -Wno-unused-function -D_GNU_SOURCE -Wno-format-truncation -Wno-strict-aliasing -Wno-discarded-qualifiers -Wno-stringop-truncation -Wno-format-overflow)
@@ -96,6 +98,7 @@ if(CMAKE_SYSTEM_NAME MATCHES "Linux" AND NOT MINGW AND NOT CMAKE_C_COMPILER MATC
         src/loader/log/*.c
         src/loader/patching/*.c
         src/loader/redirections/*.c
+        src/loader/common/*.c
         src/loader/graphics/shaderWork/*.c
         src/glad/src/gl.c)
 
@@ -126,12 +129,24 @@ elseif(WIN32 OR MINGW OR CMAKE_C_COMPILER MATCHES "mingw")
         src/loader/log/*.c
         src/loader/patching/*.c
         src/loader/redirections/*.c
+        src/loader/common/gamePath.c
+        src/loader/common/alignedCall.c
+        src/loader/common/desktopInput.c
+        src/loader/common/importHook.c
+        src/loader/common/ossDsp.c
+        src/loader/common/nvGl.c
+        src/loader/common/nvProgram.c
+        src/loader/common/sindenGuns.c
+        src/loader/common/gunCrosshair.c
+        src/loader/common/winProfile.c
+        src/loader/common/hostNic.c
         src/loader/graphics/shaderWork/*.c
         src/loader/elfLoader/*.cpp
         src/loader/elfLoader/pthread/*.cpp
         src/glad/src/gl.c
         src/loader/resources/icon.rc
     )
+
 
 
     # Executable target
@@ -144,7 +159,12 @@ elseif(WIN32 OR MINGW OR CMAKE_C_COMPILER MATCHES "mingw")
 
     # Guest code is i386 SysV and needs a 16-byte aligned ESP at every call;
     # MinGW defaults to 4, so both flags are required to realign native->guest calls.
+    # Optimized, as the Linux build (RelWithDebInfo): every libc, file and
+    # thread call of the games goes through the bridges (unoptimized, Hero
+    # of Robots loaded in 29 s on Windows, 20 s with -O2).
     target_compile_options(${PROJECT_NAME} PRIVATE
+        -O2
+        -fno-strict-aliasing
         -mincoming-stack-boundary=2
         -mpreferred-stack-boundary=4
         -Wall
@@ -155,6 +175,9 @@ elseif(WIN32 OR MINGW OR CMAKE_C_COMPILER MATCHES "mingw")
         -Wno-unused-but-set-variable
         -Wimplicit-fallthrough=0
         -Wstrict-aliasing=0
+        # bounded copies that truncate on purpose, as the Linux build's flags
+        -Wno-format-truncation
+        -Wno-stringop-truncation
     )
 
     # 4 MB reserved AND committed: the guest emits no stack probes, so a large
@@ -172,6 +195,7 @@ elseif(WIN32 OR MINGW OR CMAKE_C_COMPILER MATCHES "mingw")
     target_link_libraries(${PROJECT_NAME}
         minhook xdiff -Wl,-Bstatic SDL3 SDL3_ttf SDL3_image FAudio freetype harfbuzz winpthread stdc++ gcc gcc_eh -Wl,-Bdynamic gdi32 winmm ole32 ws2_32 psapi usp10 rpcrt4 setupapi version imm32 hid delayimp iphlpapi
     )
+
 
 else()
     message(WARNING "Unknown platform, doing nothing. Please use Linux or MinGW.")

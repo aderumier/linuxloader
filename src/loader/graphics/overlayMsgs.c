@@ -95,7 +95,6 @@ typedef struct
 } SavedOverlayState;
 
 static bool gInitialized = false;
-static bool gGlesMode = false;
 static OverlaySlot gSlots[MAX_OVERLAY_SLOTS];
 
 static bool gTtfOk = false;
@@ -522,10 +521,12 @@ static void overlayRestoreState(SavedOverlayState *state)
                       state->lastClearColor[2], state->lastClearColor[3]);
     glad_glColorMask(state->lastColorMask[0], state->lastColorMask[1],
                      state->lastColorMask[2], state->lastColorMask[3]);
-    glad_glDrawBuffer((GLenum)state->lastDrawBuffer);
-    glad_glReadBuffer((GLenum)state->lastReadBuffer);
+    // (the buffers are the framebuffers': theirs bound first, a scaled
+    // frame's GL_COLOR_ATTACHMENT0 being no buffer of the window's)
     glad_glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)state->lastReadFbo);
     glad_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, (GLuint)state->lastDrawFbo);
+    glad_glDrawBuffer((GLenum)state->lastDrawBuffer);
+    glad_glReadBuffer((GLenum)state->lastReadBuffer);
     glad_glViewport(state->lastViewport[0], state->lastViewport[1],
                     state->lastViewport[2], state->lastViewport[3]);
 }

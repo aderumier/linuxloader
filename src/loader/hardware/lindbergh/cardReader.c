@@ -234,7 +234,7 @@ size_t cardReaderRead(int fd, void *buf, size_t count)
         return -1;
     }
 
-    int toSend = remaining < count ? remaining : count;
+    int toSend = remaining < (int)count ? remaining : (int)count;
 
     memcpy(buf, &readCmd[fdIdx].sendBuffer[readCmd[fdIdx].sentBytes], toSend);
 
@@ -405,7 +405,7 @@ bool idCardFileExists(const char *folderPath, long expectedSize, bool twoDigits)
 #endif
         }
 
-        if (snprintf(currentFullPath, sizeof(currentFullPath), fmt, folderPath, fileName) >= sizeof(currentFullPath))
+        if (snprintf(currentFullPath, sizeof(currentFullPath), fmt, folderPath, fileName) >= (int)sizeof(currentFullPath))
         {
             fprintf(stderr, "Error: Constructed path for '%s' in folder '%s' is too long.\n", fileName, folderPath);
             continue;
