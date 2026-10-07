@@ -35,6 +35,7 @@
 #include "../common/webcam.h"
 #include "../namco/namcoEs1.h"
 #include "../namco/namcoN2.h"
+#include "../teamplay/teamplay.h"
 #endif
 #include "../resources/font.h"
 #include "../resources/lindberghLogo.h"
@@ -250,6 +251,9 @@ int sharedOpen(const char *pathname, int flags, ...)
         return namcoN2KickbackOpen(_open);
     if (namcoN2CardIsPath(pathname))
         return namcoN2CardOpen(_open);
+    // Teamplay: the MegaJamma board.
+    if (teamplayMjIsPath(pathname))
+        return teamplayMjOpen(_open);
     if (webcamIsPath(pathname))
         return webcamOpen(pathname, flags, mode, _open);
     char pathBuf[PATH_MAX];
@@ -745,6 +749,8 @@ int sharedClose(int fd)
         namcoN2KickbackClose();
     if (namcoN2CardIsFd(fd))
         namcoN2CardClose();
+    if (teamplayMjIsFd(fd))
+        teamplayMjClose();
 #endif
 
 
@@ -810,6 +816,8 @@ ssize_t sharedRead(int fd, void *buf, size_t count)
         return namcoN2KickbackRead(buf, count);
     if (namcoN2CardIsFd(fd))
         return namcoN2CardRead(buf, count);
+    if (teamplayMjIsFd(fd))
+        return teamplayMjRead(buf, count);
 #endif
 
     if (fd < 0)
@@ -1130,6 +1138,8 @@ int sharedIoctl(int fd, unsigned long int request, ...)
         return namcoN2KickbackIoctl(request, argp);
     if (namcoN2CardIsFd(fd))
         return namcoN2CardIoctl(request, argp);
+    if (teamplayMjIsFd(fd))
+        return teamplayMjIoctl(request, argp);
     if (request == SIOCGIFHWADDR && isNamcoEs1Game())
         return namcoEs1HwAddr(fd, argp, _ioctl);
     if (request == SIOCGIFCONF && isNamcoEs1Game())
