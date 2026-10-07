@@ -15,6 +15,9 @@
 #include "../mainShared.h"
 #ifdef _WIN32
 #endif
+#ifdef __linux__
+#include "../teamplay/teamplayGame.h"
+#endif
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -626,7 +629,15 @@ int initConfig(const char *configFilePath)
     setDefaultValues(&config);
 
     config.crc32 = partialElfCrc;
-    if (detectGame(config.crc32) != 0)
+    if (detectGame(config.crc32) != 0
+#ifdef __linux__
+        // A game's helper process, not a game (see teamplayGame.h).
+        && !teamplayGetGameBySoundDaemonCrc(partialElfCrc)
+#endif
+#ifdef _WIN32
+        // A FreeBSD game, run as such (see freebsd/fbsdWin.h).
+#endif
+    )
     {
         log_error("Unsure what game with CRC 0x%X is. Please submit this new game to the GitHub repository: "
                  "https://github.com/lindbergh-loader/lindbergh-loader/issues/"
