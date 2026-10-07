@@ -7,6 +7,7 @@
 #include <ctype.h>
 
 #include "config.h"
+#include "../common/sindenGuns.h"
 #include "gameData.h"
 #include "../graphics/gpuVendor.h"
 #include "../log/log.h"
@@ -345,6 +346,29 @@ static void getString(const IniConfig *ini, const char *section, const char *key
     }
 }
 
+// Light gun games: the shooting games but those with fixed blasters or a
+// wheel (Galaga Assault, Counter Strike NEO, Wheel of Fortune).
+static int isLightGunGame(const EmulatorConfig *config)
+{
+    switch (config->crc32)
+    {
+        return 0;
+    }
+    return config->gameType == SHOOTING;
+}
+
+// BORDER_ENABLED = AUTO: on in the light gun games when a Sinden is plugged.
+static int borderAuto(const EmulatorConfig *config)
+{
+    int guns;
+    if (!isLightGunGame(config))
+        return 0;
+    guns = sindenGunsPlugged();
+    if (guns)
+        log_info("Gun border on: %d Sinden gun mouse%s plugged (BORDER_ENABLED = AUTO)", guns, guns > 1 ? "s" : "");
+    return guns > 0;
+}
+
 void applyIniConfig(EmulatorConfig *config, const IniConfig *ini)
 {
     // [Display]
@@ -390,6 +414,10 @@ void applyIniConfig(EmulatorConfig *config, const IniConfig *ini)
     }
 #endif
     config->displayIndex = getInt(ini, "Display", "DISPLAY_INDEX", config->displayIndex);
+    // AUTO, or not set: on in gun games when a Sinden is plugged (Windows).
+    if (isAuto(ini, "Display", "BORDER_ENABLED"))
+        config->borderEnabled = borderAuto(config);
+    else
         config->borderEnabled = getInt(ini, "Display", "BORDER_ENABLED", config->borderEnabled);
     config->rotateVertical = getInt(ini, "Display", "ROTATE_VERTICAL", config->rotateVertical);
     getString(ini, "Display", "BEZEL", config->bezel, MAX_PATH_LENGTH);
@@ -631,6 +659,7 @@ int initConfig(const char *configFilePath)
     if (ini == NULL)
     {
         log_warn("Cannot open or parse %s, using default values.", filePath);
+        config.borderEnabled = borderAuto(&config);
         return 1;
     }
 

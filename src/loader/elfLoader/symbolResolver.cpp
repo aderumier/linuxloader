@@ -113,6 +113,7 @@ static char *libcStrrchr(const char *s, int c) { return const_cast<char *>(strrc
 static char *libcStrstr(const char *s, const char *find) { return const_cast<char *>(strstr(s, find)); }
 static char *libcStrpbrk(const char *s, const char *accept) { return const_cast<char *>(strpbrk(s, accept)); }
 
+extern "C" void *glImportFront(const char *name);
 
 SymbolResolver::SymbolResolver()
 {
@@ -743,6 +744,13 @@ void *SymbolResolver::ResolveSymbol(const std::string &symbolName, std::string *
 
     // A GL function the loader has no bridge for: the ICD's, on first call
     // (Namco ES1's glUniform*, glStencil*Separate...).
+    if (void *front = glImportFront(symbolName.c_str()))
+    {
+        log_info("Symbol %s: the ICD's, fetched on its first call", symbolName.c_str());
+        if (outModuleName)
+            *outModuleName = "GL front";
+        return front;
+    }
 
     log_info("Symbol not found: %s. Generating crash stub.", symbolName.c_str());
     if (outModuleName)
