@@ -198,6 +198,7 @@ typedef enum
     SEGA_TYPE_3,
     NAMCO_NA_JV,
     NAMCO_ES1_JAMMA,
+    NAMCO_FCA_1,
     NO_JVS_IO
 } JVSIOType;
 
@@ -332,6 +333,7 @@ typedef struct
     int touchCursorHeight;
     int mj4EnabledAtT;
     int enableNetworkPatches;
+    int linkedPlay; // [Network] LINKED_PLAY: Namco N2 cabinets linked on the LAN
     char idIpSeat1[16];
     char idIpSeat2[16];
     char nicName[20];
