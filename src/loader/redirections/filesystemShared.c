@@ -32,15 +32,35 @@
 #include "../rawthrills/rawthrills.h"
 #include "../common/ossDsp.h"
 #include "../common/webcam.h"
+#include "../globalvr/gvr.h"
+#endif
+#ifdef _WIN32
+#include "../common/webcam.h"
+#endif
+#if defined(__linux__) || defined(_WIN32)
 #include "../namco/namcoEs1.h"
 #include "../namco/namcoN2.h"
+#endif
 #include "../common/gamePath.h"
 #include "../teamplay/teamplay.h"
+#ifndef PATH_MAX
+#define PATH_MAX 260
 #endif
 #include "../resources/font.h"
 #include "../resources/lindberghLogo.h"
 #include "../log/log.h"
 #include "filesystemShared.h"
+#ifdef _WIN32
+// The game's sockets (elfLoader/networkBridge.cpp).
+int bridgeIsSocket(int fd);
+#ifdef _WIN32
+SOCKET bridgeSocketHandle(int fd);
+int bridgeSocketFd(SOCKET s);
+#endif
+long bridgeSocketRead(int fd, void *buffer, size_t count);
+long bridgeSocketWrite(int fd, const void *buffer, size_t count);
+int bridgeSocketClose(int fd);
+#endif
 
 #ifdef __linux__
 #include <dlfcn.h>
@@ -302,7 +322,7 @@ int sharedOpen(const char *pathname, int flags, ...)
 
     // Raw Thrills: OSS sound device and cabinet paths.
     if (ossDspIsPath(pathname))
-        return ossDspOpen();
+        return ossDspOpen(flags);
     // Namco: the JVS I/O board's serial port.
     if (namcoEs1JvsIsPath(pathname))
         return namcoEs1JvsOpen(_open);
@@ -312,11 +332,16 @@ int sharedOpen(const char *pathname, int flags, ...)
         return namcoN2KickbackOpen(_open);
     if (namcoN2CardIsPath(pathname))
         return namcoN2CardOpen(_open);
+    // Global VR: the GFXIO board.
+    if (gvrGfxioIsPath(pathname))
+        return gvrGfxioOpen(_open);
     if (webcamIsPath(pathname))
         return webcamOpen(pathname, flags, mode, _open);
 #endif
 #ifdef _WIN32
     // Global VR: the GFXIO board (Puck Off).
+    if (gvrGfxioIsPath(pathname))
+        return gvrGfxioOpen(_open);
 #endif
     // Teamplay: the MegaJamma board.
     if (teamplayMjIsPath(pathname))
@@ -337,6 +362,8 @@ int sharedOpen(const char *pathname, int flags, ...)
     if (randomIsPath(pathname))
         return randomOpen();
     // Raw Thrills: the OSS sound device (Big Buck Safari's).
+    if (ossDspIsPath(pathname))
+        return ossDspOpen(flags);
     // IGS: its mixer (common/ossDsp.c).
 #endif
     char pathBuf[PATH_MAX];
@@ -851,8 +878,12 @@ int sharedClose(int fd)
         namcoN2KickbackClose();
     if (namcoN2CardIsFd(fd))
         namcoN2CardClose();
+    if (gvrGfxioIsFd(fd))
+        gvrGfxioClose();
 #endif
 #ifdef _WIN32
+    if (gvrGfxioIsFd(fd))
+        gvrGfxioClose();
 #endif
     if (teamplayMjIsFd(fd))
         teamplayMjClose();
@@ -946,10 +977,14 @@ ssize_t sharedRead(int fd, void *buf, size_t count)
         return namcoN2KickbackRead(buf, count);
     if (namcoN2CardIsFd(fd))
         return namcoN2CardRead(buf, count);
+    if (gvrGfxioIsFd(fd))
+        return gvrGfxioRead(buf, count);
 #endif
     if (teamplayMjIsFd(fd))
         return teamplayMjRead(buf, count);
 #ifdef _WIN32
+    if (gvrGfxioIsFd(fd))
+        return gvrGfxioRead(buf, count);
     if (bridgeIsSocket(fd))
         return bridgeSocketRead(fd, buf, count);
     if (linuxEventIsFd(fd))
@@ -1290,6 +1325,8 @@ int sharedIoctl(int fd, unsigned long int request, ...)
         return 0;
 #ifdef _WIN32
     // Global VR: the GFXIO board (Puck Off).
+    if (gvrGfxioIsFd(fd))
+        return gvrGfxioIoctl(request, argp);
 #endif
 
 #ifdef __linux__
@@ -1318,6 +1355,8 @@ int sharedIoctl(int fd, unsigned long int request, ...)
         return namcoN2KickbackIoctl(request, argp);
     if (namcoN2CardIsFd(fd))
         return namcoN2CardIoctl(request, argp);
+    if (gvrGfxioIsFd(fd))
+        return gvrGfxioIoctl(request, argp);
     if (request == SIOCGIFHWADDR && isNamcoEs1Game())
         return namcoEs1HwAddr(fd, argp, _ioctl);
     if (request == SIOCGIFCONF && isNamcoEs1Game())
