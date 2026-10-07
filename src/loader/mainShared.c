@@ -176,6 +176,9 @@ uint32_t cleanElfCRC32[] = {
     0x3AAA3FDE, // Raw Thrills | Terminator Salvation game (v01.25.00)
     0xE4F872E2, // Raw Thrills | Big Buck World game (v1.20)
     0xB780EA0D, // Raw Thrills | Wheel of Fortune game (g3 engine)
+    0x8BF7BA80, // Raw Thrills | Deal or No Deal game (v01.07.06)
+    0x708F3420, // Raw Thrills | Deal or No Deal UK game (v01.06.06 UK)
+    0x8A29AA07, // Raw Thrills | Deal or No Deal Deluxe game (v01.18.00.NJS)
 };
 
 int cleanElfCRC32Count = sizeof(cleanElfCRC32) / sizeof(uint32_t);
