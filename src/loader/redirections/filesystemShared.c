@@ -35,6 +35,7 @@
 #include "../namco/namcoEs1.h"
 #include "../namco/namcoN2.h"
 #include "../common/gamePath.h"
+#include "../teamplay/teamplay.h"
 #endif
 #include "../resources/font.h"
 #include "../resources/lindberghLogo.h"
@@ -317,6 +318,9 @@ int sharedOpen(const char *pathname, int flags, ...)
 #ifdef _WIN32
     // Global VR: the GFXIO board (Puck Off).
 #endif
+    // Teamplay: the MegaJamma board.
+    if (teamplayMjIsPath(pathname))
+        return teamplayMjOpen(_open);
 #ifdef _WIN32
     // Namco: the JVS I/O board's serial port, the steering boards (the
     // cabinet's, emulated; the game's opens of them never reach the disk).
@@ -850,6 +854,8 @@ int sharedClose(int fd)
 #endif
 #ifdef _WIN32
 #endif
+    if (teamplayMjIsFd(fd))
+        teamplayMjClose();
 #ifdef _WIN32
     if (bridgeIsSocket(fd))
         return bridgeSocketClose(fd);
@@ -941,6 +947,8 @@ ssize_t sharedRead(int fd, void *buf, size_t count)
     if (namcoN2CardIsFd(fd))
         return namcoN2CardRead(buf, count);
 #endif
+    if (teamplayMjIsFd(fd))
+        return teamplayMjRead(buf, count);
 #ifdef _WIN32
     if (bridgeIsSocket(fd))
         return bridgeSocketRead(fd, buf, count);
@@ -1380,6 +1388,8 @@ int sharedIoctl(int fd, unsigned long int request, ...)
     if (request == 0x4014563c && isNamcoEs1Game())
         return 0;
 #endif
+    if (teamplayMjIsFd(fd))
+        return teamplayMjIoctl(request, argp);
 
     if (fd == (int)hooks[EEPROM])
     {
@@ -1553,6 +1563,38 @@ int sharedSelect(int nfds, fd_set *readfds, fd_set *writefds, fd_set *exceptfds,
     // codes with select() on stdin (a pipe here): readable once the pipe has
     // bytes or is closed, within the timeout (Winsock's select takes no
     // pipes; 0 every time, it never read a code and played nothing).
+    if (isTeamplayGame() && readfds && nfds > 0 && linuxFdIsSet(nfds, 0, readfds))
+    {
+        HANDLE in = (HANDLE)_get_osfhandle(0);
+        LARGE_INTEGER freq, start, now;
+        QueryPerformanceFrequency(&freq);
+        QueryPerformanceCounter(&start);
+        double limit = timeout ? timeout->tv_sec + timeout->tv_usec / 1e6 : -1.0;
+        for (;;)
+        {
+            DWORD avail = 0;
+            BOOL ok = PeekNamedPipe(in, NULL, 0, NULL, &avail, NULL);
+            if (!ok || avail > 0)
+            {
+                // Only fd 0 is reported (the daemon asks for no other).
+                unsigned long *bits = (unsigned long *)readfds;
+                for (int w = 0; w < (nfds + LINUX_NFDBITS - 1) / LINUX_NFDBITS; w++)
+                    bits[w] = 0;
+                bits[0] = 1UL;
+                if (writefds)
+                    memset(writefds, 0, (size_t)((nfds + LINUX_NFDBITS - 1) / LINUX_NFDBITS) * sizeof(unsigned long));
+                if (exceptfds)
+                    memset(exceptfds, 0, (size_t)((nfds + LINUX_NFDBITS - 1) / LINUX_NFDBITS) * sizeof(unsigned long));
+                return 1;
+            }
+            QueryPerformanceCounter(&now);
+            if (limit >= 0.0 && (double)(now.QuadPart - start.QuadPart) / (double)freq.QuadPart >= limit)
+                break;
+            Sleep(limit == 0.0 ? 0 : 1);
+        }
+        memset(readfds, 0, (size_t)((nfds + LINUX_NFDBITS - 1) / LINUX_NFDBITS) * sizeof(unsigned long));
+        return 0;
+    }
     // The emulated /dev/dsp (SDL 1.2's OSS driver, static in the IGS games,
     // waits for it to be writable, and turns the sound off after 10 s
     // without): always writable, its writes block as the device's do.
