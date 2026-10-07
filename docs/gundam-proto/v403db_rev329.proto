@@ -1,0 +1,20 @@
+// v403db_rev329.proto, rebuilt from the descriptor in the binary (tools/proto-from-binary.py)
+
+package v403db;
+
+import "v403db_common.proto";
+
+message V403REQ_PilotUpdateSortieId {
+  required v403db.RequestHeader header = 1;
+  required uint32 pilot_id = 2;
+  required string sortie_id = 3;
+}
+
+message V403RES_PilotUpdateSortieId {
+  required v403db.ResponseHeader header = 1;
+}
+
+enum ProtocolVersions_rev329 {
+  PROTOCOL_VERSION_REV329 = 20140526;
+}
+
