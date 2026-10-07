@@ -31,10 +31,11 @@
 #include <limits.h>
 #endif
 #include "../rawthrills/rawthrills.h"
-#include "../common/gamePath.h"
 #include "../common/ossDsp.h"
 #include "../common/webcam.h"
 #include "../namco/namcoEs1.h"
+#include "../namco/namcoN2.h"
+#include "../common/gamePath.h"
 #include "../resources/font.h"
 #include "../resources/lindberghLogo.h"
 #include "../log/log.h"
@@ -306,6 +307,10 @@ int sharedOpen(const char *pathname, int flags, ...)
         return namcoEs1JvsOpen(_open);
     if (namcoEs1KickbackIsPath(pathname))
         return namcoEs1KickbackOpen(_open);
+    if (namcoN2KickbackIsPath(pathname))
+        return namcoN2KickbackOpen(_open);
+    if (namcoN2CardIsPath(pathname))
+        return namcoN2CardOpen(_open);
     if (webcamIsPath(pathname))
         return webcamOpen(pathname, flags, mode, _open);
 #endif
@@ -319,6 +324,10 @@ int sharedOpen(const char *pathname, int flags, ...)
         return namcoEs1JvsOpen(_open);
     if (pathname && namcoEs1KickbackIsPath(pathname))
         return namcoEs1KickbackOpen(_open);
+    if (pathname && namcoN2KickbackIsPath(pathname))
+        return namcoN2KickbackOpen(_open);
+    if (pathname && namcoN2CardIsPath(pathname))
+        return namcoN2CardOpen((int (*)(const char *, int, ...))_open);
     if (pathname && webcamIsPath(pathname))
         return webcamOpen(pathname, flags, mode, (int (*)(const char *, int, ...))_open);
     if (randomIsPath(pathname))
@@ -834,6 +843,10 @@ int sharedClose(int fd)
         namcoEs1JvsClose();
     if (namcoEs1KickbackIsFd(fd))
         namcoEs1KickbackClose();
+    if (namcoN2KickbackIsFd(fd))
+        namcoN2KickbackClose();
+    if (namcoN2CardIsFd(fd))
+        namcoN2CardClose();
 #endif
 #ifdef _WIN32
 #endif
@@ -850,6 +863,10 @@ int sharedClose(int fd)
         namcoEs1JvsClose();
     if (namcoEs1KickbackIsFd(fd))
         namcoEs1KickbackClose();
+    if (namcoN2KickbackIsFd(fd))
+        namcoN2KickbackClose();
+    if (namcoN2CardIsFd(fd))
+        namcoN2CardClose();
 #endif
 
 
@@ -919,6 +936,10 @@ ssize_t sharedRead(int fd, void *buf, size_t count)
         return namcoEs1JvsRead(buf, count);
     if (namcoEs1KickbackIsFd(fd))
         return namcoEs1KickbackRead(buf, count);
+    if (namcoN2KickbackIsFd(fd))
+        return namcoN2KickbackRead(buf, count);
+    if (namcoN2CardIsFd(fd))
+        return namcoN2CardRead(buf, count);
 #endif
 #ifdef _WIN32
     if (bridgeIsSocket(fd))
@@ -931,6 +952,10 @@ ssize_t sharedRead(int fd, void *buf, size_t count)
         return namcoEs1JvsRead(buf, count);
     if (namcoEs1KickbackIsFd(fd))
         return namcoEs1KickbackRead(buf, count);
+    if (namcoN2KickbackIsFd(fd))
+        return namcoN2KickbackRead(buf, count);
+    if (namcoN2CardIsFd(fd))
+        return namcoN2CardRead(buf, count);
     // stdin when it is the console: nobody types into it, and a game's
     // console read (Counter Strike NEO's server, select() then read(0) each
     // frame) waited there for Enter. Nothing, as from Linux's terminal.
@@ -1138,6 +1163,10 @@ ssize_t sharedWrite(int fd, const void *buf, size_t count)
         return namcoEs1JvsWrite(buf, count);
     if (namcoEs1KickbackIsFd(fd))
         return namcoEs1KickbackWrite(buf, count);
+    if (namcoN2KickbackIsFd(fd))
+        return namcoN2KickbackWrite(buf, count);
+    if (namcoN2CardIsFd(fd))
+        return namcoN2CardWrite(buf, count);
 #endif
 #ifdef _WIN32
     if (bridgeIsSocket(fd))
@@ -1150,6 +1179,10 @@ ssize_t sharedWrite(int fd, const void *buf, size_t count)
         return namcoEs1JvsWrite(buf, count);
     if (namcoEs1KickbackIsFd(fd))
         return namcoEs1KickbackWrite(buf, count);
+    if (namcoN2KickbackIsFd(fd))
+        return namcoN2KickbackWrite(buf, count);
+    if (namcoN2CardIsFd(fd))
+        return namcoN2CardWrite(buf, count);
 #endif
 
     // void *addr = __builtin_return_address(0);
@@ -1273,6 +1306,10 @@ int sharedIoctl(int fd, unsigned long int request, ...)
         return namcoEs1JvsIoctl(request, argp);
     if (namcoEs1KickbackIsFd(fd))
         return namcoEs1KickbackIoctl(request, argp);
+    if (namcoN2KickbackIsFd(fd))
+        return namcoN2KickbackIoctl(request, argp);
+    if (namcoN2CardIsFd(fd))
+        return namcoN2CardIoctl(request, argp);
     if (request == SIOCGIFHWADDR && isNamcoEs1Game())
         return namcoEs1HwAddr(fd, argp, _ioctl);
     if (request == SIOCGIFCONF && isNamcoEs1Game())
@@ -1300,6 +1337,16 @@ int sharedIoctl(int fd, unsigned long int request, ...)
 #endif
 #ifdef _WIN32
     // The Namco games' sockets: FIONBIO and FIONREAD are Winsock's.
+    if ((isNamcoEs1Game() || isNamcoN2Game()) && (request == 0x5421 || request == 0x541b) && argp)
+    {
+        u_long value = request == 0x5421 ? (u_long)*(int *)argp : 0;
+        if (ioctlsocket(bridgeSocketHandle(fd), request == 0x5421 ? FIONBIO : FIONREAD, &value) == 0)
+        {
+            if (request == 0x541b)
+                *(int *)argp = (int)value;
+            return 0;
+        }
+    }
     if (ossDspIsFd(fd))
         return ossDspIoctl(request, argp);
     if (webcamIsFd(fd))
@@ -1308,6 +1355,10 @@ int sharedIoctl(int fd, unsigned long int request, ...)
         return namcoEs1JvsIoctl(request, argp);
     if (namcoEs1KickbackIsFd(fd))
         return namcoEs1KickbackIoctl(request, argp);
+    if (namcoN2KickbackIsFd(fd))
+        return namcoN2KickbackIoctl(request, argp);
+    if (namcoN2CardIsFd(fd))
+        return namcoN2CardIoctl(request, argp);
     if (request == SIOCGIFHWADDR && isNamcoEs1Game())
         return namcoEs1HwAddr(fd, argp, NULL);
     // The interface list and eth0's addresses: the game's own (Linux's
