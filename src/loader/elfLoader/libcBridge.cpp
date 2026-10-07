@@ -7,6 +7,7 @@ extern "C"
 #include "../redirections/filesystemShared.h"
 #include "memoryManager.hpp"
 #include "libcBridge.hpp"
+#include "../common/webcam.h"
 #include "../redirections/libcShared.h"
 #include "../log/log.h"
 #include "gccBridge.hpp"
@@ -80,6 +81,8 @@ int llPreciseSleeps;
 
 
 // (rtBridge.cpp: on its ITIMER_REAL timer)
+extern "C" unsigned int bridgeAlarm(unsigned int seconds);
+extern "C" int bridgeSigsuspend(const void *mask);
 // sigaltstack: accepted, the old one none (the signals the loader delivers
 // run on the thread's own stack; Mono sets one up for its stack overflows)
 static int bridgeSigaltstack(const void *stack, void *old)
@@ -315,6 +318,8 @@ namespace LibcBridge
         MAP("sigemptyset", bridgeSigemptyset);
         MAP("sigaction", bridgeSigaction);
         MAP("setrlimit", bridgeStubSuccess);
+        MAP("alarm", bridgeAlarm);
+        MAP("sigsuspend", bridgeSigsuspend);
         MAP("sigaltstack", bridgeSigaltstack);
         MAP("qsort", bridgeQsort);
         MAP("poll", bridgePoll);
@@ -2260,6 +2265,11 @@ namespace LibcBridge
                   (long long)offset);
 
         // A webcam's buffer: already mapped.
+        if (!(flags & L_MAP_ANONYMOUS) && webcamIsFd(fd))
+        {
+            void *mapped = webcamMmap(fd, (unsigned int)offset);
+            return mapped ? mapped : L_MAP_FAILED;
+        }
 
         if (flags & L_MAP_ANONYMOUS)
         {
@@ -2293,6 +2303,8 @@ namespace LibcBridge
     {
         log_trace("Intercepted munmap: addr=%p, len=%zu", addr, length);
         // It stays the webcam's until the device is closed.
+        if (webcamIsMapped(addr))
+            return 0;
         if (VirtualFree(addr, 0, MEM_RELEASE))
         {
             return 0;
@@ -2551,6 +2563,13 @@ namespace LibcBridge
         for (int i = 0; i < nfds; i++)
         {
             fds[i].revents = 0;
+            if (randomIsFd((int)fds[i].fd) && (fds[i].events & linuxPollin))
+            {
+                fds[i].revents = linuxPollin;
+                ready++;
+            }
+            else if (bridgeIsSocket((int)fds[i].fd))
+                sockets++;
         }
         if (!sockets)
             return ready;

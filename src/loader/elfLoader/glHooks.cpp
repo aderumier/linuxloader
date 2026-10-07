@@ -11,6 +11,7 @@
 #include "../log/log.h"
 #include "../graphics/shaderPatches.h"
 #include "../graphics/glxBridge.h"
+#include "../rawthrills/rawthrills.h"
 // Namco ES1 (namco/namcoEs1.h has no C++ guard).
 #include "../patching/patchResolution.h"
 #include "loader/config/config.h"
