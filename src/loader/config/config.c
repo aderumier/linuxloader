@@ -1,3 +1,6 @@
+#ifndef _WIN32
+#include "../common/xScreenSize.h"
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -9,6 +12,12 @@
 #include "../log/log.h"
 #include "iniParser.h"
 #include "../mainShared.h"
+#ifdef _WIN32
+#endif
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
 
 EmulatorConfig config = {0};
 
@@ -181,6 +190,7 @@ void setDefaultValues(EmulatorConfig *cfg)
     strcpy(cfg->idIpSeat1, "");
     strcpy(cfg->idIpSeat2, "");
     strcpy(cfg->nicName, "");
+    cfg->cabinetNumber = 0;
     strcpy(cfg->or2IP, "");
     strcpy(cfg->or2Netmask, "");
     strcpy(cfg->IpCab1, "");
@@ -196,9 +206,17 @@ void setDefaultValues(EmulatorConfig *cfg)
     cfg->gameGroup = GROUP_UNKNOWN;
     cfg->skipOutrunCabinetCheck = 0;
     cfg->borderEnabled = 0;
+    cfg->rotateVertical = 0;
+    strcpy(cfg->bezel, "bezel.png");
+    cfg->bezelEnabled = -1;
     cfg->whiteBorderPercentage = 0.02f;
     cfg->blackBorderPercentage = 0.0f;
     cfg->inputMode = 1;
+    // Windows: two light guns read each on its own through Raw Input (the
+    // system cursor stays player 1's until both have aimed at the screen).
+    cfg->enableRawGuns = 1;
+    strcpy(cfg->player1Gun, "");
+    strcpy(cfg->player2Gun, "");
     cfg->enableCrosshairs = 0;
     cfg->gsevoCrosshairAlwaysOn = 0;
     cfg->gsevoCrosshairAlwaysOff = 0;
@@ -343,8 +361,39 @@ void applyIniConfig(EmulatorConfig *config, const IniConfig *ini)
         config->height = ((config->width * nativeHeight / nativeWidth) + 1) & ~1;
     config->boostRenderRes = getInt(ini, "Display", "BOOST_RENDER_RES", config->boostRenderRes);
     config->fullscreen = getInt(ini, "Display", "FULLSCREEN", config->fullscreen);
+#ifdef _WIN32
+    // Full screen without WIDTH and HEIGHT: the screen's own resolution (its
+    // display mode, not the size Windows' scaling shows a program), as the
+    // 64-bit loader does.
+    if (config->fullscreen && autoWidth && autoHeight)
+    {
+        DEVMODEA mode = {.dmSize = sizeof(mode)};
+        if (EnumDisplaySettingsA(NULL, ENUM_CURRENT_SETTINGS, &mode) && mode.dmPelsWidth && mode.dmPelsHeight)
+        {
+            config->width = (int)mode.dmPelsWidth;
+            config->height = (int)mode.dmPelsHeight;
+        }
+    }
+#else
+    // On X: the X screen's size, the game drawn at it, the window made full
+    // screen by the window manager (a plain window of that size is fitted
+    // under a desktop's panels: GNOME's top bar); at its own size it sat in
+    // a corner.
+    if (config->fullscreen && autoWidth && autoHeight)
+    {
+        int w, h;
+        if (xScreenSize(&w, &h))
+        {
+            config->width = w;
+            config->height = h;
+        }
+    }
+#endif
     config->displayIndex = getInt(ini, "Display", "DISPLAY_INDEX", config->displayIndex);
-    config->borderEnabled = getInt(ini, "Display", "BORDER_ENABLED", config->borderEnabled);
+        config->borderEnabled = getInt(ini, "Display", "BORDER_ENABLED", config->borderEnabled);
+    config->rotateVertical = getInt(ini, "Display", "ROTATE_VERTICAL", config->rotateVertical);
+    getString(ini, "Display", "BEZEL", config->bezel, MAX_PATH_LENGTH);
+    config->bezelEnabled = getInt(ini, "Display", "BEZEL_ENABLED", config->bezelEnabled);
 	config->whiteBorderPercentage = getFloat(ini, "Display", "WHITE_BORDER_PERCENTAGE", config->whiteBorderPercentage * 100.0f) / 100.0f;
 	config->blackBorderPercentage = getFloat(ini, "Display", "BLACK_BORDER_PERCENTAGE", config->blackBorderPercentage * 100.0f) / 100.0f;
     config->keepAspectRatio = getInt(ini, "Display", "KEEP_ASPECT_RATIO", config->keepAspectRatio);
@@ -359,6 +408,7 @@ void applyIniConfig(EmulatorConfig *config, const IniConfig *ini)
         else if (strcmp(scalingFilterStr, "linear") == 0)
             config->scalingFilterNearest = 0;
     }
+    config->seats = getInt(ini, "Display", "SEATS", config->seats);
     config->hideCursor = getInt(ini, "Display", "HIDE_CURSOR", config->hideCursor);
     config->fpsLimiter = getInt(ini, "Display", "FPS_LIMITER_ENABLED", config->fpsLimiter);
     config->fpsTarget = getFloat(ini, "Display", "FPS_TARGET", config->fpsTarget);
@@ -367,6 +417,9 @@ void applyIniConfig(EmulatorConfig *config, const IniConfig *ini)
 
     // [Input]
     config->inputMode = getInt(ini, "Input", "INPUT_MODE", config->inputMode);
+    config->enableRawGuns = getInt(ini, "Input", "ENABLE_RAW_GUNS", config->enableRawGuns);
+    getString(ini, "Input", "PLAYER_1_GUN", config->player1Gun, sizeof(config->player1Gun));
+    getString(ini, "Input", "PLAYER_2_GUN", config->player2Gun, sizeof(config->player2Gun));
 
     // [Emulation]
     const char *regionRaw = getValue(ini, "Emulation", "REGION");
@@ -466,6 +519,7 @@ void applyIniConfig(EmulatorConfig *config, const IniConfig *ini)
     getString(ini, "Network", "ID_IP_SEAT_1", config->idIpSeat1, 16);
     getString(ini, "Network", "ID_IP_SEAT_2", config->idIpSeat2, 16);
     getString(ini, "Network", "NIC_NAME", config->nicName, 20);
+    config->cabinetNumber = getInt(ini, "Network", "CABINET_NUMBER", config->cabinetNumber);
     getString(ini, "Network", "OR2_IPADDRESS", config->or2IP, 16);
     getString(ini, "Network", "OR2_NETMASK", config->or2Netmask, 16);
     getString(ini, "Network", "IP_CAB1", config->IpCab1, 16);

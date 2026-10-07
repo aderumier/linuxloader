@@ -81,6 +81,7 @@ struct timespec {
 // Mutex (CRITICAL_SECTION + recursive support)
 typedef struct PthreadMutexInternal {
     CRITICAL_SECTION    cs;
+    CONDITION_VARIABLE  available;      // Normal mutex gate (not recursive)
     int                 type;           // NORMAL, RECURSIVE, ERRORCHECK
     volatile DWORD      owner_thread;   // For ERRORCHECK
     volatile int        lock_count;     // For ERRORCHECK
@@ -92,6 +93,7 @@ typedef struct PthreadMutexInternal {
 // Condition Variable
 typedef struct PthreadCondInternal {
     CONDITION_VARIABLE  cv;
+    CRITICAL_SECTION    wait_guard;     // Atomic normal-mutex release and wait
     int                 clock_id;       // CLOCK_REALTIME or CLOCK_MONOTONIC
     volatile int        initialized;
 } PthreadCondInternal;
@@ -144,6 +146,7 @@ typedef struct PthreadAttrInternal {
     size_t  stack_size;
     int     sched_policy;
     int     sched_priority;
+    void   *stack_addr; // (pthread_getattr_np's: the thread's stack, lowest address)
 } PthreadAttrInternal;
 
 // Mutex attribute
@@ -208,6 +211,7 @@ public:
     static PthreadThreadInternal* FindThread(uint32_t linux_tid);
     static PthreadThreadInternal* FindThreadByWinId(DWORD win_tid);
     static void                     DestroyThread(uint32_t linux_tid);
+    static void                     BindCurrentThread(uint32_t linux_tid);
     static uint32_t                 GetCurrentLinuxTid();
 
 private:
@@ -218,6 +222,21 @@ private:
 // ============================================================
 // Utility 
 // ============================================================
+
+// A CLOCK_MONOTONIC deadline -> Windows milliseconds: the clock is the
+// performance counter, as the loader's clock_gettime gives it.
+inline DWORD MonotonicTimespecToMilliseconds(const struct timespec* ts) {
+    if (!ts) return INFINITE;
+    LARGE_INTEGER freq, now;
+    QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&now);
+    int64_t nowNs = (int64_t)(now.QuadPart / freq.QuadPart) * 1000000000LL +
+                    (int64_t)((now.QuadPart % freq.QuadPart) * 1000000000LL / freq.QuadPart);
+    int64_t target = (int64_t)ts->tv_sec * 1000000000LL + ts->tv_nsec;
+    if (target <= nowNs) return 0;
+    int64_t ms = (target - nowNs + 999999) / 1000000;
+    return ms >= 0xFFFFFFFFLL ? INFINITE : (DWORD)ms;
+}
 
 // Linux timespec -> Windows milliseconds
 inline DWORD TimespecToMilliseconds(const struct timespec* ts) {

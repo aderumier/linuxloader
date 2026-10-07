@@ -16,11 +16,11 @@
 extern HMODULE hGlDLL; 
 
 GLADapiproc gladGlLoader(const char* name) {
-    GLADapiproc proc = (GLADapiproc)GetProcAddress(hGlDLL, name);
+    GLADapiproc proc = (GLADapiproc)(void (*)(void))GetProcAddress(hGlDLL, name);
     if (proc) return proc;
 
     typedef PROC(WINAPI* PFNWGLGETPROCADDRESS)(LPCSTR);
-    PFNWGLGETPROCADDRESS wglGPA = (PFNWGLGETPROCADDRESS)GetProcAddress(hGlDLL, "wglGetProcAddress");
+    PFNWGLGETPROCADDRESS wglGPA = (PFNWGLGETPROCADDRESS)(void (*)(void))GetProcAddress(hGlDLL, "wglGetProcAddress");
     
     if (wglGPA)
         return (GLADapiproc)wglGPA(name);

@@ -9,6 +9,9 @@
 #include <X11/Xlib.h>
 #include <GL/glx.h>
 #endif
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 #include <glad/gl.h>
 #include <SDL3/SDL.h>
@@ -17,6 +20,7 @@
 #include <SDL3_image/SDL_image.h>
 #include <stdbool.h>
 #include <unistd.h>
+#include "../input/trackball.h"
 
 #include "blitStretching.h"
 #include "../config/config.h"
@@ -30,6 +34,9 @@
 #include "../resources/icon.h"
 #include "../log/log.h"
 #include "sdlCalls.h"
+#ifdef _WIN32
+#include "x11Bridge.h"
+#endif
 #include "../input/wiimoteEvdev.h"
 
 extern uint32_t gId;
@@ -55,7 +62,9 @@ int glutInitialized = 0;
 bool isFullScreen = false;
 bool sdlFontInit = false;
 SDL_Renderer *fontRenderer;
-TTF_Font *font;
+// glutBitmapCharacter's font (glutBridge.c), not "font": an exported global
+// of that name would take the place of Allegro's in a game's copy of it.
+TTF_Font *glutBitmapFont;
 
 void GLAPIENTRY openglDebugCallback(GLenum source, GLenum type, GLuint id, GLenum severity, GLsizei length, const GLchar *message,
                                     const void *userParam)
@@ -95,7 +104,7 @@ int initSDL()
         if (gWidth > 640)
             fontSize = fontSize * (((float)gWidth / 640.0f) + ((float)gHeight / 480.0f)) / 2.0f;
 
-        font = TTF_OpenFontIO(rw, 1, fontSize);
+        glutBitmapFont = TTF_OpenFontIO(rw, 1, fontSize);
         fontRenderer = SDL_CreateRenderer(g_SdlWindow, "");
     }
     return 0;
@@ -126,6 +135,10 @@ SDL_DisplayID getTargetDisplayID()
 void startSDL()
 {
     creatingWindow = true;
+    // The Raw Thrills glut games on Windows (Big Buck Safari) open their
+    // window through the GLUT bridge without the Lindbergh path's initSDL.
+    if (!SDL_WasInit(SDL_INIT_VIDEO) && initSDL() != 0)
+        exit(EXIT_FAILURE);
     SDL_DisplayID targetDisplay = getTargetDisplayID();
 
     const SDL_DisplayMode *displayMode = SDL_GetCurrentDisplayMode(targetDisplay);
@@ -219,6 +232,20 @@ void startSDL()
     // against it and drop frames.
     if (getConfig()->fpsLimiter)
         SDL_GL_SetSwapInterval(0);
+
+#ifdef _WIN32
+    {
+        extern void glxBridgeWinContextReady(void);
+        glxBridgeWinContextReady();
+    }
+    // Loaded by the GPU detection on the Lindbergh path, which the Raw
+    // Thrills glut games skip.
+    if (!glad_glClear)
+    {
+        extern GLADapiproc gladGlLoader(const char *);
+        gladLoadGL((GLADloadfunc)gladGlLoader);
+    }
+#endif
 
     if (getConfig()->showDebugMessages)
     {
@@ -356,6 +383,52 @@ SDL_Window *getSDLWindow()
     return g_SdlWindow;
 }
 
+#ifdef _WIN32
+static HWND windowHandle(void)
+{
+    return g_SdlWindow ? (HWND)SDL_GetPointerProperty(SDL_GetWindowProperties(g_SdlWindow),
+                                                      SDL_PROP_WINDOW_WIN32_HWND_POINTER, NULL)
+                       : NULL;
+}
+#endif
+
+// A window's title, size and position are changed by messages its thread
+// handles: from another thread the call waits for that thread. WMMT5DX+
+// swaps on a render thread while its main thread, the window's, waits on
+// that thread: a deadlock (no first frame).
+bool sdlOnWindowThread(void)
+{
+#ifdef _WIN32
+    HWND hwnd = windowHandle();
+    return !hwnd || GetWindowThreadProcessId(hwnd, NULL) == GetCurrentThreadId();
+#else
+    return true;
+#endif
+}
+
+void sdlResizeWindow(int width, int height)
+{
+    if (!g_SdlWindow)
+        return;
+#ifdef _WIN32
+    if (!sdlOnWindowThread())
+    {
+        // (SWP_ASYNCWINDOWPOS: posted to the window's thread, no wait)
+        int w, h;
+        SDL_GetWindowSize(g_SdlWindow, &w, &h);
+        if (w == width && h == height)
+            return;
+        HWND hwnd = windowHandle();
+        RECT r = {0, 0, width, height};
+        AdjustWindowRectEx(&r, (DWORD)GetWindowLongW(hwnd, GWL_STYLE), FALSE, (DWORD)GetWindowLongW(hwnd, GWL_EXSTYLE));
+        SetWindowPos(hwnd, NULL, 0, 0, r.right - r.left, r.bottom - r.top,
+                     SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+        return;
+    }
+#endif
+    SDL_SetWindowSize(g_SdlWindow, width, height);
+}
+
 SDL_GLContext getSDLContext()
 {
     return g_SdlContext;
@@ -375,10 +448,10 @@ void sdlQuit()
 
     if (TTF_WasInit())
     {
-        if (font)
+        if (glutBitmapFont)
         {
-            TTF_CloseFont(font);
-            font = NULL;
+            TTF_CloseFont(glutBitmapFont);
+            glutBitmapFont = NULL;
         }
         TTF_Quit();
     }
@@ -403,15 +476,73 @@ void sdlQuit()
     exit(0);
 }
 
+#ifdef _WIN32
+// An SDL key as an X keysym (the keys a game's X keyboard has: Skycurser's).
+static unsigned long sdlKeyToKeysym(SDL_Keycode key)
+{
+    if (key >= 0x20 && key < 0x7f)
+        return (unsigned long)key;
+    if (key >= SDLK_F1 && key <= SDLK_F12)
+        return 0xffbe + (unsigned long)(key - SDLK_F1);
+    switch (key)
+    {
+    case SDLK_UP: return 0xff52;
+    case SDLK_DOWN: return 0xff54;
+    case SDLK_LEFT: return 0xff51;
+    case SDLK_RIGHT: return 0xff53;
+    case SDLK_RETURN: return 0xff0d;
+    case SDLK_ESCAPE: return 0xff1b;
+    case SDLK_BACKSPACE: return 0xff08;
+    case SDLK_TAB: return 0xff09;
+    case SDLK_LSHIFT: return 0xffe1;
+    case SDLK_RSHIFT: return 0xffe2;
+    case SDLK_LCTRL: return 0xffe3;
+    case SDLK_RCTRL: return 0xffe4;
+    case SDLK_LALT: return 0xffe9;
+    case SDLK_RALT: return 0xffea;
+    case SDLK_HOME: return 0xff50;
+    case SDLK_END: return 0xff57;
+    case SDLK_PAGEUP: return 0xff55;
+    case SDLK_PAGEDOWN: return 0xff56;
+    case SDLK_INSERT: return 0xff63;
+    case SDLK_DELETE: return 0xffff;
+    default: return 0;
+    }
+}
+#endif
+
 void pollEvents()
 {
     SDL_Event event;
+    trackballApplyCapture(g_SdlWindow);
     while (SDL_PollEvent(&event))
     {
 #ifdef __linux__
         if (event.type == SDL_WIIMOTION_EVENT)
             processSdlEvent(&event);
 #endif
+#ifdef _WIN32
+        // The window's keys as X key events, for the games reading them from
+        // X (on once one asks: graphics/x11Bridge.c).
+        if ((event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_KEY_UP) && !event.key.repeat)
+            x11KeyEvent(event.type == SDL_EVENT_KEY_DOWN, sdlKeyToKeysym(event.key.key),
+                        ((event.key.mod & SDL_KMOD_SHIFT) ? 1u : 0u) | ((event.key.mod & SDL_KMOD_CTRL) ? 4u : 0u) |
+                            ((event.key.mod & SDL_KMOD_ALT) ? 8u : 0u));
+#endif
+        // A trackball's motion and buttons (see input/trackball.h); on
+        // Windows too (Rockin' Bowl-O-Rama, Go Go Strike).
+        if (event.type == SDL_EVENT_MOUSE_MOTION)
+        {
+            // Fractions of a count are kept for the next motion: a
+            // high-resolution mouse moving slowly would lose them all.
+            static float restX, restY;
+            float x = restX + event.motion.xrel, y = restY + event.motion.yrel;
+            restX = x - (int)x;
+            restY = y - (int)y;
+            trackballAdd((int)x, (int)y);
+        }
+        else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_BUTTON_UP)
+            trackballSetButton(event.button.button, event.button.down);
         switch (event.type)
         {
             case SDL_EVENT_KEY_DOWN:

@@ -504,7 +504,6 @@ void bridgeglViewport(GLint x, GLint y, GLsizei width, GLsizei height)
     {
         if (width > gWidth || height > gHeight)
         {
-            void *addr = __builtin_return_address(0);
             width = gWidth;
             height = gHeight;
         }
@@ -2284,14 +2283,22 @@ void outrunLensFlareFix()
     setVariable(0x080ea17a + idx, (size_t)&lensFlareHorizFadeMargin); // 450.0 fade margin H
 }
 
+// A float's bits (memcpy: a read through a uint32_t pointer is undefined).
+static uint32_t floatBits(float f)
+{
+    uint32_t u;
+    memcpy(&u, &f, sizeof(u));
+    return u;
+}
+
 void sprSetPrintFont(int a)
 {
     float scale = 1.0 * or2FontScaling[a].scale;
-    setVariable(0x080cdf9e, *(uint32_t *)&scale);
+    setVariable(0x080cdf9e, floatBits(scale));
     fontSelected = a;
     sprSetPrintFontOri(a);
     scale = 1.0;
-    setVariable(0x080cdf9e, *(uint32_t *)&scale);
+    setVariable(0x080cdf9e, floatBits(scale));
 }
 
 void sprSetFontScale(float a, float b)

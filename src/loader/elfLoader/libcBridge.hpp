@@ -21,6 +21,16 @@ extern "C" {
 #include <windows.h>
 #include <locale.h>
 
+// Linux i386's struct timespec (MinGW's has a 64-bit time_t: 16 bytes).
+#ifndef LINUX_TIMESPEC_DEFINED
+#define LINUX_TIMESPEC_DEFINED
+struct linux_timespec
+{
+    int32_t tv_sec;
+    int32_t tv_nsec;
+};
+#endif
+
 struct tm32
 {
     int tm_sec;
@@ -49,6 +59,7 @@ namespace LibcBridge
 {
     void initBridges();
     int bridgeSetjmp(int *env);
+    void bridgeLongjmp(int *env, int val);
 
     // STDIO interceptions
     int bridgePrintf(const char *format, ...);
@@ -78,10 +89,11 @@ namespace LibcBridge
     int bridgeUtime(const char *filename, const struct linux_utimbuf *times);
     int bridgeUsleep(uint32_t microseconds);
     int bridgeSleep(uint32_t seconds);
-    int bridgeNanosleep(const struct timespec *req, struct timespec *rem);
-    int bridgeClockGettime(int clk_id, struct timespec *tp);
+    int bridgeNanosleep(const struct linux_timespec *req, struct linux_timespec *rem);
+    int bridgeClockGettime(int clk_id, struct linux_timespec *tp);
     time_t bridgeMktime(struct tm *tm);
-    struct tm32 *bridgeGmtime_R(const time_t *timep, struct tm32 *result);
+    struct tm32 *bridgeGmtime_R(const int32_t *timep, struct tm32 *result);
+    struct tm32 *bridgeGmtime(const int32_t *timep);
     size_t bridgeStrftime(char *s, size_t maxsize, const char *format, const struct tm *timeptr);
     void bridgeFtime(struct timeb *tp);
     double bridgeDifftime(time_t time1, time_t time2);
@@ -105,6 +117,12 @@ namespace LibcBridge
     char *bridgeSetlocale(int category, const char *locale);
     void *bridgeNewlocale(int category_mask, const char *locale, void *base);
     void bridgeFreelocale(void *loc);
+    void *bridgeDuplocale(void *loc);
+    int bridgeStrcollL(const char *s1, const char *s2, void *loc);
+    size_t bridgeStrxfrmL(char *dest, const char *src, size_t n, void *loc);
+    char *bridgeNlLanginfoL(int item, void *loc);
+    size_t bridgeStrftimeL(char *s, size_t maxsize, const char *format, const struct tm *timeptr, void *loc);
+    size_t bridgeWcsftimeL(uint32_t *s, size_t maxsize, const uint32_t *format, const struct tm *timeptr, void *loc);
     void *bridgeUselocale(void *loc);
     struct lconv *bridgeLocaleconv(void);
 
@@ -114,6 +132,9 @@ namespace LibcBridge
 
     char *bridgeGettext(const char *msgid);
     char *bridgeDgettext(const char *domainname, const char *msgid);
+    char *bridgeDcgettext(const char *domainname, const char *msgid, int category);
+    char *bridgeBindtextdomain(const char *domainname, const char *dirname);
+    char *bridgeTextdomain(const char *domainname);
 
     void *bridgeVectorData(void *vec_this);
     void *bridgeOstreamString(void *ostream_this, const char *str);
@@ -131,6 +152,33 @@ namespace LibcBridge
 
     int bridgeSysctl(int *name, u_int namelen, void *oldp, size_t *oldlenp, void *newp, size_t newlen);
     int bridgeStubSuccess();
+    int bridgeSetrlimit(int resource, const void *rlim);
+    void bridgeSrandTraced(unsigned int seed);
+    long bridgeRandom(void);
+    int bridgeRand(void);
+    struct passwd;
+    struct passwd *bridgeGetpwuid(unsigned int uid);
+    struct passwd *bridgeGetpwnam(const char *name);
+    struct passwd *bridgeGetpwent(void);
+    void bridgeSetpwent(void);
+    struct group;
+    struct group *bridgeGetgrnam(const char *name);
+    struct group *bridgeGetgrgid(unsigned int gid);
+    void bridgeEndpwent(void);
+    void bridgeEndgrent(void);
+    int bridgeGeteuid(void);
+    int bridgeUname(void *name);
+    int bridgeExecl(const char *path, const char *arg, ...);
+    int bridgeExecvp(const char *file, const char *const *argv);
+    int bridgeChown(const char *path, unsigned int uid, unsigned int gid);
+    int bridgeDup2(int oldfd, int newfd);
+    int bridgeSymlink(const char *target, const char *linkpath);
+    int bridgeMkfifo(const char *path, int mode);
+    int bridgeSnprintfChk(char *s, size_t n, int flag, size_t destlen, const char *format, ...);
+    int bridgeFprintfChk(FILE *stream, int flag, const char *format, ...);
+    void *bridgeMemcpyChk(void *dest, const void *src, size_t n, size_t destsz);
+    void bridgeLongjmpChk(void *env, int val);
+    void bridgeStackChkFail(void);
 
     int bridgeSyslog(int priority, const char *format, ...);
     void bridgeOpenlog(const char *ident, int option, int facility);
@@ -143,10 +191,11 @@ namespace LibcBridge
     int bridgeDaemon(int nochdir, int noclose);
     int bridgeExeclp(const char *file, const char *arg, ...);
     int bridgeRand_r(unsigned int *seedp);
-    long bridgeRandom(void);
     int bridgeKill(int pid, int sig);
     int bridgeWait(int *wstatus);
     int bridgeRaise(int sig);
+    int bridgePipe(int *fds);
+    int bridgePipe2(int *fds, int flags);
     int bridgePoll(struct pollfd *fds, int nfds, int timeout);
     void bridgeQsort(void *base, size_t nmemb, size_t size, int (*compar)(const void *, const void *));
     void *bridgeBsearch(const void *key, const void *base, size_t nmemb, size_t size, int (*compar)(const void *, const void *));
@@ -156,6 +205,14 @@ namespace LibcBridge
     int bridgeSigemptyset(void *set);
     int bridgeSigaction(int signum, const struct linux_sigaction *act, struct linux_sigaction *oldact);
     int bridgeNice(int inc);
+    int bridgeSdlBuildAudioCvt(void *cvt, int srcFormat, int srcChannels, int srcRate, int dstFormat, int dstChannels,
+                               int dstRate);
+    int bridgeSdlConvertAudio(void *cvt);
+    void *bridgeSdlLoadWavRw(void *src, int freesrc, void *spec, uint8_t **audioBuf, uint32_t *audioLen);
+    void bridgeSdlFreeWav(uint8_t *audioBuf);
+    void *bridgeSdlLoadObject(const char *sofile);
+    void *bridgeSdlLoadFunction(void *handle, const char *name);
+    void bridgeSdlUnloadObject(void *handle);
 
     // Wide char memory and string functions
     int bridgeWmemcmp(const uint32_t *s1, const uint32_t *s2, size_t n);

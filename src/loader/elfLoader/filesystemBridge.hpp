@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <stdint.h>
 #include <string>
+#include <vector>
 #include <windows.h>
 
 #ifndef _DIRENT_H
@@ -33,9 +34,15 @@ struct DIR_Impl
     HANDLE hFind;
     WIN32_FIND_DATAA findData;
     struct linux_dirent ent;
+    struct linux_dirent64 ent64; // readdir64's
     bool first_read;
     bool finished;
     std::string path;
+    std::string search; // FindFirstFile's pattern (rewinddir)
+    // a listing from the directory cache (filesystemBridge.cpp): no hFind,
+    // findData filled from it
+    std::vector<WIN32_FIND_DATAA> cached;
+    size_t cachedNext = 0;
 };
 
 #endif
@@ -111,11 +118,14 @@ struct linux_stat_ver3
     uint32_t __unused5;
 };
 
+#ifndef LINUX_TIMESPEC_DEFINED
+#define LINUX_TIMESPEC_DEFINED
 struct linux_timespec
 {
     int32_t tv_sec;
     int32_t tv_nsec;
 };
+#endif
 
 struct linux_stat64_safe
 {
@@ -177,6 +187,10 @@ namespace FileSystemBridge
     size_t bridgeWritev(int fd, const struct iovec *iov, int iovcnt);
     ssize_t bridgeReadv(int fd, const struct iovec *iov, int iovcnt);
     int bridgeDup(int fd);
+    // POSIX AIO (librt), done at once: glibc's i386 struct aiocb.
+    int bridgeAioRead(void *aiocb);
+    int bridgeAioError(const void *aiocb);
+    int bridgeAioSuspend(const void *const list[], int count, const void *timeout);
     extern "C" int bridgeFsync(int fd);
     extern "C" int bridgeFdatasync(int fd);
     extern "C" void bridgeSync(void);
@@ -197,9 +211,14 @@ extern "C"
 
     void *bridgeOpendir(const char *name);
     struct linux_dirent *bridgeReaddir(void *dirp);
+    struct linux_dirent64 *bridgeReaddir64(void *dirp);
+    void bridgeRewinddir(void *dirp);
     int bridgeReaddir_r(void *dirp, struct linux_dirent *entry, struct linux_dirent **result);
     int bridgeReaddir64_r(void *dirp, struct linux_dirent64 *entry, struct linux_dirent64 **result);
     int bridgeClosedir(void *dirp);
+    int bridgeScandir(const char *name, struct linux_dirent ***namelist, int (*filter)(const struct linux_dirent *),
+                      int (*compar)(const struct linux_dirent **, const struct linux_dirent **));
+    int bridgeAlphasort(const struct linux_dirent **a, const struct linux_dirent **b);
 
     int bridgeUnlink(const char *pathname);
     int bridgeRename(const char *oldpath, const char *newpath);
@@ -214,4 +233,12 @@ extern "C"
     int bridgeFxstat64(int ver, int fd, struct linux_stat64 *buf);
     int bridgeXmknod(int ver, const char *path, unsigned int mode, void *dev);
     int bridgeFcntl(int fd, int cmd, ...);
+    int bridgeStat64(const char *path, struct linux_stat64 *buf);
+    int bridgeFstat64(int fd, struct linux_stat64 *buf);
+    int bridgePread64(int fd, void *buf, unsigned int count, long long offset);
+    int bridgePwrite64(int fd, const void *buf, unsigned int count, long long offset);
+    int bridgeFtruncate64(int fd, long long length);
+    int bridgeFchmod(int fd, int mode);
+    int bridgeFchown(int fd, unsigned int uid, unsigned int gid);
+    int bridgeUtimes(const char *path, const void *times);
 }; // namespace FileSystemBridge
