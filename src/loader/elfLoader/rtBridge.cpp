@@ -54,7 +54,9 @@
 
 // The loader's emulated semaphore (pthreadSemaphore.cpp), as the game's sem_t.
 extern "C" int emuSemTrywait(void *sem);
+extern "C" int isNamcoEs1Game(void);
 extern "C" int namcoEs1DropCommand(const char *command);
+extern "C" const char *namcoEs1CommandOutput(const char *command);
 
 extern "C" int sharedOpen(const char *pathname, int flags, ...);
 
@@ -659,6 +661,8 @@ namespace RtBridge
         // clear only the pointer, never the struct behind it.
         if (result)
             *result = NULL;
+        if (!result || !isNamcoEs1Game())
+            return L_EAI_NONAME;
 
         const LinuxAddrinfo *linuxHints = (const LinuxAddrinfo *)hints;
         struct addrinfo winHints = {};
