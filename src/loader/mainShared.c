@@ -174,6 +174,7 @@ uint32_t cleanElfCRC32[] = {
     0xAB70901C, // DVP-5020  | vf5
     0x6BAA510D, // DVP-5020  | vf5 | Ver 6.000
     0x3AAA3FDE, // Raw Thrills | Terminator Salvation game (v01.25.00)
+    0xE4F872E2, // Raw Thrills | Big Buck World game (v1.20)
 };
 
 int cleanElfCRC32Count = sizeof(cleanElfCRC32) / sizeof(uint32_t);

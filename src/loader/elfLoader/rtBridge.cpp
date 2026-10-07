@@ -1689,10 +1689,22 @@ namespace RtBridge
         return -1;
     }
 
-    void *bridgeOggSyncBuffer(void *state)
+    // A buffer all the same: the g3 engine's player (Big Buck World) copies
+    // the movie into it unchecked, as it reads on to the movie's end.
+    void *bridgeOggSyncBuffer(void *state, long size)
     {
+        static void *buffer;
+        static long bufferSize;
         (void)state;
-        return NULL;
+        if (size > bufferSize)
+        {
+            void *bigger = realloc(buffer, size);
+            if (!bigger)
+                return NULL;
+            buffer = bigger;
+            bufferSize = size;
+        }
+        return buffer;
     }
 
     long bridgeOggSyncWrote(void *state, long size)

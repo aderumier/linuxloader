@@ -195,6 +195,7 @@ void SymbolResolver::InitSearchPaths(const std::string &libraryPathParam, const 
             std::string depsDir = m_ExeDir + "\\ll-deps";
             m_LibrarySearchPaths.push_back(depsDir);
             m_DllSearchBase = depsDir;
+            m_DepsDir = depsDir;
             log_info("Added library search path (deps dir): %s", depsDir.c_str());
 
             std::wstring depsDirW(depsDir.begin(), depsDir.end());
@@ -414,9 +415,14 @@ void SymbolResolver::LoadNeededLibrary(const std::string &linuxName)
 
     std::string fullPath = targetName;
     bool found = false;
+    // The game's own libogg and libtheora before ll-deps' (their builds have
+    // functions of their own), whatever their file's version.
+    const bool depsLast = targetName == "libogg.so.0" || targetName == "libtheora.so.0";
 
     for (const auto &searchPath : m_LibrarySearchPaths)
     {
+        if (depsLast && searchPath == m_DepsDir)
+            continue;
         std::string candidatePath = searchPath + "\\" + targetName;
         std::ifstream testFile(candidatePath.c_str());
         if (testFile.good())
@@ -449,6 +455,8 @@ void SymbolResolver::LoadNeededLibrary(const std::string &linuxName)
     // libogg.so.0.5.2), as ld.so's symlink would name it.
     for (size_t i = 0; !found && i < m_LibrarySearchPaths.size(); i++)
     {
+        if (depsLast && m_LibrarySearchPaths[i] == m_DepsDir)
+            continue;
         WIN32_FIND_DATAA data;
         std::string pattern = m_LibrarySearchPaths[i] + "\\" + targetName + ".*";
         HANDLE h = FindFirstFileA(pattern.c_str(), &data);
@@ -474,6 +482,17 @@ void SymbolResolver::LoadNeededLibrary(const std::string &linuxName)
             f.close();
             found = true;
             fullPath = targetName;
+        }
+    }
+
+    if (!found && depsLast && !m_DepsDir.empty())
+    {
+        std::string candidatePath = m_DepsDir + "\\" + targetName;
+        if (std::ifstream(candidatePath.c_str()).good())
+        {
+            found = true;
+            fullPath = candidatePath;
+            log_info("Found library %s in the loader's own: %s", targetName.c_str(), m_DepsDir.c_str());
         }
     }
 
