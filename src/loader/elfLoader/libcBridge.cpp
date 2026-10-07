@@ -40,6 +40,12 @@ extern "C" SOCKET bridgeSocketHandle(int fd);
 
 extern "C"
 {
+    void *arcade_registry_new(void);
+    int arcade_registry_load(void *handle);
+    const char *arcade_registry_read(void *handle, const char *key);
+    int arcade_registry_write(void *handle, const char *key, const char *value);
+    int arcade_registry_commit(void *handle);
+    void arcade_registry_free(void *handle);
 }
 
 #define MAP(name, func) SymbolResolver::GetInstance().RegisterVTable(name, reinterpret_cast<void *>(func))
@@ -368,6 +374,12 @@ namespace LibcBridge
         MAP("kswap_collect", sharedKswap_collect);
 
         // libarcaderegistry.so.1 (Namco ES1: Gundam), built into the loader
+        MAP("arcade_registry_new", arcade_registry_new);
+        MAP("arcade_registry_load", arcade_registry_load);
+        MAP("arcade_registry_read", arcade_registry_read);
+        MAP("arcade_registry_write", arcade_registry_write);
+        MAP("arcade_registry_commit", arcade_registry_commit);
+        MAP("arcade_registry_free", arcade_registry_free);
 
         MAP("glob64", bridgeGlob);
         MAP("glob", bridgeGlob);
