@@ -19,6 +19,7 @@
 #include "webcam.h"
 #include "../log/log.h"
 #include "../rawthrills/rawthrills.h"
+#include "../namco/namcoEs1.h"
 
 #define VIDEO_PREFIX "/dev/video"
 #define MAX_HANDLES 16
@@ -161,6 +162,8 @@ int webcamIsPath(const char *path)
     const char *n = path + sizeof(VIDEO_PREFIX) - 1;
 
     // (the Namco ES1 games: WMMT5DX+'s player photo, /dev/video0)
+    if (!(isRawThrillsGame() || isNamcoEs1Game()) || strncmp(path, VIDEO_PREFIX, sizeof(VIDEO_PREFIX) - 1) || !*n)
+        return 0;
     for (; *n; n++)
         if (*n < '0' || *n > '9')
             return 0;
