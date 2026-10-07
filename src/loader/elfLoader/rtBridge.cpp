@@ -54,6 +54,7 @@
 
 // The loader's emulated semaphore (pthreadSemaphore.cpp), as the game's sem_t.
 extern "C" int emuSemTrywait(void *sem);
+extern "C" int isTeamplayGame(void);
 extern "C" int isNamcoEs1Game(void);
 extern "C" int namcoEs1DropCommand(const char *command);
 extern "C" const char *namcoEs1CommandOutput(const char *command);
@@ -154,6 +155,86 @@ namespace RtBridge
         return LibcBridge::bridgePclose(stream);
     }
 
+    FILE *bridgeRtPopen(const char *command, const char *type)
+    {
+        // A Teamplay game's sound daemon (./stvsnd) fed through a pipe: run
+        // as a second loader process. Should it not start, the game gets a
+        // sink instead (it exits with 'sndPlay prob' when popen fails).
+        if (isTeamplayGame() && command && type && type[0] == 'w' && !strncmp(command, "./", 2))
+        {
+            // Its own loader process, on the game's folder, the daemon's
+            // command as the program to run; its stdin is this pipe. Its
+            // settings: [LL_SOUND_INI] (no guns), else the defaults.
+            char exe[MAX_PATH], dir[MAX_PATH], line[3 * MAX_PATH + 512];
+            const char *ini = getenv("LL_SOUND_INI");
+            if (GetModuleFileNameA(NULL, exe, sizeof(exe)) && GetCurrentDirectoryA(sizeof(dir), dir))
+            {
+                // cmd.exe /c drops the outer quotes: the whole line is quoted once more.
+                if (ini && *ini)
+                    snprintf(line, sizeof(line), "\"\"%s\" -c \"%s\" -g \"%s\" \"%s\"\"", exe, ini, dir, command + 2);
+                else
+                    snprintf(line, sizeof(line), "\"\"%s\" -g \"%s\" \"%s\"\"", exe, dir, command + 2);
+                log_info("Teamplay: sound daemon: %s", line);
+                fflush(stdout);
+                fflush(stderr);
+                // LL_SOUND_TRACE: the daemon (only) traces its exceptions.
+                int trace = getenv("LL_SOUND_TRACE") != NULL;
+                if (trace)
+                    _putenv("ROXOR_TRACE=1");
+                FILE *pipe = _popen(line, "wb");
+                if (trace)
+                    _putenv("ROXOR_TRACE=");
+                if (pipe)
+                    return pipe;
+                log_warn("Teamplay: cannot start the sound daemon, no sound");
+            }
+            FILE *sink = fopen("NUL", "wb");
+            if (sink)
+                return sink;
+        }
+        // The Namco ES1 games' root commands (WMMT4's ethtool, traceroute,
+        // date...): not run, the output they would print (the cabinet's link
+        // up, its router a hop away), else none (namcoEs1.c).
+        if (isNamcoEs1Game() && command && type && namcoEs1DropCommand(command))
+        {
+            const char *output = namcoEs1CommandOutput(command);
+            FILE *out = tmpfile();
+            log_info("Namco: popen %s answered", command);
+            if (out)
+            {
+                if (output && type[0] == 'r')
+                    fputs(output, out);
+                rewind(out);
+                std::lock_guard<std::mutex> guard(answeredLock);
+                answered.insert(out);
+                return out;
+            }
+        }
+        if (!isRawThrillsGame())
+            return LibcBridge::bridgePopen(command, type);
+        char buf[4096];
+        const char *cmd = rtRedirectCommand(command, buf, sizeof(buf));
+        log_info("Intercepted popen: %s %s", cmd, type);
+        if (!strncmp(cmd, "sha1sum ", 8) && type[0] == 'r')
+        {
+            FILE *out = sha1sumOutput(cmd);
+            if (out)
+                return out;
+        }
+        // The kernel release for the info screen (g6's SysInfoKernel):
+        // Windows has no uname. The cabinets' Ubuntu 14.04 kernel.
+        if (!strcmp(cmd, "uname -r") && type[0] == 'r')
+        {
+            FILE *out = tmpfile();
+            if (out)
+            {
+                fputs("3.13.0-24-generic\n", out);
+                rewind(out);
+                return out;
+            }
+        }
+        return popen(cmd, type);
+    }
 
     int bridgeRtSystem(const char *command)
     {
@@ -3435,6 +3516,7 @@ namespace RtBridge
         // libstdc++'s (the native one), libgcc's C personality only runs
         // cleanups and never catches (every throw would terminate).
 
+        MAP("popen", bridgeRtPopen);
         MAP("pclose", bridgeRtPclose);
         MAP("system", bridgeRtSystem);
 
