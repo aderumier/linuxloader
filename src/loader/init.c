@@ -21,6 +21,7 @@
 #if defined(__linux__)
 #include "rawthrills/rawthrills.h"
 #endif
+#include "teamplay/teamplay.h"
 
 #if defined(__linux__)
 #include "input/evdevInput.h"
@@ -256,6 +257,12 @@ void initMain(char *configPath, char *controlsPath)
     if (initResolutionPatches() != 0)
         exit(1);
     log_info("Resolution patches initialized");
+
+    // Teamplay games run as the Lindbergh glut games do; their cabinet's
+    // checks are hooked here, before the hooks are enabled (see
+    // teamplay/teamplay.c).
+    if (isTeamplayGame() && teamplayInit() != 0)
+        exit(1);
 
     if (MH_EnableHook(MH_ALL_HOOKS) != MH_OK)
     {
