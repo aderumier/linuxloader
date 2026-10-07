@@ -110,6 +110,13 @@ LONG CALLBACK myVectoredHandler(PEXCEPTION_POINTERS ExceptionInfo)
                     return EXCEPTION_CONTINUE_EXECUTION;
                 }
             }
+            // Deal or No Deal's parallel port panel: in %dx,%al / out %al,%dx
+            // (a privileged instruction) on 0x378..0x37a. One byte.
+            else if ((pint[0] == 0xEC || pint[0] == 0xEE) &&
+                     rtDondPortIo(pint[0] == 0xEC, (uint16_t)(ctx->Edx & 0xFFFF), (uint32_t *)&ctx->Eax)) {
+                ctx->Eip += 1;
+                return EXCEPTION_CONTINUE_EXECUTION;
+            }
             // Any other port, as on Linux: writes dropped, reads all ones
             // (Deal or No Deal writes 0x78 to port 0xff at boot, its
             // dond_outp arguments swapped).
