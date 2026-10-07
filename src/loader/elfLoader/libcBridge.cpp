@@ -79,6 +79,7 @@ extern "C"
 extern "C" int llPreciseSleeps;
 int llPreciseSleeps;
 
+extern "C" int namcoEs1DropCommand(const char *command);
 
 // (rtBridge.cpp: on its ITIMER_REAL timer)
 extern "C" unsigned int bridgeAlarm(unsigned int seconds);
@@ -1864,6 +1865,8 @@ namespace LibcBridge
 
         // Namco: the cabinet's shell commands (the network config, the work
         // disk's layout, the CS NEO's freespace): answered, not run.
+        if (namcoEs1DropCommand(command))
+            return 0;
         int n2Status;
 
         log_info("Intercepted system: %s", command ? command : "(null)");
