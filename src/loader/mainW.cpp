@@ -19,6 +19,7 @@
 #include "elfLoader/gccBridge.hpp"
 #include "elfLoader/graphicsBridge.hpp"
 #include "elfLoader/pthreadBridge.hpp"
+#include "elfLoader/rtBridge.hpp"
 #include "elfLoader/regexBridge.hpp"
 #include "elfLoader/termiosBridge.hpp"
 #include "elfLoader/networkBridge.hpp"
@@ -41,6 +42,7 @@ extern "C"
 #include "patching/patch.h"
 #include "input/sdlInput.h"
 #include "mainShared.h"
+#include "rawthrills/rawthrills.h"
 
 std::string g_absoluteElfPath;
 uint32_t partialElfCrc = 0;
@@ -235,6 +237,8 @@ void initBridges()
     CppBridge::initLibstdcxxBridges();
     EpollBridge::initBridges();
     MqBridge::initBridges();
+    // Last, so its popen/system win over the libc bridge's (see rtBridge.cpp).
+    RtBridge::initBridges();
 }
 
 // [System] DEBUG_MSGS of the configuration (initConfig's file), read before
@@ -307,6 +311,8 @@ int main(int argc, char *argv[], char *envp[])
     strncpy(originalElfPath, elfPath, sizeof(originalElfPath) - 1);
     originalElfPath[sizeof(originalElfPath) - 1] = '\0';
     char patchedElfPath[MAX_PATH_LENGTH] = "";
+    if (rtPrepareElfCopy(elfPath, patchedElfPath, sizeof(patchedElfPath), elfCrc) == 0)
+        strncpy(elfPath, patchedElfPath, sizeof(elfPath) - 1);
 
     ElfLoader::PreReserveAddressSpace(elfPath);
 
@@ -385,10 +391,19 @@ int main(int argc, char *argv[], char *envp[])
     // The Raw Thrills games taking their video mode on the command line
     // (sizeArgument, as rtPrepareCommand gives it on Linux): the window's.
     char sizeArgument[64];
+    if (rtSizeArgument(elfCrc, getConfig()->width, getConfig()->height, sizeArgument, sizeof(sizeArgument)) &&
+        strlen(elfArgs) + strlen(sizeArgument) + 2 < sizeof(elfArgs))
+    {
+        if (elfArgs[0])
+            strcat(elfArgs, " ");
+        strcat(elfArgs, sizeArgument);
+    }
 
     // Raw Thrills main threads want the room the Linux launcher gives them
     // (64 MB, see rawthrills/rtLaunch.c): the 8 MB default is not enough
     // for all of them.
+    if (rtCurrentGame())
+        ElfLoader::SetMainStackSize(64u << 20);
 
     int final_argc = 0;
     char *final_argv_arr[10];
