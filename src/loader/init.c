@@ -18,9 +18,13 @@
 #include "../minhook/include/MinHook.h"
 #include "log/log.h"
 #include "version.h"
-#if defined(__linux__)
+#include "common/desktopInput.h"
 #include "rawthrills/rawthrills.h"
+#if defined(__linux__) || defined(_WIN32)
+#include "namco/namcoEs1.h"
+#include "namco/namcoN2.h"
 #endif
+#include "globalvr/gvr.h"
 #include "teamplay/teamplay.h"
 
 #if defined(__linux__)
@@ -112,6 +116,19 @@ void initMain(char *configPath, char *controlsPath)
     // the Windows DLL's), none of the Lindbergh hardware, as on Linux: their
     // I/O daemon is the loader's (see globalvr/gvrLink.c). Puck Off takes
     // the Lindbergh path below.
+    if (isGvrGame() && gvrCurrentGame()->ownWindow)
+    {
+        printf("\nLinux Loader\nBy the Linux Loader Development Team 2026\n\n");
+        printf("  GAME:        %s\n", getGameName());
+        printf("  GAME ID:     %s\n", getGameId());
+        initJVS();
+        desktopStartQuitWatch();
+        preciseSleeps();
+        if (gvrInit() != 0)
+            exit(1);
+        printf("\n");
+        return;
+    }
 
     // Cecropia games (The Act) keep their own window (their SDL 1.2's, the
     // Windows DLL's), none of the Lindbergh hardware, as on Linux: their
@@ -226,6 +243,30 @@ void initMain(char *configPath, char *controlsPath)
         printf("\n");
         return;
     }
+
+    // Global VR games keeping their own (SDL) window, America's Army: none
+    // of the Lindbergh hardware; their I/O daemon is the loader's (see
+    // globalvr/gvrLink.c), fed from evdev or the desktop.
+    if (isGvrGame() && gvrCurrentGame()->ownWindow)
+    {
+        printf("\nLinux Loader\nBy the Linux Loader Development Team 2026\n\n");
+        printf("  GAME:        %s\n", getGameName());
+        printf("  GAME ID:     %s\n", getGameId());
+        initJVS();
+        if (getConfig()->inputMode == 2)
+        {
+            if (initEvdevControllers(&controllers) != 0)
+                exit(1);
+            for (int i = 0; i < controllers.count; i++)
+                if (controllers.controller[i].inUse)
+                    printf("  CONTROLLER:  %s\n", controllers.controller[i].name);
+        }
+        desktopStartQuitWatch();
+        if (gvrInit() != 0)
+            exit(1);
+        printf("\n");
+        return;
+    }
 #endif
 
 
@@ -262,6 +303,9 @@ void initMain(char *configPath, char *controlsPath)
     // checks are hooked here, before the hooks are enabled (see
     // teamplay/teamplay.c).
     if (isTeamplayGame() && teamplayInit() != 0)
+        exit(1);
+    // Global VR games too (see globalvr/gvr.c).
+    if (isGvrGame() && gvrInit() != 0)
         exit(1);
 
     if (MH_EnableHook(MH_ALL_HOOKS) != MH_OK)
