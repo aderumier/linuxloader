@@ -52,6 +52,16 @@ static void handleSegfault(int signal, siginfo_t *info, void *ptr)
 {
     ucontext_t *ctx = ptr;
 
+    // Called without its context (a game's own SIGSEGV handler chaining to
+    // the previous one as a plain handler(int)): nothing to emulate, the
+    // default action.
+    if (!ctx || !info)
+    {
+        struct sigaction dfl = {.sa_handler = SIG_DFL};
+        sigaction(SIGSEGV, &dfl, NULL);
+        return;
+    }
+
     // Get the address of the instruction causing the segfault
     // uint8_t *code = (uint8_t *)ctx->uc_mcontext.gregs[REG_EIP];
     greg_t eip_value = ctx->uc_mcontext.gregs[REG_EIP];
@@ -71,6 +81,14 @@ static void handleSegfault(int signal, siginfo_t *info, void *ptr)
                 (uint32_t)(from - (uintptr_t)where.dli_fbase), where.dli_sname ? where.dli_sname : "");
         struct sigaction dfl = {.sa_handler = SIG_DFL};
         sigaction(SIGSEGV, &dfl, NULL);
+        return;
+    }
+
+    // in %dx,%al / out %al,%dx on a Raw Thrills game's parallel port panel.
+    if ((*code == 0xEC || *code == 0xEE) &&
+        rtDondPortIo(*code == 0xEC, ctx->uc_mcontext.gregs[REG_EDX] & 0xFFFF, (uint32_t *)&ctx->uc_mcontext.gregs[REG_EAX]))
+    {
+        ctx->uc_mcontext.gregs[REG_EIP]++;
         return;
     }
 
