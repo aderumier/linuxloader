@@ -360,6 +360,8 @@ int sharedOpen(const char *pathname, int flags, ...)
         return namcoN2KickbackOpen(_open);
     if (pathname && namcoN2CardIsPath(pathname))
         return namcoN2CardOpen((int (*)(const char *, int, ...))_open);
+    if (pathname && csneoPcbIsPath(pathname))
+        return csneoPcbOpen((int (*)(const char *, int, ...))_open);
     if (pathname && webcamIsPath(pathname))
         return webcamOpen(pathname, flags, mode, (int (*)(const char *, int, ...))_open);
     if (randomIsPath(pathname))
@@ -915,6 +917,8 @@ int sharedClose(int fd)
         namcoN2KickbackClose();
     if (namcoN2CardIsFd(fd))
         namcoN2CardClose();
+    if (csneoPcbIsFd(fd))
+        csneoPcbClose();
 #endif
 
 
@@ -1012,6 +1016,8 @@ ssize_t sharedRead(int fd, void *buf, size_t count)
         return namcoN2KickbackRead(buf, count);
     if (namcoN2CardIsFd(fd))
         return namcoN2CardRead(buf, count);
+    if (csneoPcbIsFd(fd))
+        return csneoPcbRead(buf, count);
     // stdin when it is the console: nobody types into it, and a game's
     // console read (Counter Strike NEO's server, select() then read(0) each
     // frame) waited there for Enter. Nothing, as from Linux's terminal.
@@ -1241,6 +1247,8 @@ ssize_t sharedWrite(int fd, const void *buf, size_t count)
         return namcoN2KickbackWrite(buf, count);
     if (namcoN2CardIsFd(fd))
         return namcoN2CardWrite(buf, count);
+    if (csneoPcbIsFd(fd))
+        return csneoPcbWrite(buf, count);
 #endif
 
     // void *addr = __builtin_return_address(0);
@@ -1807,6 +1815,12 @@ int openat(int dirfd, const char *pathname, int flags, ...)
         return sharedOpen(pathname, flags);
     }
 
+    // Counter Strike NEO's cabinet free disk (namco/namcoN2Csneo.c): the
+    // engine's raw openat(AT_FDCWD, ...) opens go through this funnel, so
+    // its /freespace/ paths are remapped onto the dump's TeknoParrot/ copy.
+    char csneoBuf[PATH_MAX];
+    if (namcoN2Openat(dirfd, pathname, flags, csneoBuf, sizeof(csneoBuf)))
+        return _openat(dirfd, csneoBuf, flags, mode);
     return _openat(dirfd, pathname, flags, mode);
 }
 
