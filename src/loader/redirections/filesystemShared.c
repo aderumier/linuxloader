@@ -27,6 +27,13 @@
 #include "../hardware/lindbergh/driveBoard.h"
 #include "../hardware/lindbergh/rideBoard.h"
 #include "../graphics/shaderCache.h"
+#ifdef __linux__
+#include <limits.h>
+#endif
+#include "../rawthrills/rawthrills.h"
+#include "../common/gamePath.h"
+#include "../common/ossDsp.h"
+#include "../common/webcam.h"
 #include "../resources/font.h"
 #include "../resources/lindberghLogo.h"
 #include "../log/log.h"
@@ -99,6 +106,8 @@ int sharedRemove(const char *path)
 {
     if (_remove == NULL)
         _remove = REAL_FUNC(remove);
+    char pathBuf[PATH_MAX];
+    path = gameRedirectPath(path, pathBuf, sizeof(pathBuf));
 
     if (strncmp(path, "/home/disk1/rankingdata/", 24) == 0 && (gGrp == GROUP_OUTRUN || gGrp == GROUP_OUTRUN_TEST))
     {
@@ -135,6 +144,8 @@ int sharedMkdir(const char *path, mode_t mode)
     if (_mkdir == NULL)
         _mkdir = REAL_FUNC(mkdir);
 #endif
+    char pathBuf[PATH_MAX];
+    path = gameRedirectPath(path, pathBuf, sizeof(pathBuf));
 
     if (strncmp(path, "/tmp", 4) == 0)
     {
@@ -204,6 +215,65 @@ static int translateOpenMode(int mode)
 }
 #endif
 
+#ifdef _WIN32
+// /dev/urandom, /dev/random and /dev/srandom, which Windows has none of:
+// OpenSSL's RAND_poll (Big Buck HD Wild's, linked in) seeds itself from
+// them, and without a seed its key operations fail (the game's NetworkInit,
+// and with it the rest of its start-up: the animal packs, their fur). A
+// descriptor on NUL (fstat works on it) whose reads are the system's random
+// bytes, and which poll() reports readable (libcBridge.cpp).
+#define RANDOM_FDS 8
+static int randomFds[RANDOM_FDS] = {-1, -1, -1, -1, -1, -1, -1, -1};
+
+static int randomIsPath(const char *pathname)
+{
+    return pathname && (!strcmp(pathname, "/dev/urandom") || !strcmp(pathname, "/dev/random") ||
+                        !strcmp(pathname, "/dev/srandom"));
+}
+
+int randomIsFd(int fd)
+{
+    for (int i = 0; fd >= 0 && i < RANDOM_FDS; i++)
+        if (randomFds[i] == fd)
+            return 1;
+    return 0;
+}
+
+static int randomOpen(void)
+{
+    int fd = _open("NUL", _O_RDONLY | _O_BINARY);
+    for (int i = 0; fd >= 0 && i < RANDOM_FDS; i++)
+        if (randomFds[i] < 0)
+        {
+            randomFds[i] = fd;
+            return fd;
+        }
+    if (fd >= 0)
+        _close(fd);
+    errno = EMFILE;
+    return -1;
+}
+
+static ssize_t randomRead(void *buf, size_t count)
+{
+    static BOOLEAN(WINAPI * genRandom)(PVOID, ULONG);
+    if (!genRandom)
+        *(void **)&genRandom = (void *)GetProcAddress(LoadLibraryA("advapi32.dll"), "SystemFunction036");
+    if (!genRandom || !genRandom(buf, (ULONG)count))
+    {
+        errno = EIO;
+        return -1;
+    }
+    return (ssize_t)count;
+}
+
+static void randomClose(int fd)
+{
+    for (int i = 0; i < RANDOM_FDS; i++)
+        if (randomFds[i] == fd)
+            randomFds[i] = -1;
+}
+#endif
 
 int sharedOpen(const char *pathname, int flags, ...)
 {
@@ -226,7 +296,28 @@ int sharedOpen(const char *pathname, int flags, ...)
                      strstr(pathname, "Xauthority") != NULL ||
                      strncmp(pathname, "/run/user/", 9) == 0))
         return _open(pathname, flags, mode);
+
+    // Raw Thrills: OSS sound device and cabinet paths.
+    if (ossDspIsPath(pathname))
+        return ossDspOpen();
+    if (webcamIsPath(pathname))
+        return webcamOpen(pathname, flags, mode, _open);
 #endif
+#ifdef _WIN32
+    // Global VR: the GFXIO board (Puck Off).
+#endif
+#ifdef _WIN32
+    // Namco: the JVS I/O board's serial port, the steering boards (the
+    // cabinet's, emulated; the game's opens of them never reach the disk).
+    if (pathname && webcamIsPath(pathname))
+        return webcamOpen(pathname, flags, mode, (int (*)(const char *, int, ...))_open);
+    if (randomIsPath(pathname))
+        return randomOpen();
+    // Raw Thrills: the OSS sound device (Big Buck Safari's).
+    // IGS: its mixer (common/ossDsp.c).
+#endif
+    char pathBuf[PATH_MAX];
+    pathname = gameRedirectPath(pathname, pathBuf, sizeof(pathBuf));
 
     if (strcmp(pathname, "/dev/lbb") == 0)
     {
@@ -342,6 +433,8 @@ FILE *sharedFopen(const char *restrict pathname, const char *restrict mode)
 {
     if (_fopen == NULL)
         _fopen = REAL_FUNC(fopen);
+    char pathBuf[PATH_MAX];
+    pathname = gameRedirectPath(pathname, pathBuf, sizeof(pathBuf));
 #ifdef _WIN32
     char modeBuf[16];
     mode = binaryMode(mode, modeBuf, sizeof(modeBuf));
@@ -572,6 +665,12 @@ FILE *sharedFopen64(const char *pathname, const char *mode)
 {
     if (_fopen64 == NULL)
         _fopen64 = REAL_FUNC(fopen64);
+    char pathBuf[PATH_MAX];
+    pathname = gameRedirectPath(pathname, pathBuf, sizeof(pathBuf));
+#ifdef _WIN32
+    char modeBuf[16];
+    mode = binaryMode(mode, modeBuf, sizeof(modeBuf));
+#endif
 
     if (strcmp(pathname, "/proc/sys/kernel/osrelease") == 0)
     {
@@ -718,6 +817,24 @@ int sharedClose(int fd)
         _close = REAL_FUNC(close);
 #endif
 
+#ifdef __linux__
+    if (ossDspIsFd(fd))
+        ossDspClose();
+#endif
+#ifdef _WIN32
+#endif
+#ifdef _WIN32
+    if (bridgeIsSocket(fd))
+        return bridgeSocketClose(fd);
+    if (linuxEventIsFd(fd))
+        return linuxEventClose(fd);
+    webcamClose(fd);
+    randomClose(fd);
+    if (ossDspIsFd(fd))
+        ossDspClose();
+#endif
+
+
     for (size_t i = 0; i < (sizeof hooks / sizeof hooks[0]); i++)
     {
         if (hooks[i] == fd)
@@ -786,6 +903,8 @@ ssize_t sharedRead(int fd, void *buf, size_t count)
         return bridgeSocketRead(fd, buf, count);
     if (linuxEventIsFd(fd))
         return linuxEventRead(fd, buf, count);
+    if (randomIsFd(fd))
+        return randomRead(buf, count);
     // stdin when it is the console: nobody types into it, and a game's
     // console read (Counter Strike NEO's server, select() then read(0) each
     // frame) waited there for Enter. Nothing, as from Linux's terminal.
@@ -986,11 +1105,17 @@ ssize_t sharedWrite(int fd, const void *buf, size_t count)
         errno = EBADF;
         return -1;
     }
+#ifdef __linux__
+    if (ossDspIsFd(fd))
+        return ossDspWrite(buf, count);
+#endif
 #ifdef _WIN32
     if (bridgeIsSocket(fd))
         return bridgeSocketWrite(fd, buf, count);
     if (linuxEventIsFd(fd))
         return linuxEventWrite(fd, buf, count);
+    if (ossDspIsFd(fd))
+        return ossDspWrite(buf, count);
 #endif
 
     // void *addr = __builtin_return_address(0);
@@ -1084,6 +1209,14 @@ int sharedIoctl(int fd, unsigned long int request, ...)
     void *argp = va_arg(args, void *);
     va_end(args);
 
+    // Raw Thrills cabinets' eth0 is simulated, on Linux and Windows alike
+    // ("No IP Address detected" in MotoGP's attract mode without it).
+    if (isRawThrillsGame() && rtEth0Ioctl(request, argp) == 0)
+        return 0;
+#ifdef _WIN32
+    // Global VR: the GFXIO board (Puck Off).
+#endif
+
 #ifdef __linux__
     static int (*_ioctl)(int fd, int request, void *data) = NULL;
     if (_ioctl == NULL)
@@ -1100,9 +1233,15 @@ int sharedIoctl(int fd, unsigned long int request, ...)
         log_info("Host network ioctl 0x%lx ignored", request);
         return 0;
     }
+    if (ossDspIsFd(fd))
+        return ossDspIoctl(request, argp);
 #endif
 #ifdef _WIN32
     // The Namco games' sockets: FIONBIO and FIONREAD are Winsock's.
+    if (ossDspIsFd(fd))
+        return ossDspIoctl(request, argp);
+    if (webcamIsFd(fd))
+        return webcamIoctl(fd, request, argp);
     // The interface list and eth0's addresses: the game's own (Linux's
     // SIOCGIFCONF, SIOCGIFFLAGS, SIOCGIFADDR, SIOCGIFBRDADDR, SIOCGIFNETMASK).
     // The Namco ES1 camera driver crops the cabinet camera's picture; a
@@ -1289,6 +1428,18 @@ int sharedSelect(int nfds, fd_set *readfds, fd_set *writefds, fd_set *exceptfds,
     if (writefds && nfds > 0)
     {
         unsigned long *bits = (unsigned long *)writefds;
+        for (int fd = 0; fd < nfds; fd++)
+            if ((bits[fd / LINUX_NFDBITS] >> (fd % LINUX_NFDBITS) & 1) && ossDspIsFd(fd))
+            {
+                size_t size = (size_t)((nfds + LINUX_NFDBITS - 1) / LINUX_NFDBITS) * sizeof(unsigned long);
+                memset(writefds, 0, size);
+                bits[fd / LINUX_NFDBITS] = 1UL << (fd % LINUX_NFDBITS);
+                if (readfds)
+                    memset(readfds, 0, size);
+                if (exceptfds)
+                    memset(exceptfds, 0, size);
+                return 1;
+            }
     }
     // The Namco games' sockets (Winsock handles are their descriptors):
     // Winsock's select, the Linux bitmaps converted both ways (Tank! Tank!
@@ -1305,6 +1456,10 @@ DIR *opendir(const char *dirname)
 {
     if (_opendir == NULL)
         _opendir = REAL_FUNC(opendir);
+#ifdef __linux__
+    char pathBuf[PATH_MAX];
+    dirname = gameRedirectPath(dirname, pathBuf, sizeof(pathBuf));
+#endif
     log_debug("Opendir %s\n", dirname);
 
     if (strcmp(dirname, "/tmp/") == 0 && gGrp == GROUP_ID5)
@@ -1353,6 +1508,8 @@ int __xstat64(int ver, const char *path, struct stat64 *stat_buf)
     if (path && (strncmp(path, "/tmp/.X11-unix/", 16) == 0 ||
                  strncmp(path, "/run/user/", 9) == 0))
         return ___xstat64(ver, path, stat_buf);
+    char pathBuf[PATH_MAX];
+    path = gameRedirectPath(path, pathBuf, sizeof(pathBuf));
 #endif
 
     if (strcmp("/var/tmp/warning", path) == 0)
