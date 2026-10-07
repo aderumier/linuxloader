@@ -4,6 +4,9 @@
 #define __i386__
 #endif
 #undef __x86_64__
+#ifdef _WIN32
+#include <windows.h>
+#endif
 #ifdef __linux__
 #include <GL/freeglut.h>
 #endif
@@ -42,7 +45,7 @@ extern int drawableH;
 extern int blitWidth;
 extern int gameIsOutrunChihiroMode;
 extern SDL_Renderer *fontRenderer;
-extern TTF_Font *font;
+extern TTF_Font *glutBitmapFont;
 
 void bridgeGlutInit(int *argcp, char **argv)
 {
@@ -61,8 +64,10 @@ void bridgeGlutMainLoop(void)
         SDL_GetWindowSize(g_SdlWindow, &w, &h);
         if (g_displayFunc && g_redisplayNeeded)
         {
-            (((void *(*)(void))g_displayFunc)());
+            // Cleared first, as freeglut does: a display callback that
+            // posts the next redisplay itself (Big Buck Safari's) keeps it.
             g_redisplayNeeded = false;
+            (((void *(*)(void))g_displayFunc)());
         }
         if (reshapeFunc)
             (((void *(*)(int, int))reshapeFunc)(w, h));
@@ -209,6 +214,32 @@ void bridgeGlutKeyboardUpFunc(void (*callback)(unsigned char, int, int))
 {
 }
 
+// GLUT_ACTIVE_SHIFT (1) and GLUT_ACTIVE_CTRL (2), as freeglut reports them.
+int bridgeGlutGetModifiers(void)
+{
+#ifdef _WIN32
+    int m = 0;
+    if (GetKeyState(VK_SHIFT) & 0x8000)
+        m |= 1;
+    if (GetKeyState(VK_CONTROL) & 0x8000)
+        m |= 2;
+    return m;
+#else
+    return 0;
+#endif
+}
+
+// One window, the SDL one: always current.
+void bridgeGlutSetWindow(int window)
+{
+    (void)window;
+}
+
+void bridgeGlutIgnoreKeyRepeat(int repeat)
+{
+    (void)repeat;
+}
+
 void bridgeGlutMouseFunc(void (*callback)(int, int, int, int))
 {
 }
@@ -320,7 +351,7 @@ void bridgeGlutBitmapCharacter(void *fontID, int character)
     if (penX != glPos[0])
         penX = glPos[0];
 
-    SDL_Surface *glyph = TTF_RenderGlyph_Solid(font, character, sdlColor);
+    SDL_Surface *glyph = TTF_RenderGlyph_Solid(glutBitmapFont, character, sdlColor);
     if (!glyph)
     {
         printf("Failed to render glyph: %s\n", SDL_GetError());

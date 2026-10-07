@@ -27,4 +27,8 @@ extern "C"
     void *bridgeShmat(int shmid, const void *shmaddr, int shmflg);
     int bridgeShmctl(int shmid, int cmd, void *buf);
     int bridgeShmdt(const void *shmaddr);
+    int bridgeSemget(int key, int nsems, int flags);
+    int bridgeSemop(int id, void *ops, unsigned int n);
+    int bridgeSemtimedop(int id, void *ops, unsigned int n, const int32_t *timeout);
+    int bridgeSemctl(int id, int num, int cmd, ...);
 };

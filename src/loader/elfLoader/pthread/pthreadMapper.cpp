@@ -66,6 +66,7 @@ void PthreadMapper::Shutdown() {
     // Cleanup conds
     for (auto& pair : s_cond_map) {
         if (pair.second) {
+            DeleteCriticalSection(&pair.second->wait_guard);
             delete pair.second;
         }
     }
@@ -120,6 +121,11 @@ void PthreadMapper::Shutdown() {
 // ============================================================
 
 PthreadMutexInternal* PthreadMapper::GetOrCreateMutex(void* linux_mutex) {
+    // Every lock and wait looks its object up: a shared lookup first, so the
+    // threads using them do not queue behind each other (the exclusive lock
+    // only to create one, which checks again).
+    if (PthreadMutexInternal* found = FindMutex(linux_mutex))
+        return found;
     AcquireSRWLockExclusive(&s_lock);
     
     auto it = s_mutex_map.find(linux_mutex);
@@ -131,7 +137,15 @@ PthreadMutexInternal* PthreadMapper::GetOrCreateMutex(void* linux_mutex) {
     // Create new mutex
     PthreadMutexInternal* mutex = new PthreadMutexInternal;
     InitializeCriticalSection(&mutex->cs);
-    mutex->type = LINUX_PTHREAD_MUTEX_DEFAULT;
+    InitializeConditionVariable(&mutex->available);
+    // A mutex first seen here was initialised statically: its kind is
+    // glibc's __kind (i386: __lock, __count, __owner, __kind), as
+    // PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP sets it (libstdc++'s static
+    // mutex, held over nested static initialisations: MotoGP).
+    int kind = ((const volatile int *)linux_mutex)[3];
+    mutex->type = kind == LINUX_PTHREAD_MUTEX_RECURSIVE || kind == LINUX_PTHREAD_MUTEX_ERRORCHECK
+                      ? kind
+                      : LINUX_PTHREAD_MUTEX_DEFAULT;
     mutex->owner_thread = 0;
     mutex->lock_count = 0;
     mutex->initialized = MUTEX_INIT_MAGIC;
@@ -176,6 +190,11 @@ void PthreadMapper::DestroyMutex(void* linux_mutex) {
 // ============================================================
 
 PthreadCondInternal* PthreadMapper::GetOrCreateCond(void* linux_cond) {
+    // Every lock and wait looks its object up: a shared lookup first, so the
+    // threads using them do not queue behind each other (the exclusive lock
+    // only to create one, which checks again).
+    if (PthreadCondInternal* found = FindCond(linux_cond))
+        return found;
     AcquireSRWLockExclusive(&s_lock);
     
     auto it = s_cond_map.find(linux_cond);
@@ -186,6 +205,7 @@ PthreadCondInternal* PthreadMapper::GetOrCreateCond(void* linux_cond) {
     
     PthreadCondInternal* cond = new PthreadCondInternal;
     InitializeConditionVariable(&cond->cv);
+    InitializeCriticalSection(&cond->wait_guard);
     cond->clock_id = 0;  // CLOCK_REALTIME
     cond->initialized = COND_INIT_MAGIC;
     
@@ -214,6 +234,7 @@ void PthreadMapper::DestroyCond(void* linux_cond) {
     auto it = s_cond_map.find(linux_cond);
     if (it != s_cond_map.end()) {
         if (it->second) {
+            DeleteCriticalSection(&it->second->wait_guard);
             it->second->initialized = 0;
             delete it->second;
         }
@@ -228,6 +249,11 @@ void PthreadMapper::DestroyCond(void* linux_cond) {
 // ============================================================
 
 PthreadRwlockInternal* PthreadMapper::GetOrCreateRwlock(void* linux_rwlock) {
+    // Every lock and wait looks its object up: a shared lookup first, so the
+    // threads using them do not queue behind each other (the exclusive lock
+    // only to create one, which checks again).
+    if (PthreadRwlockInternal* found = FindRwlock(linux_rwlock))
+        return found;
     AcquireSRWLockExclusive(&s_lock);
     
     auto it = s_rwlock_map.find(linux_rwlock);
@@ -335,6 +361,11 @@ void PthreadMapper::DestroyBarrier(void* linux_barrier) {
 // ============================================================
 
 PthreadSpinInternal* PthreadMapper::GetOrCreateSpin(void* linux_spin) {
+    // Every lock and wait looks its object up: a shared lookup first, so the
+    // threads using them do not queue behind each other (the exclusive lock
+    // only to create one, which checks again).
+    if (PthreadSpinInternal* found = FindSpin(linux_spin))
+        return found;
     AcquireSRWLockExclusive(&s_lock);
     
     auto it = s_spin_map.find(linux_spin);
@@ -449,6 +480,12 @@ void PthreadMapper::DestroyThread(uint32_t linux_tid) {
         s_thread_map.erase(it);
     }
     
+    ReleaseSRWLockExclusive(&s_lock);
+}
+
+void PthreadMapper::BindCurrentThread(uint32_t linux_tid) {
+    AcquireSRWLockExclusive(&s_lock);
+    s_wintid_to_linuxtid[GetCurrentThreadId()] = linux_tid;
     ReleaseSRWLockExclusive(&s_lock);
 }
 

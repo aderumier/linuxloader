@@ -254,16 +254,15 @@ JVSPassthroughStatus readJVSFrame(unsigned char *buffer, int *size)
 {
     int bytesAvailable = 0, escape = 0, phase = 0, index = 0, finished = 0;
 	unsigned char checksum = 0x00;
-    int timeout = 1;
 
-    unsigned char destination, length;
+    unsigned char destination, length = 0;
     unsigned char inputBuffer[JVSBUFFER_SIZE];
 
     *size = 0;
 
 	while (!finished)
 	{
-		int bytesRead = read(jvsHandle, inputBuffer + bytesAvailable, JVSBUFFER_SIZE - bytesAvailable);
+		int bytesRead = readBytes(inputBuffer + bytesAvailable, JVSBUFFER_SIZE - bytesAvailable);
 
         if(bytesRead < 1) {
             return JVS_PASSTHROUGH_STATUS_TIMEOUT;

@@ -306,6 +306,7 @@ typedef struct
     int hummerFlickerFix;
     int keepAspectRatio;
     int scalingFilterNearest;
+    int seats; // games drawing a screen per seat side by side: the seats shown (0: the game's default)
     int fpsLimiter;
     float fpsTarget;
     int lgjRenderWithMesa;
@@ -331,6 +332,7 @@ typedef struct
     char idIpSeat1[16];
     char idIpSeat2[16];
     char nicName[20];
+    int cabinetNumber; // [Network] CABINET_NUMBER: a linked cabinet's own number (0: the game's)
     char or2IP[16];
     char or2Netmask[16];
     char IpCab1[16];
@@ -343,10 +345,19 @@ typedef struct
     float cpuFreqGhz;
     ArcadeInputs arcadeInputs;
     int inputMode; // 0 = both, 1 = SDL, 2 = EVDEV only
+    // Windows: two guns through Raw Input, each player's mouse by a part
+    // of its device name, else the first two in absolute mode (see
+    // desktopInput.c).
+    int enableRawGuns;
+    char player1Gun[256];
+    char player2Gun[256];
     int skipOutrunCabinetCheck;
     float whiteBorderPercentage;
     float blackBorderPercentage;
     int borderEnabled;
+    int rotateVertical;
+    char bezel[MAX_PATH_LENGTH];
+    int bezelEnabled; // -1: auto, when the image exists
     int enableCrosshairs;
     int gsevoCrosshairAlwaysOn;
     int gsevoCrosshairAlwaysOff;
