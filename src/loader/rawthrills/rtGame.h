@@ -521,6 +521,16 @@ void rtDondIoFrame(struct JVSIO *io) __attribute__((weak));
 int rtDondDesktopKey(int key, int special, int held) __attribute__((weak));
 void rtDondFrameDraw(int x, int y, int width, int height) __attribute__((weak));
 
+// MotoGP's wheel force feedback (rtMgpFfb.c), the same way.
+#ifdef _WIN32
+// (rtMgp.c's call, beside it in the same game: MinGW links a weak reference
+// and a weak definition in two objects as a duplicate)
+void rtMgpFfbInstall(void);
+#else
+void rtMgpFfbInstall(void) __attribute__((weak));
+#endif
+void rtMgpInstall(const RtGame *game) __attribute__((weak));
+
 const RtGame *rtGetGame(uint32_t crc32);
 const RtGame *rtGetGameByFileCrc(uint32_t fileCrc32);
 
