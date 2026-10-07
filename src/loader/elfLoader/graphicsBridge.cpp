@@ -70,7 +70,8 @@ namespace GraphicsBridge
         MAP("glutSolidCube", bridgeGlutSolidCube);
         MAP("glutVisibilityFunc", bridgeGlutVisibilityFunc);
         MAP("glutExtensionSupported", bridgeGlutExtensionSupported);
-        // MAP("glutGetModifiers", bridgeGlutGetModifiers);
+        MAP("glutGetModifiers", bridgeGlutGetModifiers);
+        MAP("glutSetWindow", bridgeGlutSetWindow);
 
         MAP("gluPerspective", bridgegluPerspective);
         MAP("gluLookAt", bridgegluLookAt);
@@ -163,6 +164,135 @@ namespace GraphicsBridge
 
         MAP("XAllocWMHints", bridgeXAllocWMHints);
 
+        // g6 (Angry Birds / The Walking Dead) + Pac-Man's fuller X11 client.
+        // Two of these (XCheckTypedEvent, XSelectInput) were already implemented,
+        // just never registered.
+        MAP("XCheckTypedEvent", bridgeXCheckTypedEvent);
+        MAP("XSelectInput", bridgeXSelectInput);
+        MAP("XDefaultScreen", bridgeXDefaultScreen);
+        MAP("XRootWindow", bridgeXRootWindow);
+        MAP("XDisplayName", bridgeXDisplayName);
+        MAP("XQueryExtension", bridgeXQueryExtension);
+        MAP("XMissingExtension", bridgeXMissingExtension);
+        MAP("XEventsQueued", bridgeXEventsQueued);
+        MAP("XPeekEvent", bridgeXPeekEvent);
+        MAP("XMaskEvent", bridgeXMaskEvent);
+        MAP("XIfEvent", bridgeXIfEvent);
+        MAP("XCreateSimpleWindow", bridgeXCreateSimpleWindow);
+        MAP("XRaiseWindow", bridgeXRaiseWindow);
+        MAP("XIconifyWindow", bridgeXIconifyWindow);
+        MAP("XMoveResizeWindow", bridgeXMoveResizeWindow);
+        MAP("XReparentWindow", bridgeXReparentWindow);
+        MAP("XClearWindow", bridgeXClearWindow);
+        MAP("XInstallColormap", bridgeXInstallColormap);
+        MAP("XSetWindowBackground", bridgeXSetWindowBackground);
+        MAP("XSetWindowBackgroundPixmap", bridgeXSetWindowBackgroundPixmap);
+        MAP("XSetWindowColormap", bridgeXSetWindowColormap);
+        MAP("XResetScreenSaver", bridgeXResetScreenSaver);
+        MAP("XChangePointerControl", bridgeXChangePointerControl);
+        MAP("XGetPointerControl", bridgeXGetPointerControl);
+        MAP("XGetVisualInfo", bridgeXGetVisualInfo);
+        MAP("XMatchVisualInfo", bridgeXMatchVisualInfo);
+        MAP("XVisualIDFromVisual", bridgeXVisualIDFromVisual);
+        MAP("XCreateGC", bridgeXCreateGC);
+        MAP("XFreeGC", bridgeXFreeGC);
+        MAP("XCreatePixmap", bridgeXCreatePixmap);
+        MAP("XCreateImage", bridgeXCreateImage);
+        MAP("XPutImage", bridgeXPutImage);
+        MAP("XListPixmapFormats", bridgeXListPixmapFormats);
+        MAP("XShmQueryExtension", bridgeXShmQueryExtension);
+        MAP("XShmAttach", bridgeXShmAttach);
+        MAP("XShmDetach", bridgeXShmDetach);
+        MAP("XShmCreateImage", bridgeXShmCreateImage);
+        MAP("XShmPutImage", bridgeXShmPutImage);
+        MAP("XKeycodeToKeysym", bridgeXKeycodeToKeysym);
+        MAP("XLookupKeysym", bridgeXLookupKeysym);
+        MAP("XQueryKeymap", bridgeXQueryKeymap);
+        MAP("XRefreshKeyboardMapping", bridgeXRefreshKeyboardMapping);
+        MAP("XGetModifierMapping", bridgeXGetModifierMapping);
+        MAP("XFreeModifiermap", bridgeXFreeModifiermap);
+        MAP("XAllocColor", bridgeXAllocColor);
+        MAP("XFreeColors", bridgeXFreeColors);
+        MAP("XQueryColors", bridgeXQueryColors);
+        MAP("XStoreColors", bridgeXStoreColors);
+        MAP("XStoreColor", bridgeXStoreColor);
+        MAP("XUninstallColormap", bridgeXUninstallColormap);
+        MAP("XBlackPixel", bridgeXBlackPixel);
+        MAP("XDefaultRootWindow", bridgeXDefaultRootWindow);
+        MAP("XDisplayKeycodes", bridgeXDisplayKeycodes);
+        MAP("XDrawPoint", bridgeXDrawPoint);
+        MAP("XGetPointerMapping", bridgeXGetPointerMapping);
+        MAP("XSetIconName", bridgeXSetIconName);
+        MAP("XPutBackEvent", bridgeXPutBackEvent);
+        MAP("XConvertCase", bridgeXConvertCase);
+        MAP("XLoadQueryFont", bridgeXLoadQueryFont);
+        MAP("XSetFont", bridgeXSetFont);
+        MAP("XTextWidth", bridgeXTextWidth);
+        MAP("XDrawString", bridgeXDrawString);
+        MAP("XDrawLine", bridgeXDrawLine);
+        MAP("XDrawRectangle", bridgeXDrawRectangle);
+        MAP("XSetFillStyle", bridgeXSetFillStyle);
+        MAP("XSetWMName", bridgeXSetWMName);
+        MAP("XAllocClassHint", bridgeXAllocClassHint);
+        MAP("XAllocSizeHints", bridgeXAllocSizeHints);
+        MAP("XSetClassHint", bridgeXSetClassHint);
+        MAP("XSetWMHints", bridgeXSetWMHints);
+        MAP("XGetWMHints", bridgeXGetWMHints);
+        MAP("XSetTextProperty", bridgeXSetTextProperty);
+        MAP("XDeleteProperty", bridgeXDeleteProperty);
+        MAP("Xutf8TextListToTextProperty", bridgeXutf8TextListToTextProperty);
+        MAP("Xutf8LookupString", bridgeXutf8LookupString);
+        MAP("XSetIOErrorHandler", bridgeXSetIOErrorHandler);
+        MAP("XGetErrorDatabaseText", bridgeXGetErrorDatabaseText);
+        MAP("XextAddDisplay", bridgeXextAddDisplay);
+        MAP("XextCreateExtension", bridgeXextCreateExtension);
+        MAP("XextDestroyExtension", bridgeXextDestroyExtension);
+        MAP("XextRemoveDisplay", bridgeXextRemoveDisplay);
+        MAP("XSetExtensionErrorHandler", bridgeXSetExtensionErrorHandler);
+        MAP("XESetEventToWire", bridgeXESetEventToWire);
+        MAP("XESetWireToEvent", bridgeXESetWireToEvent);
+        MAP("_XEatData", bridge_XEatData);
+        MAP("_XGetRequest", bridge_XGetRequest);
+        MAP("_XSend", bridge_XSend);
+        MAP("_XRead", bridge_XRead);
+        MAP("_XReadPad", bridge_XReadPad);
+        MAP("_XSetLastRequestRead", bridge_XSetLastRequestRead);
+        MAP("_XFlushGCCache", bridge_XFlushGCCache);
+        MAP("XOpenIM", bridgeXOpenIM);
+        MAP("XCloseIM", bridgeXCloseIM);
+        MAP("XCreateIC", bridgeXCreateIC);
+        MAP("XDestroyIC", bridgeXDestroyIC);
+        MAP("XGetICValues", bridgeXGetICValues);
+        MAP("XSetICFocus", bridgeXSetICFocus);
+        MAP("XUnsetICFocus", bridgeXUnsetICFocus);
+        MAP("XDisplayOfIM", bridgeXDisplayOfIM);
+        MAP("XSetLocaleModifiers", bridgeXSetLocaleModifiers);
+        MAP("XFilterEvent", bridgeXFilterEvent);
+        MAP("XRRQueryVersion", bridgeXRRQueryVersion);
+        MAP("XRRGetScreenInfo", bridgeXRRGetScreenInfo);
+        MAP("XRRFreeScreenConfigInfo", bridgeXRRFreeScreenConfigInfo);
+        MAP("XRRSetScreenConfig", bridgeXRRSetScreenConfig);
+        MAP("XRRConfigCurrentConfiguration", bridgeXRRConfigCurrentConfiguration);
+        MAP("XRRConfigSizes", bridgeXRRConfigSizes);
+        MAP("XRRConfigCurrentRate", bridgeXRRConfigCurrentRate);
+        MAP("XRRConfigRates", bridgeXRRConfigRates);
+        MAP("XRRSetScreenConfigAndRate", bridgeXRRSetScreenConfigAndRate);
+        MAP("XCheckWindowEvent", bridgeXCheckWindowEvent);
+        MAP("XCheckTypedWindowEvent", bridgeXCheckTypedWindowEvent);
+        MAP("XQueryTree", bridgeXQueryTree);
+        MAP("XFillRectangle", bridgeXFillRectangle);
+        MAP("XSetForeground", bridgeXSetForeground);
+        MAP("XUnmapWindow", bridgeXUnmapWindow);
+        MAP("XStringToKeysym", bridgeXStringToKeysym);
+        MAP("XGetScreenSaver", bridgeXGetScreenSaver);
+        MAP("XSetScreenSaver", bridgeXSetScreenSaver);
+        MAP("DPMSQueryExtension", bridgeDPMSQueryExtension);
+        MAP("DPMSDisable", bridgeDPMSDisable);
+        MAP("DPMSEnable", bridgeDPMSEnable);
+        MAP("XGetKeyboardControl", bridgeXGetKeyboardControl);
+        MAP("XKeysymToString", bridgeXKeysymToString);
+        MAP("XAllocNamedColor", bridgeXAllocNamedColor);
+
         // ============================================================
         // GLX Functions
         // ============================================================
@@ -173,6 +303,10 @@ namespace GraphicsBridge
         MAP("glXDestroyPbuffer", bridgeGlxDestroyPbuffer);
         MAP("glXCreatePbuffer", bridgeGlxCreatePbuffer);
         MAP("glXSwapBuffers", bridgeGlxSwapBuffers);
+        // WMMT4/5DX+, Gundam: one context, nothing of X's to wait for.
+        MAP("glXWaitGL", bridgeGlxWaitGL);
+        MAP("glXWaitX", bridgeGlxWaitX);
+        MAP("glXCopyContext", bridgeGlxCopyContext);
         MAP("glXDestroyContext", bridgeGlxDestroyContext);
         MAP("glXGetCurrentDisplay", bridgeGlxGetCurrentDisplay);
         MAP("glXGetCurrentDrawable", bridgeGlxGetCurrentDrawable);
@@ -190,6 +324,18 @@ namespace GraphicsBridge
         MAP("glXGetClientString", bridgeGlxGetClientString);
         MAP("glXIsDirect", bridgeGlxIsDirect);
         MAP("glXGetConfig", bridgeGlxGetConfig);
+        // GLX 1.3 (Hero of Robots' Ogre)
+        MAP("glXGetFBConfigs", bridgeGlxGetFBConfigs);
+        MAP("glXGetFBConfigAttrib", bridgeGlxGetFBConfigAttrib);
+        MAP("glXCreateWindow", bridgeGlxCreateWindow);
+        MAP("glXDestroyWindow", bridgeGlxDestroyWindow);
+        MAP("glXCreatePixmap", bridgeGlxCreatePixmap);
+        MAP("glXDestroyPixmap", bridgeGlxDestroyPixmap);
+        MAP("glXMakeContextCurrent", bridgeGlxMakeContextCurrent);
+        MAP("glXGetCurrentReadDrawable", bridgeGlxGetCurrentReadDrawable);
+        MAP("glXQueryContext", bridgeGlxQueryContext);
+        MAP("glXSelectEvent", bridgeGlxSelectEvent);
+        MAP("glXGetSelectedEvent", bridgeGlxGetSelectedEvent);
 
         // GLX SGI
         MAP("glXSwapIntervalSGI", bridgeGlxSwapIntervalSGI);

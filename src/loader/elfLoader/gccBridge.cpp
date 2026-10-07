@@ -4,6 +4,8 @@
 #include "symbolResolver.hpp"
 #include <cstdlib>
 #include <cctype>
+#include <cerrno>
+#include <cmath>
 #include <windows.h>
 
 #define MAP(name, func) SymbolResolver::GetInstance().RegisterVTable(name, reinterpret_cast<void *>(func))
@@ -18,6 +20,17 @@ static int32_t g_ctype_toupper[384];
 static const int32_t *g_ctype_toupper_ptr = g_ctype_toupper + 128;
 
 static bool g_ctype_initialized = false;
+
+// glibc's isascii() and toascii() (macros only in the CRT).
+static int linuxIsascii(int c)
+{
+    return (c & ~0x7f) == 0;
+}
+
+static int linuxToascii(int c)
+{
+    return c & 0x7f;
+}
 
 static void InitLinuxCtype();
 
@@ -40,7 +53,13 @@ namespace GccBridge
         MAP("__strtoul_l", bridge__strtoul_l);
         MAP("__strtod_l", bridge__strtod_l);
         MAP("__strtof_internal", bridge__strtof_internal);
+        // (cdecl: the unused third argument is harmless; subnormals kept)
+        MAP("strtof", bridge__strtof_internal);
         MAP("__strtoll_internal", __strtoll_internal);
+        MAP("__strtold_internal", bridge__strtold_internal);
+        MAP("__strtold_l", bridge__strtold_l);
+        MAP("__strtoll_l", bridge__strtoll_l);
+        MAP("__strtoull_l", bridge__strtoull_l);
 
         MAP("__assert_fail", __assert_fail);
         MAP("__errno_location", __errno_location);
@@ -79,13 +98,29 @@ namespace GccBridge
         MAP("iswblank", iswblank);
         MAP("iswctype", iswctype);
         MAP("isalpha", isalpha);
+        MAP("isascii", linuxIsascii);
+        MAP("toascii", linuxToascii);
+    }
+
+    // A number read as a subnormal (gradual underflow, its value kept): no
+    // ERANGE. The CRT reports one, and the old libstdc++ that reads numbers
+    // through these then fails the stream (Hero of Robots' model archives,
+    // -4.4841551e-44 among their floats: boost's "stream error"); the
+    // cabinet's own read them. Overflow and underflow to zero still say so.
+    template <typename T> static T keepSubnormal(T (*convert)(const char *, char **), const char *n, char **e)
+    {
+        int saved = errno;
+        T value = convert(n, e);
+        if (errno == ERANGE && value != 0 && std::isfinite(value))
+            errno = saved;
+        return value;
     }
 
     extern "C"
     {
         double __strtod_internal(const char *n, char **e, int g)
         {
-            return strtod(n, e);
+            return keepSubnormal<double>(strtod, n, e);
         }
 
         long __strtol_internal(const char *n, char **e, int b, int g)
@@ -100,7 +135,7 @@ namespace GccBridge
 
         float bridge__strtof_l(const char *n, char **e, _locale_t loc)
         {
-            return strtof(n, e);
+            return keepSubnormal<float>(strtof, n, e);
         }
 
         unsigned long __strtoul_internal(const char *n, char **e, int b, int g)
@@ -115,16 +150,42 @@ namespace GccBridge
 
         double bridge__strtod_l(const char *n, char **e, _locale_t loc)
         {
-            return strtod(n, e);
+            return keepSubnormal<double>(strtod, n, e);
         }
         float bridge__strtof_internal(const char *n, char **e, int g)
         {
-            return strtof(n, e);
-        } 
+            return keepSubnormal<float>(strtof, n, e);
+        }
 
         long long __strtoll_internal(const char *n, char **e, int b, int g)
         {
             return strtoll(n, e, b);
+        }
+
+        // i386 Linux and MinGW share the 80-bit x87 long double.
+        long double bridge__strtold_internal(const char *n, char **e, int g)
+        {
+            return strtold(n, e);
+        }
+
+        // The rest of glibc's locale-taking conversions (libstdc++.so.5's
+        // num_get, Orange County Choppers Pinball): the C locale's.
+        long double bridge__strtold_l(const char *n, char **e, void *loc)
+        {
+            (void)loc;
+            return strtold(n, e);
+        }
+
+        long long bridge__strtoll_l(const char *n, char **e, int b, void *loc)
+        {
+            (void)loc;
+            return strtoll(n, e, b);
+        }
+
+        unsigned long long bridge__strtoull_l(const char *n, char **e, int b, void *loc)
+        {
+            (void)loc;
+            return strtoull(n, e, b);
         }
 
         const unsigned short **__ctype_b_loc(void)

@@ -20,6 +20,7 @@
 #include "../hardware/lindbergh/forceFeedback.h"
 #include "../config/iniParser.h"
 #include "sdlInput.h"
+#include "wheelSetup.h"
 #include "../hardware/lindbergh/jvs.h"
 #include "../log/log.h"
 #include "../hardware/lindbergh/touchScreen.h"
@@ -27,6 +28,9 @@
 #include "../mainShared.h"
 #include "../graphics/overlayMsgs.h"
 #include "wiimoteEvdev.h"
+#ifdef __linux__
+#include "evdevInput.h"
+#endif
 
 // --- GLOBAL STATE AND MAPPINGS ---
 ActionState gActionStates[MAX_ENTITIES][NUM_LOGICAL_ACTIONS];
@@ -206,22 +210,25 @@ void saveGuidsToIni();
  */
 int initSdlInput(const char *controlsPath)
 {
-    if (getConfig()->inputMode == 2)
-        return 0;
+    bool evdevMode = getConfig()->inputMode == 2;
 
     // Initialize GameController subsystem
-    if (!SDL_Init(SDL_INIT_GAMEPAD))
+    if (!evdevMode && !SDL_Init(SDL_INIT_GAMEPAD))
         log_warn("Could not initialize SDL_GameController: %s\n", SDL_GetError());
 
     // Load official and community-sourced controller mappings from a database file.
     char *envDbPath = getenv("LINUX_LOADER_CONTROLS_DB_PATH");
-    if (envDbPath)
+    if (!evdevMode && envDbPath)
     {
         if (SDL_AddGamepadMappingsFromFile(envDbPath) > 0)
             printf("%s loaded as a controller database.\n", myBasename(envDbPath));
         else
             printf("Failed to load %s as a controller database.\n", myBasename(envDbPath));
     }
+
+    // A wheel set up by --setup-wheel is a gamepad here.
+    if (!evdevMode)
+        wheelAddGamepadMapping();
 
     gameType = getConfig()->gameType;
     jvsAnalogueMaxValue = (1 << getJVSIO()->capabilities.analogueInBits) - 1;
@@ -286,6 +293,14 @@ int initSdlInput(const char *controlsPath)
     if (!isProfileLoaded)
     {
         setDefaultMappings();
+    }
+
+    if (evdevMode)
+    {
+        detectCombinedAxes();
+        remapPerGame();
+        sdlInputInitialized = true;
+        return 0;
     }
 
     // --- NEW GUID-BASED CONTROLLER MAPPING ---
@@ -497,6 +512,9 @@ void initJvsMappings()
             gJvsMap[p][LA_Button1] = (JVSActionMapping){JVS_CALL_SWITCH, BUTTON_1};
             gJvsMap[p][LA_Button2] = (JVSActionMapping){JVS_CALL_SWITCH, BUTTON_2};
             gJvsMap[p][LA_Button3] = (JVSActionMapping){JVS_CALL_SWITCH, BUTTON_3};
+            gJvsMap[p][LA_Button4] = (JVSActionMapping){JVS_CALL_SWITCH, BUTTON_4};
+            gJvsMap[p][LA_Button5] = (JVSActionMapping){JVS_CALL_SWITCH, BUTTON_5};
+            gJvsMap[p][LA_Button6] = (JVSActionMapping){JVS_CALL_SWITCH, BUTTON_6};
         }
         else if (gameType == SHOOTING)
         {
@@ -910,18 +928,53 @@ void addBinding(ControlBinding binding)
     }
 }
 
+// A default binding, its combo group (the default tables number theirs 1,
+// 2...) made one of gComboGroups, set up as parseAndApplyBindings sets up a
+// controls.ini's: a group left empty (player 0, action 0: Test, no inputs)
+// would hold the test switch once its buttons are let go (0 of 0 held).
+static void addDefaultBinding(ControlBinding binding, int groupOf[MAX_COMBINATION_GROUPS])
+{
+    int id = binding.comboGroupId;
+    if (id >= 0)
+    {
+        if (id >= MAX_COMBINATION_GROUPS)
+            return;
+        if (groupOf[id] < 0)
+        {
+            if (gNumComboGroups >= MAX_COMBINATION_GROUPS)
+                return;
+            groupOf[id] = gNumComboGroups++;
+            ComboGroup *g = &gComboGroups[groupOf[id]];
+            memset(g, 0, sizeof(*g));
+            g->action = binding.action;
+            g->player = binding.player;
+        }
+        ComboGroup *g = &gComboGroups[groupOf[id]];
+        if (binding.comboInputIndex < 0 || binding.comboInputIndex >= MAX_INPUTS_PER_COMBO)
+            return;
+        if (binding.comboInputIndex + 1 > g->numInputs)
+            g->numInputs = binding.comboInputIndex + 1;
+        binding.comboGroupId = groupOf[id];
+    }
+    addBinding(binding);
+}
+
 /**
  * @brief Applies the default control mappings if controls.ini is not found.
  * Iterates through the default binding arrays and adds them to the system.
  */
 void setDefaultMappings()
 {
+    int groupOf[MAX_COMBINATION_GROUPS];
+    for (int i = 0; i < MAX_COMBINATION_GROUPS; i++)
+        groupOf[i] = -1;
+
     log_warn("Applying default mappings...\n");
 
     // Add common bindings
     for (size_t i = 0; i < gDefaultCommonBindingsSize; i++)
     {
-        addBinding(gDefaultCommonBindings[i]);
+        addDefaultBinding(gDefaultCommonBindings[i], groupOf);
     }
 
     // Add game-specific bindings
@@ -958,7 +1011,7 @@ void setDefaultMappings()
     {
         for (size_t i = 0; i < bindingsCount; i++)
         {
-            addBinding(game_bindings[i]);
+            addDefaultBinding(game_bindings[i], groupOf);
         }
     }
 }
@@ -1313,7 +1366,7 @@ int loadProfileFromIni(const IniSection *section)
 
     if (strcmp(section->name, "Common") == 0 && !exitGameFound)
     {
-        parseAndApplyBindings("KEY_Escape, GC0_BUTTON_START + GC0_BUTTON_BACK, JOY0_BUTTON_11 + JOY0_BUTTON_10", SYSTEM, LA_ExitGame);
+        parseAndApplyBindings("KEY_Escape, GC0_BUTTON_START + GC0_BUTTON_GUIDE, JOY0_BUTTON_11 + JOY0_BUTTON_10", SYSTEM, LA_ExitGame);
     }
 
     return 1;
@@ -1602,6 +1655,9 @@ void updateBindingState(ControlBinding *binding, bool isActive, float analogValu
  */
 void processSdlEvent(const SDL_Event *e)
 {
+    if (getConfig()->inputMode == 2 && e->type != SDL_EVENT_KEY_DOWN && e->type != SDL_EVENT_KEY_UP)
+        return;
+
 #ifdef __linux__
     // Make sure to use the variable, not the macro name
     if (e->type == SDL_WIIMOTION_EVENT)
@@ -2242,7 +2298,12 @@ void processChangedActions()
 
                     overlayShowMessage(msg, 3000, pos);
                 }
-                setSwitch(player, map->jvsInput, state->isActive);
+#ifdef __linux__
+                if (getConfig()->inputMode == 2)
+                    setSdlKeyboardSwitch(player, map->jvsInput, state->isActive);
+                else
+#endif
+                    setSwitch(player, map->jvsInput, state->isActive);
                 break;
             case JVS_CALL_ANALOGUE:
                 // Special handling for digital actions that control an analog JVS input

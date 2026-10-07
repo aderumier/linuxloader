@@ -5,6 +5,7 @@
 #include "pthreadEmu.hpp"
 #include "pthreadInternal.hpp"
 #include "../linuxStack.hpp"
+#include "../tlsSupport.hpp"
 #include "../../log/log.h"
 #include <process.h>
 
@@ -15,6 +16,10 @@
 static DWORD s_tls_cancel_state = TLS_OUT_OF_INDEXES;
 static DWORD s_tls_cancel_type = TLS_OUT_OF_INDEXES;
 static DWORD s_tls_cancel_pending = TLS_OUT_OF_INDEXES;
+
+// Default stack for threads created without an explicit size: 0 (the CRT
+// default) until the game's own pthread_setattr_default_np reaches it.
+static size_t s_default_thread_stack_size = 0;
 
 struct ThreadCancelState
 {
@@ -65,13 +70,21 @@ __attribute__((force_align_arg_pointer)) static unsigned __stdcall ThreadEntryPo
     void *arg = ctx->arg;
     PthreadThreadInternal *thread_info = ctx->thread_info;
 
+    // pthread_self() must return the handle pthread_create() gave the
+    // caller, even if the worker starts before pthread_create returns.
+    PthreadMapper::BindCurrentThread(ctx->linux_tid);
     delete ctx; // Free context
 
     // Setup cancel state for this thread
     SetupCancelState();
 
+    // This thread's Linux TCB/DTV (see tlsSupport), before any game code
+    // runs on it; the game's TLS goes through __tls_get_addr.
+    Tls::EnsureThreadTls();
+
     // Call the actual thread function
     void *retval = start_routine(arg);
+    Tls::ReleaseThreadTls();
 
     // Store return value
     if (thread_info)
@@ -97,6 +110,7 @@ int PthreadEmu::pthreadAttrInit(void *attr)
     a->stack_size = 0; // Default
     a->sched_policy = 0;
     a->sched_priority = 0;
+    a->stack_addr = nullptr;
 
     *(void **)attr = a;
     return 0;
@@ -160,6 +174,57 @@ int PthreadEmu::pthreadAttrSetstacksize(void *attr, size_t stacksize)
     return 0;
 }
 
+// The caller's stack (WMMT4/5DX+'s worker threads): its size only, the
+// thread gets one of the loader's of that size.
+int PthreadEmu::pthreadAttrSetstack(void *attr, void *stackaddr, size_t stacksize)
+{
+    (void)stackaddr;
+    return pthreadAttrSetstacksize(attr, stacksize);
+}
+
+// The calling thread's attributes (Mono, in Crazy Shoot's Unity player,
+// asks for its own to find its stack's bounds): its stack, the allocation
+// its stack pointer is in (a Windows thread's, or the loader's own stack for
+// the game's main thread).
+int PthreadEmu::pthreadGetattrNp(uint32_t thread, void *attr)
+{
+    (void)thread;
+    if (pthreadAttrInit(attr) != 0)
+        return LINUX_EINVAL;
+    PthreadAttrInternal *a = *(PthreadAttrInternal **)attr;
+    MEMORY_BASIC_INFORMATION info;
+    volatile char onStack = 0; // (an address in this thread's stack)
+    if (VirtualQuery((const void *)&onStack, &info, sizeof(info)))
+    {
+        uint8_t *base = (uint8_t *)info.AllocationBase, *p = base;
+        while (VirtualQuery(p, &info, sizeof(info)) && info.AllocationBase == base && info.RegionSize)
+            p += info.RegionSize;
+        a->stack_addr = base;
+        a->stack_size = (size_t)(p - base);
+    }
+    return 0;
+}
+
+int PthreadEmu::pthreadAttrGetstack(const void *attr, void **stackaddr, size_t *stacksize)
+{
+    if (!attr || !stackaddr || !stacksize)
+        return LINUX_EINVAL;
+    PthreadAttrInternal *a = *(PthreadAttrInternal **)attr;
+    if (!a)
+        return LINUX_EINVAL;
+    *stackaddr = a->stack_addr;
+    *stacksize = a->stack_size;
+    return 0;
+}
+
+int PthreadEmu::pthreadAttrSetaffinityNp(void *attr, size_t cpusetsize, const void *cpuset)
+{
+    (void)attr;
+    (void)cpusetsize;
+    (void)cpuset;
+    return 0;
+}
+
 int PthreadEmu::pthreadAttrGetstacksize(const void *attr, size_t *stacksize)
 {
     if (!attr || !stacksize)
@@ -171,6 +236,23 @@ int PthreadEmu::pthreadAttrGetstacksize(const void *attr, size_t *stacksize)
 
     *stacksize = a->stack_size;
     return 0;
+}
+
+void PthreadEmu::SetDefaultThreadStackSize(size_t size)
+{
+    s_default_thread_stack_size = size;
+}
+
+size_t PthreadEmu::GetDefaultThreadStackSize()
+{
+    return s_default_thread_stack_size;
+}
+
+// For the loader's own code (Raw Thrills), to set the default that the
+// emulated threads take when a game asks for none.
+extern "C" void rtSetDefaultThreadStackSize(size_t size)
+{
+    PthreadEmu::SetDefaultThreadStackSize(size);
 }
 
 // ============================================================
@@ -211,6 +293,8 @@ int PthreadEmu::pthreadCreate(void *thread, const void *attr, void *(*start_rout
             detach_state = a->detach_state;
         }
     }
+    if (stack_size == 0)
+        stack_size = s_default_thread_stack_size;
 
     thread_info->detached = (detach_state == LINUX_PTHREAD_CREATE_DETACHED);
 

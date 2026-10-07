@@ -37,6 +37,19 @@ extern char *configFolder;
 Controllers controllers = {0};
 #endif
 
+#ifdef _WIN32
+// The board's and the game's short waits (a millisecond or less) at their
+// length, not at Windows' 15.6 ms tick: the timer at 1 ms, the game's usleep
+// on a high resolution timer (IGS; the arcade PC systems: OCC Pinball ran at
+// 3 fps on real Windows without, Wine's sleeps being precise).
+static void preciseSleeps(void)
+{
+    extern int llPreciseSleeps;
+    timeBeginPeriod(1);
+    llPreciseSleeps = 1;
+}
+#endif
+
 void initMain(char *configPath, char *controlsPath)
 {
 #ifdef __linux__
@@ -55,6 +68,55 @@ void initMain(char *configPath, char *controlsPath)
     gGrp = getConfig()->gameGroup;
     gWidth = getConfig()->width;
     gHeight = getConfig()->height;
+
+#if defined(_WIN32)
+    // FreeBSD games (Temple Run, Sea Wolf) keep their own SDL window: none of
+    // the Lindbergh hardware; their Coastal I/O boards are stood in for at
+    // their serial bytes (src/freebsd/fbsdCoastal.c, fbsdCio.c), from the
+    // desktop's keys and mouse and the gamepads.
+
+    // Raw Thrills games use none of the Lindbergh hardware: the dongle, the
+    // RIO I/O board and the sound device are emulated (see rawthrills.c).
+    // Their window is their own SDL's or glut's.
+    // Roxor games (Tux Racer) keep their own window too, the game's own
+    // SDL's (a Windows DLL's, see roxor/roxor.c): none of the Lindbergh
+    // hardware; their parallel port I/O board is the loader's (see
+    // roxor/roxorIo.c), fed from the desktop.
+
+    // IGS games (the A36 board's: Hero of Robots) keep their own window and
+    // none of the Lindbergh hardware, as on Linux: their board and devices
+    // are the loader's (see igs/igs.c), their functions detoured (MinHook).
+
+    // Paokai games (Go Go Strike) keep their own window (Allegro's X11 one,
+    // the loader's X11 bridge's), none of the Lindbergh hardware, as on
+    // Linux: their I/O card and trackball are the loader's (see
+    // paokai/paokaiIo.c).
+
+    // Global VR games with their own window (America's Army: its SDL 1.2's,
+    // the Windows DLL's), none of the Lindbergh hardware, as on Linux: their
+    // I/O daemon is the loader's (see globalvr/gvrLink.c). Puck Off takes
+    // the Lindbergh path below.
+
+    // Cecropia games (The Act) keep their own window (their SDL 1.2's, the
+    // Windows DLL's), none of the Lindbergh hardware, as on Linux: their
+    // security board is answered, their buttons are the loader's (see
+    // cecropia/cecropia.c).
+
+    // Byoyoyo games (Skycurser) keep their own window (GameMaker's X11 one,
+    // the loader's X11 bridge's), none of the Lindbergh hardware, as on
+    // Linux: the loader's input becomes their keys (see
+    // byoyoyo/byoyoyoInput.c).
+
+    // IT games (Orange County Choppers Pinball) keep their own X window (the
+    // loader's X11 bridge's), none of the Lindbergh hardware, as on Linux:
+    // their I/O board and dongle are the loader's (see itech/itechIo.c),
+    // their functions detoured (MinHook).
+
+    // Namco ES1 and N2 games: none of the Lindbergh hardware, as on Linux.
+    // Their JVS I/O board is the loader's (see namco/namcoEs1.c), fed from
+    // the desktop; their window is theirs (the game's own SDL 1.2's, a
+    // Windows DLL's) or the loader's (the N2's, see namco/namcoN2.c).
+#endif
 
     initFpsLimiter();
 

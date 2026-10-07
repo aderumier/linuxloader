@@ -235,9 +235,35 @@ size_t MemoryManager::customStrxfrm(char *dest, const char *src, size_t n)
     return strxfrm(dest, src, n);
 }
 
+// Zeroed, as glibc's fresh pages almost always are: the games read fields
+// they never set, and the CRT's reused blocks hold old data (Cruis'n Blast's
+// rain drawn corrupted, white lines or race scenes drawn all white).
+static void *zeroedAlloc(size_t size, size_t alignment)
+{
+    void *ptr = _aligned_malloc(size, alignment);
+    if (ptr)
+        memset(ptr, 0, size);
+    return ptr;
+}
+
 void *MemoryManager::customMalloc(size_t size)
 {
-    return _aligned_malloc(size, 16);
+#ifdef _WIN32
+    // Temporary: the Roxor (Tux Racer) Windows boot trace, unbuffered,
+    // only with ROXOR_TRACE set.
+    static int count;
+    if (count < 32 && getenv("ROXOR_TRACE"))
+    {
+        count++;
+        FILE *f = fopen("roxor_trace.log", "a");
+        if (f)
+        {
+            fputc('m', f);
+            fclose(f);
+        }
+    }
+#endif
+    return zeroedAlloc(size, 16);
 }
 
 static const DWORD MALLINFO_CACHE_MS = 2000;
@@ -314,7 +340,7 @@ void *MemoryManager::customRealloc(void *ptr, size_t size)
 
 void *MemoryManager::customMemalign(size_t alignment, size_t size)
 {
-    return _aligned_malloc(size, alignment);
+    return zeroedAlloc(size, alignment);
 } 
 
 int MemoryManager::customPosixMemalign(void **ptr, size_t alignment, size_t size)
@@ -324,7 +350,7 @@ int MemoryManager::customPosixMemalign(void **ptr, size_t alignment, size_t size
         return EINVAL;
     }
 
-    *ptr = _aligned_malloc(size, alignment);
+    *ptr = zeroedAlloc(size, alignment);
     return *ptr ? 0 : ENOMEM;
 }
 
