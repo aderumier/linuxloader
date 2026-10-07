@@ -1,4 +1,9 @@
 #if defined(_WIN32) || defined(__MINGW32__)
+#include <winsock2.h>
+extern "C"
+{
+#include "../common/hostNic.h"
+}
 #include "../redirections/filesystemShared.h"
 #include "memoryManager.hpp"
 #include "libcBridge.hpp"
@@ -9,19 +14,48 @@
 #include <csignal>
 #include <cstdarg>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <ctime>
 #include <locale.h>
 #include <setjmp.h>
+#include <direct.h>
 #include <process.h>
+#include <sys/stat.h>
 #include <sys/time.h>
+#include <sys/timeb.h>
 #include <sys/utime.h>
 #include <wctype.h>
 #include <windows.h>
+#include <fcntl.h>
+#include <io.h>
 #include <time.h>
 #include <unistd.h>
 #include <cmath>
 
+// The game's sockets (networkBridge.cpp).
+extern "C" int bridgeIsSocket(int fd);
+extern "C" SOCKET bridgeSocketHandle(int fd);
+
+extern "C"
+{
+}
+
 #define MAP(name, func) SymbolResolver::GetInstance().RegisterVTable(name, reinterpret_cast<void *>(func))
+#define MAP_WITH_ORIG(name, func, origPtr)                                                                             \
+    SymbolResolver::GetInstance().RegisterVTable(name, reinterpret_cast<void *>(func), reinterpret_cast<void **>(origPtr))
+
+// The SDL DLL's audio conversion (bridgeSdlBuildAudioCvt)...
+static int (*realSdlBuildAudioCvt)(void *, int, int, int, int, int, int);
+static int (*realSdlConvertAudio)(void *);
+static void *(*realSdlLoadWavRw)(void *, int, void *, uint8_t **, uint32_t *);
+static void (*realSdlFreeWav)(uint8_t *);
+// ...and loader (bridgeSdlLoadObject), and the handle of the Linux
+// libraries it loads.
+static void *(*realSdlLoadObject)(const char *);
+static void *(*realSdlLoadFunction)(void *, const char *);
+static void (*realSdlUnloadObject)(void *);
+static char nativeSdlObject;
 
 extern "C"
 {
@@ -39,6 +73,23 @@ extern "C"
     unsigned long int __strtoul_internal(const char *nptr, char **endptr, int base, int group);
 }
 
+// usleep as asked, not to Windows' tick (IGS games: their threads poll the
+// board with 1 to 2 ms sleeps, a frame took dozens of them: 3 fps on Windows)
+extern "C" int llPreciseSleeps;
+int llPreciseSleeps;
+
+
+// (rtBridge.cpp: on its ITIMER_REAL timer)
+// sigaltstack: accepted, the old one none (the signals the loader delivers
+// run on the thread's own stack; Mono sets one up for its stack overflows)
+static int bridgeSigaltstack(const void *stack, void *old)
+{
+    (void)stack;
+    if (old)
+        memset(old, 0, 12), ((int *)old)[1] = 2; // { NULL, SS_DISABLE, 0 }
+    return 0;
+}
+
 namespace LibcBridge
 {
     char bridgeLibcSingleThreaded = 1; // 1 = true (skip pthread locks), 0 = false
@@ -46,6 +97,31 @@ namespace LibcBridge
     FILE *native_stdin = stdin;
     FILE *native_stdout = stdout;
     FILE *native_stderr = stderr;
+
+    // environ as a data symbol: the games import the address of the
+    // "char **" variable (they dereference it to the vector), as glibc
+    // exposes it, not its value.
+    char **native_environ = environ;
+
+#ifdef _WIN32
+    // Temporary: the Roxor (Tux Racer) Windows boot trace, unbuffered,
+    // only with ROXOR_TRACE set.
+    static void roxorTrace(char c)
+    {
+        static int enabled = -1;
+
+        if (enabled < 0)
+            enabled = getenv("ROXOR_TRACE") != 0;
+        if (!enabled)
+            return;
+        FILE *f = fopen("roxor_trace.log", "a");
+        if (f)
+        {
+            fputc(c, f);
+            fclose(f);
+        }
+    }
+#endif
 
     void initBridges()
     {
@@ -70,6 +146,10 @@ namespace LibcBridge
         MAP("stdout", &native_stdout);
         MAP("stderr", &native_stderr);
 
+        // The CRT's environment (glibc's environ the game reads as data:
+        // its Tcl's env array's).
+        MAP("environ", &native_environ);
+
         // some static libraries refer to glibc's internal IO structs
         MAP("_IO_2_1_stdin_", stdin);
         MAP("_IO_2_1_stdout_", stdout);
@@ -88,6 +168,8 @@ namespace LibcBridge
         MAP("clock_gettime", bridgeClockGettime);
         MAP("mktime", bridgeMktime);
         MAP("gmtime_r", bridgeGmtime_R);
+        MAP("gmtime", bridgeGmtime);
+        MAP("asctime", asctime);
         MAP("strftime", bridgeStrftime);
         MAP("ftime", bridgeFtime);
         MAP("difftime", bridgeDifftime);
@@ -115,6 +197,24 @@ namespace LibcBridge
         MAP("__uselocale", bridgeUselocale);
         MAP("localeconv", bridgeLocaleconv);
         MAP("__localeconv", bridgeLocaleconv);
+        // A newer libstdc++'s (GCC 5+, the gnu locale model) names for them.
+        MAP("duplocale", bridgeDuplocale);
+        MAP("__duplocale", bridgeDuplocale);
+        MAP("__strcoll_l", bridgeStrcollL);
+        MAP("strcoll_l", bridgeStrcollL);
+        MAP("__strxfrm_l", bridgeStrxfrmL);
+        MAP("strxfrm_l", bridgeStrxfrmL);
+        MAP("__wcscoll_l", bridgeWcscoll_l);
+        MAP("__wcsxfrm_l", bridgeWcsxfrm_l);
+        MAP("__towlower_l", bridgeTowlower_l);
+        MAP("__towupper_l", bridgeTowupper_l);
+        MAP("__nl_langinfo_l", bridgeNlLanginfoL);
+        MAP("nl_langinfo_l", bridgeNlLanginfoL);
+        MAP("__strftime_l", bridgeStrftimeL);
+        MAP("strftime_l", bridgeStrftimeL);
+        MAP("__wcsftime_l", bridgeWcsftimeL);
+        MAP("wcsftime_l", bridgeWcsftimeL);
+        MAP("secure_getenv", sharedGetenv);
 
         // wide character functions
         MAP("__wctype_l", bridgeWctypeL);
@@ -129,10 +229,48 @@ namespace LibcBridge
         // gettext
         MAP("gettext", bridgeGettext);
         MAP("dgettext", bridgeDgettext);
+        MAP("dcgettext", bridgeDcgettext);
+        MAP("bindtextdomain", bridgeBindtextdomain);
+        MAP("textdomain", bridgeTextdomain);
 
         // Stubs
         MAP("sysctl", bridgeSysctl);
         MAP("iopl", bridgeStubSuccess);
+        MAP("ioperm", bridgeStubSuccess);
+        MAP("setrlimit", bridgeSetrlimit);
+        MAP("getpwuid", bridgeGetpwuid);
+        MAP("getpwnam", bridgeGetpwnam);
+        MAP("getpwent", bridgeGetpwent);
+        MAP("setpwent", bridgeSetpwent);
+        MAP("getegid", bridgeGeteuid); // (root's, 0)
+        MAP("getgrnam", bridgeGetgrnam);
+        MAP("getgrgid", bridgeGetgrgid);
+        MAP("endpwent", bridgeEndpwent);
+        MAP("endgrent", bridgeEndgrent);
+        MAP("geteuid", bridgeGeteuid);
+        MAP("uname", bridgeUname);
+        MAP("execl", bridgeExecl);
+        MAP("execvp", bridgeExecvp);
+        MAP("chown", bridgeChown);
+        MAP("dup2", bridgeDup2);
+        MAP("symlink", bridgeSymlink);
+        MAP("mkfifo", bridgeMkfifo);
+        MAP("tmpnam", tmpnam);
+        MAP("umask", umask);
+        MAP("freopen", freopen);
+        MAP("pipe", bridgePipe);
+        MAP("pipe2", bridgePipe2);
+        MAP("rmdir", rmdir);
+        MAP("strtoul", strtoul);
+
+        // glibc's FORTIFY (the _chk variants the game's gcc emits: the
+        // flag's and the destination's size's, the compile time only's,
+        // dropped).
+        MAP("__snprintf_chk", bridgeSnprintfChk);
+        MAP("__fprintf_chk", bridgeFprintfChk);
+        MAP("__memcpy_chk", bridgeMemcpyChk);
+        MAP("__longjmp_chk", bridgeLongjmpChk);
+        MAP("__stack_chk_fail", bridgeStackChkFail);
 
         // From other loader
         MAP("__divdi3", __divdi3);
@@ -142,6 +280,8 @@ namespace LibcBridge
         MAP("__fixunsdfdi", __fixunsdfdi);
         MAP("__fixunssfdi", __fixunssfdi);
         MAP("_setjmp", bridgeSetjmp);
+        MAP("setjmp", bridgeSetjmp);
+        MAP("longjmp", bridgeLongjmp);
 
         // system
         MAP("system", bridgeSystem);
@@ -163,18 +303,19 @@ namespace LibcBridge
         MAP("openlog", bridgeOpenlog);
         MAP("closelog", bridgeCloselog);
 
-        MAP("rand", bridgeRandom);
+        // glibc's generators, not the CRT's (RAND_MAX 32767): see bridgeRandom.
+        MAP("rand", bridgeRand);
         MAP("random", bridgeRandom);
         MAP("rand_r", bridgeRand_r);
-        MAP("srand", srand);
-        MAP("srandom", srand);
+        MAP("srand", bridgeSrandTraced);
+        MAP("srandom", bridgeSrandTraced);
         MAP("signal", bridgeSignal);
         MAP("raise", bridgeRaise);
         MAP("sigfillset", bridgeSigfillset);
         MAP("sigemptyset", bridgeSigemptyset);
         MAP("sigaction", bridgeSigaction);
         MAP("setrlimit", bridgeStubSuccess);
-        MAP("alarm", bridgeStubSuccess);
+        MAP("sigaltstack", bridgeSigaltstack);
         MAP("qsort", bridgeQsort);
         MAP("poll", bridgePoll);
         MAP("bsearch", bridgeBsearch);
@@ -209,8 +350,17 @@ namespace LibcBridge
         MAP("dlsym", sharedDlsym);
         MAP("dlclose", sharedDlclose);
         MAP("dlerror", sharedDlerror);
+        MAP_WITH_ORIG("SDL_BuildAudioCVT", bridgeSdlBuildAudioCvt, &realSdlBuildAudioCvt);
+        MAP_WITH_ORIG("SDL_ConvertAudio", bridgeSdlConvertAudio, &realSdlConvertAudio);
+        MAP_WITH_ORIG("SDL_LoadWAV_RW", bridgeSdlLoadWavRw, &realSdlLoadWavRw);
+        MAP_WITH_ORIG("SDL_FreeWAV", bridgeSdlFreeWav, &realSdlFreeWav);
+        MAP_WITH_ORIG("SDL_LoadObject", bridgeSdlLoadObject, &realSdlLoadObject);
+        MAP_WITH_ORIG("SDL_LoadFunction", bridgeSdlLoadFunction, &realSdlLoadFunction);
+        MAP_WITH_ORIG("SDL_UnloadObject", bridgeSdlUnloadObject, &realSdlUnloadObject);
 
         MAP("kswap_collect", sharedKswap_collect);
+
+        // libarcaderegistry.so.1 (Namco ES1: Gundam), built into the loader
 
         MAP("glob64", bridgeGlob);
         MAP("glob", bridgeGlob);
@@ -252,10 +402,15 @@ namespace LibcBridge
         MAP("fputwc", bridgePutwc);
     }
 
+    // The jmp_buf (six words) as the imported setjmp writes it and the two
+    // longjmp variants read it: [ebx, esi, edi, ebp, post-return ESP,
+    // return PC]. The return PC is saved, not taken from the stack: a plain
+    // ret would re-read the return-address slot setjmp's caller overwrote as
+    // soon as it made its next call.
     int __attribute__((naked)) bridgeSetjmp(int *env)
     {
         asm volatile("mov 4(%esp), %edx\n\t"
-                     "mov %ebx, (%edx)\n\t"
+                     "mov %ebx, 0(%edx)\n\t"
                      "mov %esi, 4(%edx)\n\t"
                      "mov %edi, 8(%edx)\n\t"
                      "mov %ebp, 12(%edx)\n\t"
@@ -267,15 +422,41 @@ namespace LibcBridge
                      "ret\n\t");
     }
 
+    // Restores the layout above and jumps to the saved PC (the caller's
+    // stack is left exactly as it was once setjmp returned).
+    void __attribute__((naked)) bridgeLongjmp(int *env, int val)
+    {
+        asm volatile("mov 4(%esp), %edx\n\t"
+                     "mov 8(%esp), %eax\n\t"
+                     "mov (%edx), %ebx\n\t"
+                     "mov 4(%edx), %esi\n\t"
+                     "mov 8(%edx), %edi\n\t"
+                     "mov 12(%edx), %ebp\n\t"
+                     "mov 16(%edx), %esp\n\t"
+                     "test %eax, %eax\n\t"
+                     "jnz 1f\n\t"
+                     "mov $1, %eax\n\t"
+                     "1:\n\t"
+                     "mov 20(%edx), %ecx\n\t"
+                     "jmp *%ecx\n\t");
+    }
+
+    extern "C" void llFaultStack(uint32_t code, uint32_t eip, uint32_t esp);
+
     void bridgeAbort()
     {
-        log_fatal("abort() called by ELF!");
+        log_fatal("abort() called by ELF! (from %p)", __builtin_return_address(0));
+        // (LL_FAULT_STACK: its callers, as for a fault: a C++ exception no
+        // one caught, std::terminate's)
+        uint32_t esp;
+        __asm__ volatile("mov %%esp, %0" : "=r"(esp));
+        llFaultStack(0x40000015 /* STATUS_FATAL_APP_EXIT */, (uint32_t)(uintptr_t)__builtin_return_address(0), esp);
         ::abort();
     }
 
     void bridgeExit(int status)
     {
-        log_fatal("exit(%d) called by ELF!", status);
+        log_fatal("exit(%d) called by ELF! (from %p)", status, __builtin_return_address(0));
         ::exit(status);
     }
 
@@ -334,6 +515,39 @@ namespace LibcBridge
         -1,          // 12 LC_IDENTIFICATION
     };
 
+    // glibc's form of a locale name: language (2 or 3 lowercase letters),
+    // optionally _TERRITORY (2 uppercase letters or 3 digits), .codeset,
+    // @modifier.
+    static bool isGlibcLocaleName(const char *name)
+    {
+        const char *p = name;
+        int n = 0;
+        while (*p >= 'a' && *p <= 'z')
+            p++, n++;
+        if (n < 2 || n > 3)
+            return false;
+        if (*p == '_')
+        {
+            p++;
+            n = 0;
+            if (p[0] >= 'A' && p[0] <= 'Z' && p[1] >= 'A' && p[1] <= 'Z')
+                p += 2;
+            else if (isdigit((unsigned char)p[0]) && isdigit((unsigned char)p[1]) && isdigit((unsigned char)p[2]))
+                p += 3;
+            else
+                return false;
+        }
+        if (*p == '.')
+            for (p++; *p && *p != '@'; p++)
+                if (!isalnum((unsigned char)*p) && *p != '-' && *p != '_')
+                    return false;
+        if (*p == '@')
+            for (p++; *p; p++)
+                if (!isalnum((unsigned char)*p))
+                    return false;
+        return *p == '\0';
+    }
+
     char *bridgeSetlocale(int category, const char *locale)
     {
         // Never hand back NULL: callers such as std::__convert_to_v strdup() the
@@ -353,8 +567,19 @@ namespace LibcBridge
             return cLocale;
         }
 
+        // Categories known to be in "C" (the CRT starts there), answered
+        // without the CRT: old libstdc++ brackets each number it reads with
+        // setlocale(LC_ALL, NULL), (LC_ALL, "C") and the saved one back, and
+        // the CRT's setlocale rebuilds its locale under a lock each time
+        // (Hero of Robots' tables: its loading crawled).
+        static bool inC[LC_MAX + 1] = {true, true, true, true, true, true};
+        bool known = crtCategory == LC_ALL ? inC[LC_COLLATE] && inC[LC_CTYPE] && inC[LC_MONETARY] && inC[LC_NUMERIC] && inC[LC_TIME]
+                                           : inC[crtCategory];
+
         if (locale == nullptr)
         {
+            if (known)
+                return cLocale;
             char *current = setlocale(crtCategory, nullptr);
             return current ? current : cLocale;
         }
@@ -364,6 +589,17 @@ namespace LibcBridge
         const char *crtLocale = locale;
         if (locale[0] == '\0' || strcmp(locale, "POSIX") == 0)
             crtLocale = "C";
+        // A name glibc has no locale for (Windows' own, Hero of Robots'
+        // "cht_twn"): unavailable, as on Linux, the locale left as it was
+        // (the CRT took it as Chinese, Hong Kong).
+        if (strcmp(crtLocale, "C") != 0 && !isGlibcLocaleName(crtLocale))
+        {
+            log_debug("setlocale(%d, \"%s\"): no such glibc locale", category, locale);
+            return nullptr;
+        }
+        bool toC = strcmp(crtLocale, "C") == 0;
+        if (toC && known)
+            return cLocale;
 
         char *result = setlocale(crtCategory, crtLocale);
         if (result == nullptr)
@@ -374,6 +610,13 @@ namespace LibcBridge
                      locale);
             result = setlocale(crtCategory, "C");
         }
+        // (the CRT's answer says where the category is now: "C", or another)
+        bool nowC = result && strcmp(result, "C") == 0;
+        if (crtCategory == LC_ALL)
+            for (int c = LC_MIN; c <= LC_MAX; c++)
+                inC[c] = nowC;
+        else
+            inC[crtCategory] = nowC;
 
         return result ? result : cLocale;
     }
@@ -411,6 +654,42 @@ namespace LibcBridge
 
     void bridgeFreelocale(void *loc)
     {
+    }
+
+    void *bridgeDuplocale(void *loc)
+    {
+        (void)loc;
+        return GetFakeLocale();
+    }
+
+    int bridgeStrcollL(const char *s1, const char *s2, void *loc)
+    {
+        (void)loc;
+        return MemoryManager::customStrcoll(s1, s2);
+    }
+
+    size_t bridgeStrxfrmL(char *dest, const char *src, size_t n, void *loc)
+    {
+        (void)loc;
+        return MemoryManager::customStrxfrm(dest, src, n);
+    }
+
+    char *bridgeNlLanginfoL(int item, void *loc)
+    {
+        (void)loc;
+        return bridgeNlLanginfo(item);
+    }
+
+    size_t bridgeStrftimeL(char *s, size_t maxsize, const char *format, const struct tm *timeptr, void *loc)
+    {
+        (void)loc;
+        return bridgeStrftime(s, maxsize, format, timeptr);
+    }
+
+    size_t bridgeWcsftimeL(uint32_t *s, size_t maxsize, const uint32_t *format, const struct tm *timeptr, void *loc)
+    {
+        (void)loc;
+        return bridgeWcsftime(s, maxsize, format, timeptr);
     }
 
     void *bridgeUselocale(void *loc)
@@ -605,6 +884,29 @@ namespace LibcBridge
         return const_cast<char *>(msgid);
     }
 
+    // No catalogs (libstdc++.so.5's messages): the message itself, the
+    // domain kept.
+    char *bridgeDcgettext(const char *domainname, const char *msgid, int category)
+    {
+        (void)domainname;
+        (void)category;
+        return (char *)msgid;
+    }
+
+    char *bridgeBindtextdomain(const char *domainname, const char *dirname)
+    {
+        (void)domainname;
+        return (char *)(dirname ? dirname : "/usr/share/locale");
+    }
+
+    char *bridgeTextdomain(const char *domainname)
+    {
+        static char domain[64] = "messages";
+        if (domainname && *domainname)
+            snprintf(domain, sizeof(domain), "%s", domainname);
+        return domain;
+    }
+
     int bridgePrintf(const char *format, ...)
     {
         va_list args;
@@ -794,9 +1096,80 @@ namespace LibcBridge
         return *n ? FNM_NOMATCH : 0;
     }
 
+    // glibc's random number generators, exactly: RAND_MAX is 2^31 - 1 there
+    // and 32767 in the Windows CRT, and the games scale rand() by glibc's.
+    // With the CRT's, every number was 65536 times too small: Cruis'n Blast's
+    // rain and searchlight particles all spawned on their emitter's origin
+    // and drew as lines. glibc's algorithm and seeding, so the games get the
+    // sequences they would on Linux.
+    //
+    // random()/rand(): the additive feedback generator x[i] = x[i-3] + x[i-31]
+    // (glibc's TYPE_3), seeded by 16807 * x mod 2^31 - 1, 310 outputs dropped.
+    static int32_t randState[31];
+    static int randFront, randRear;
+    static SRWLOCK randLock = SRWLOCK_INIT;
+    static bool randSeeded;
+
+    static uint32_t randStepLocked(void)
+    {
+        uint32_t sum = (uint32_t)randState[randFront] + (uint32_t)randState[randRear];
+        randState[randFront] = (int32_t)sum;
+        randFront = (randFront + 1) % 31;
+        randRear = (randRear + 1) % 31;
+        return sum;
+    }
+
+    static void randSeedLocked(unsigned int seed)
+    {
+        int32_t word = seed ? (int32_t)seed : 1;
+        randState[0] = word;
+        for (int i = 1; i < 31; i++)
+        {
+            // 16807 * word % 2147483647 without overflow (Schrage).
+            int32_t hi = word / 127773, lo = word % 127773;
+            word = 16807 * lo - 2836 * hi;
+            if (word < 0)
+                word += 2147483647;
+            randState[i] = word;
+        }
+        randFront = 3;
+        randRear = 0;
+        for (int i = 0; i < 310; i++)
+            randStepLocked();
+        randSeeded = true;
+    }
+
+    void bridgeSrandTraced(unsigned int seed)
+    {
+#ifdef _WIN32
+        roxorTrace('d');
+#endif
+        AcquireSRWLockExclusive(&randLock);
+        randSeedLocked(seed);
+        ReleaseSRWLockExclusive(&randLock);
+    }
+
+    long bridgeRandom(void)
+    {
+        AcquireSRWLockExclusive(&randLock);
+        if (!randSeeded)
+            randSeedLocked(1);
+        uint32_t sum = randStepLocked();
+        ReleaseSRWLockExclusive(&randLock);
+        return (long)(sum >> 1);
+    }
+
+    int bridgeRand(void)
+    {
+        return (int)bridgeRandom();
+    }
+
     int32_t bridgeTime(int32_t *tloc)
     {
         log_trace("Intercepted time");
+#ifdef _WIN32
+        roxorTrace('T');
+#endif
         time_t t = time(NULL);
         if (tloc)
         {
@@ -852,6 +1225,20 @@ namespace LibcBridge
     int bridgeUsleep(uint32_t microseconds)
     {
         log_trace("Intercepted usleep");
+        if (llPreciseSleeps && microseconds)
+        {
+            // A high resolution timer, the thread's own (Windows 10 1803 and
+            // later): the time asked, not Sleep's 15.6 ms tick.
+            static thread_local HANDLE timer = CreateWaitableTimerExW(NULL, NULL, 0x2 /* CREATE_WAITABLE_TIMER_HIGH_RESOLUTION */,
+                                                                      TIMER_ALL_ACCESS);
+            LARGE_INTEGER due;
+            due.QuadPart = -(LONGLONG)microseconds * 10; // relative, in 100 ns
+            if (timer && SetWaitableTimer(timer, &due, 0, NULL, NULL, FALSE))
+            {
+                WaitForSingleObject(timer, INFINITE);
+                return 0;
+            }
+        }
         Sleep(microseconds / 1000);
         return 0;
     }
@@ -863,7 +1250,7 @@ namespace LibcBridge
         return 0;
     }
 
-    int bridgeNanosleep(const struct timespec *req, struct timespec *rem)
+    int bridgeNanosleep(const struct linux_timespec *req, struct linux_timespec *rem)
     {
         long long duration_ns = (long long)req->tv_sec * 1000000000LL + req->tv_nsec;
         if (duration_ns <= 0)
@@ -922,20 +1309,39 @@ namespace LibcBridge
         return nullptr;
     }
 
-    int bridgeClockGettime(int clk_id, struct timespec *tp)
+    // CLOCK_REALTIME from the system time; the monotonic, boot-time and CPU
+    // time clocks (FMOD asks for CLOCK_MONOTONIC) from the performance
+    // counter.
+    int bridgeClockGettime(int clk_id, struct linux_timespec *tp)
     {
         log_trace("Intercepted clock_gettime");
-        if (clk_id == CLOCK_REALTIME)
+        if (!tp)
+            return -1;
+        if (clk_id == 0) // CLOCK_REALTIME
         {
             FILETIME ft;
             GetSystemTimeAsFileTime(&ft);
             unsigned __int64 t = (unsigned __int64)ft.dwHighDateTime << 32 | ft.dwLowDateTime;
             t -= 116444736000000000ULL;
             t /= 10;
-            tp->tv_sec = (long)(t / 1000000);
-            tp->tv_nsec = (long)(t % 1000000) * 1000;
+            tp->tv_sec = (int32_t)(t / 1000000);
+            tp->tv_nsec = (int32_t)(t % 1000000) * 1000;
             return 0;
         }
+        // MONOTONIC 1, PROCESS/THREAD_CPUTIME 2/3, MONOTONIC_RAW 4,
+        // MONOTONIC_COARSE 6, BOOTTIME 7.
+        if (clk_id >= 1 && clk_id <= 7 && clk_id != 5)
+        {
+            static LARGE_INTEGER freq;
+            LARGE_INTEGER now;
+            if (!freq.QuadPart)
+                QueryPerformanceFrequency(&freq);
+            QueryPerformanceCounter(&now);
+            tp->tv_sec = (int32_t)(now.QuadPart / freq.QuadPart);
+            tp->tv_nsec = (int32_t)((now.QuadPart % freq.QuadPart) * 1000000000LL / freq.QuadPart);
+            return 0;
+        }
+        errno = EINVAL;
         return -1;
     }
 
@@ -945,10 +1351,17 @@ namespace LibcBridge
         return mktime(tm);
     }
 
-    struct tm32 *bridgeGmtime_R(const time_t *timep, struct tm32 *result)
+    // The game's time_t is Linux i386's, 4 bytes (MinGW's is 8: the next 4
+    // bytes read as its high half made a date gmtime refuses, and Dead
+    // Heat's boost::date_time threw "could not convert calendar time").
+    struct tm32 *bridgeGmtime_R(const int32_t *timep, struct tm32 *result)
     {
         log_trace("Intercepted gmtime_r");
-        time_t t = *timep;
+        if (!timep || !result)
+            return nullptr;
+        time_t t = (time_t)*timep;
+        result->tm_gmtoff = 0;
+        result->tm_zone = (uint32_t)(uintptr_t)"GMT";
         struct tm *tm_ptr = gmtime(&t);
         if (tm_ptr)
         {
@@ -964,6 +1377,12 @@ namespace LibcBridge
             return result;
         }
         return nullptr;
+    }
+
+    struct tm32 *bridgeGmtime(const int32_t *timep)
+    {
+        static struct tm32 t32;
+        return bridgeGmtime_R(timep, &t32);
     }
 
     static int lcIsoYearP(int y)
@@ -1160,10 +1579,27 @@ namespace LibcBridge
         return strftime(s, maxsize, translated, timeptr);
     }
 
+    // glibc's i386 struct timeb: a 32-bit time_t, then millitm, timezone and
+    // dstflag (12 bytes). MinGW's has a 64-bit time: written as it is, it ran
+    // past the game's (Fish Hunter SKL 2's on its stack, over its return).
+    struct LinuxTimeb
+    {
+        int32_t time;
+        uint16_t millitm;
+        int16_t timezone;
+        int16_t dstflag;
+    };
+
     void bridgeFtime(struct timeb *tp)
     {
         log_trace("Intercepted ftime");
-        ftime(tp);
+        struct __timeb64 now;
+        _ftime64(&now);
+        LinuxTimeb *out = reinterpret_cast<LinuxTimeb *>(tp);
+        out->time = (int32_t)now.time;
+        out->millitm = now.millitm;
+        out->timezone = now.timezone;
+        out->dstflag = now.dstflag;
     }
 
     double bridgeDifftime(time_t time1, time_t time2)
@@ -1181,6 +1617,215 @@ namespace LibcBridge
     {
         log_trace("Intercepted stub success");
         return 0;
+    }
+
+    // The cabinet's user (the Roxor games' $HOME: their saves and options
+    // are in it, and the loader's redirections move them to the game's
+    // directory): glibc's struct passwd, as the game's compiler laid it
+    // out (i386).
+    struct passwd
+    {
+        char *pw_name;
+        char *pw_passwd;
+        unsigned int pw_uid;
+        unsigned int pw_gid;
+        char *pw_gecos;
+        char *pw_dir;
+        char *pw_shell;
+    };
+
+    static struct passwd g_passwd = {
+        "tux", "x", 0, 0, "Tux Racer", "/tux", "/bin/sh",
+    };
+
+    struct passwd *bridgeGetpwuid(unsigned int uid)
+    {
+        (void)uid;
+        return &g_passwd;
+    }
+
+    // The cabinet's kernel.
+    int bridgeUname(void *name)
+    {
+        char u[65 * 6];
+        if (!name)
+            return -1;
+        memset(u, 0, sizeof(u));
+        strcpy(u + 0 * 65, "Linux");
+        strcpy(u + 1 * 65, "tux");
+        strcpy(u + 2 * 65, "2.4.20");
+        strcpy(u + 3 * 65, "#1");
+        strcpy(u + 4 * 65, "i686");
+        strcpy(u + 5 * 65, "(none)");
+        memcpy(name, u, sizeof(u));
+        return 0;
+    }
+
+    int bridgeSetrlimit(int resource, const void *rlim)
+    {
+        (void)resource;
+        (void)rlim;
+        log_trace("Intercepted setrlimit");
+#ifdef _WIN32
+        if (resource == 6 || resource == 7)
+            roxorTrace(resource == 6 ? 'R' : 'S');
+#endif
+        return 0;
+    }
+
+    int bridgeExecl(const char *path, const char *arg, ...)
+    {
+        log_warn("execl(\"%s\", \"%s\", ...) in a game: not run", path, arg);
+        return -1;
+    }
+
+    int bridgeExecvp(const char *file, const char *const *argv)
+    {
+        (void)argv;
+        log_warn("execvp(\"%s\", ...) in a game: not run", file);
+        return -1;
+    }
+
+    int bridgeGeteuid(void)
+    {
+        log_info("Intercepted geteuid");
+        return 0;
+    }
+
+    struct passwd *bridgeGetpwnam(const char *name)
+    {
+        (void)name;
+        return &g_passwd;
+    }
+
+    // The user list (Allegro's home lookup): the one user, once.
+    static int pwentDone;
+
+    struct passwd *bridgeGetpwent(void)
+    {
+        return pwentDone++ ? NULL : &g_passwd;
+    }
+
+    void bridgeSetpwent(void)
+    {
+        pwentDone = 0;
+    }
+
+    // The cabinet's group (glibc's struct group, i386's layout's).
+    struct group
+    {
+        char *gr_name;
+        char *gr_passwd;
+        unsigned int gr_gid;
+        char **gr_mem;
+    };
+
+    static struct group g_group = { "tux", "x", 0, NULL };
+
+    struct group *bridgeGetgrnam(const char *name)
+    {
+        (void)name;
+        return &g_group;
+    }
+
+    struct group *bridgeGetgrgid(unsigned int gid)
+    {
+        (void)gid;
+        return &g_group;
+    }
+
+    void bridgeEndpwent(void)
+    {
+    }
+
+    void bridgeEndgrent(void)
+    {
+    }
+
+    int bridgeChown(const char *path, unsigned int uid, unsigned int gid)
+    {
+        (void)path;
+        (void)uid;
+        (void)gid;
+        return 0;
+    }
+
+    int bridgeDup2(int oldfd, int newfd)
+    {
+        (void)oldfd;
+        (void)newfd;
+        return -1;
+    }
+
+    int bridgeSymlink(const char *target, const char *linkpath)
+    {
+        (void)target;
+        (void)linkpath;
+        return -1;
+    }
+
+    int bridgeMkfifo(const char *path, int mode)
+    {
+        (void)path;
+        (void)mode;
+        return -1;
+    }
+
+    // glibc's FORTIFY: the game's gcc's _chk variants.
+    // glibc's __snprintf_chk: (dest, n, flag, destlen, format, ...).
+    int bridgeSnprintfChk(char *s, size_t n, int flag, size_t destlen, const char *format, ...)
+    {
+        va_list args;
+        int ret;
+
+        (void)flag;
+        (void)destlen;
+        va_start(args, format);
+        ret = vsnprintf(s, n, format, args);
+        va_end(args);
+        return ret;
+    }
+
+    int bridgeFprintfChk(FILE *stream, int flag, const char *format, ...)
+    {
+        va_list args;
+        int ret;
+
+        (void)flag;
+        va_start(args, format);
+        ret = vfprintf(stream, format, args);
+        va_end(args);
+        return ret;
+    }
+
+    void *bridgeMemcpyChk(void *dest, const void *src, size_t n, size_t destsz)
+    {
+        (void)destsz;
+        return memcpy(dest, src, n);
+    }
+
+    // Pairs with bridgeSetjmp's jmp_buf layout (see there).
+    void __attribute__((naked)) bridgeLongjmpChk(void *env, int val)
+    {
+        asm volatile("mov 4(%esp), %edx\n\t"
+                     "mov 8(%esp), %eax\n\t"
+                     "mov (%edx), %ebx\n\t"
+                     "mov 4(%edx), %esi\n\t"
+                     "mov 8(%edx), %edi\n\t"
+                     "mov 12(%edx), %ebp\n\t"
+                     "mov 16(%edx), %esp\n\t"
+                     "test %eax, %eax\n\t"
+                     "jnz 1f\n\t"
+                     "mov $1, %eax\n\t"
+                     "1:\n\t"
+                     "mov 20(%edx), %ecx\n\t"
+                     "jmp *%ecx\n\t");
+    }
+
+    void bridgeStackChkFail(void)
+    {
+        log_fatal("stack smashing detected (__stack_chk_fail)");
+        ::abort();
     }
 
     int bridgeSystem(const char *command)
@@ -1208,8 +1853,13 @@ namespace LibcBridge
         if (strncmp(command, "touch /var/tmp/warning", 20) == 0)
             command = "type nul > .\\tmp\\warning";
 
-        if (strncmp(command, "ifconfig eth0", 11) == 0)
+        // (the host's adapters never changed: hostNic.h)
+        if (strncmp(command, "ifconfig eth0", 11) == 0 || hostNicChangingCommand(command))
             return 0;
+
+        // Namco: the cabinet's shell commands (the network config, the work
+        // disk's layout, the CS NEO's freespace): answered, not run.
+        int n2Status;
 
         log_info("Intercepted system: %s", command ? command : "(null)");
         return system(command);
@@ -1353,16 +2003,20 @@ namespace LibcBridge
         return prev == signalTrampoline ? prevGuest : prev;
     }
 
-    long bridgeRandom(void)
-    {
-        return (rand() << 16) ^ (rand() << 1) ^ (rand() & 1);
-    }
-
+    // rand_r(): glibc's three-step LCG of the caller's seed (31 bits).
     int bridgeRand_r(unsigned int *seedp)
     {
-        log_debug("rand_r() called");
-        *seedp = rand();
-        return *seedp;
+        unsigned int next = *seedp;
+        int result;
+
+        next = next * 1103515245 + 12345;
+        result = (next / 65536) % 2048;
+        next = next * 1103515245 + 12345;
+        result = (result << 10) ^ (next / 65536) % 1024;
+        next = next * 1103515245 + 12345;
+        result = (result << 10) ^ (next / 65536) % 1024;
+        *seedp = next;
+        return result;
     }
 
     void (*bridgeSignal(int signum, void (*handler)(int)))(int)
@@ -1395,8 +2049,13 @@ namespace LibcBridge
                 win_sig = SIGSEGV;
                 break;
             default:
+                // Linux takes any other (SIGPIPE ignored, SIGUSR1...), as
+                // the games count on: Vibraphone's network start failed on
+                // SIG_ERR for SIGPIPE. Not raised here: the default kept.
                 log_info("signal: unsupported signal %d", signum);
-                return (void (*)(int))-1; // SIG_ERR
+                if (signum <= 0 || signum > 64 || signum == 9 || signum == 19)
+                    return (void (*)(int))-1; // SIG_ERR (SIGKILL, SIGSTOP)
+                return (void (*)(int))0;      // SIG_DFL
         }
 
         return installGuestSignal(signum, win_sig, handler);
@@ -1451,6 +2110,23 @@ namespace LibcBridge
         return 0;
     }
 
+    // The actions of the signals Windows has not, kept (see bridgeSigaction).
+    static struct linux_sigaction *keptSignalActions(void)
+    {
+        static struct linux_sigaction kept[65];
+        return kept;
+    }
+
+    // Such a signal's handler, NULL if none (SIG_DFL, SIG_IGN): rtBridge.cpp's
+    // sigsuspend runs SIGALRM's when the alarm is due.
+    extern "C" void *bridgeKeptSignalHandler(int signum)
+    {
+        if (signum <= 0 || signum > 64)
+            return NULL;
+        void *h = (void *)keptSignalActions()[signum].sa_handler;
+        return (uintptr_t)h > 1 && (intptr_t)h != -1 ? h : NULL;
+    }
+
     int bridgeSigaction(int signum, const struct linux_sigaction *act, struct linux_sigaction *oldact)
     {
         log_debug("sigaction(%d) called", signum);
@@ -1480,8 +2156,25 @@ namespace LibcBridge
                 win_sig = SIGSEGV;
                 break;
             default:
-                log_info("sigaction: unsupported signal %d", signum);
-                return -1;
+            {
+                // A signal Windows has not (SIGALRM, SIGPIPE, SIGUSR1...):
+                // its action kept and given back, never delivered, as
+                // Linux accepts it (Puck Off's connect worker gave up on a
+                // refused SIGALRM; the bridge's connect stands in for its
+                // timeout). SIGKILL and SIGSTOP are refused, as on Linux.
+                struct linux_sigaction *kept = keptSignalActions();
+                if (signum <= 0 || signum > 64 || ((signum == 9 || signum == 19) && act))
+                {
+                    errno = 22; // EINVAL
+                    return -1;
+                }
+                if (oldact)
+                    *oldact = kept[signum];
+                if (act)
+                    kept[signum] = *act;
+                log_info("sigaction: signal %d kept, not delivered", signum);
+                return 0;
+            }
         }
 
         void (*old_handler)(int) = SIG_DFL;
@@ -1552,6 +2245,7 @@ namespace LibcBridge
 
 #define L_MAP_FAILED ((void *)-1)
 #define L_MAP_ANONYMOUS 0x20
+#define L_MAP_FIXED 0x10
 #define L_PROT_EXEC 0x4
 
     void *bridgeMmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset)
@@ -1565,6 +2259,8 @@ namespace LibcBridge
         log_trace("Intercepted mmap: addr=%p, len=%zu, prot=%d, flags=%d, fd=%d, offset=%lld", addr, length, prot, flags, fd,
                   (long long)offset);
 
+        // A webcam's buffer: already mapped.
+
         if (flags & L_MAP_ANONYMOUS)
         {
             DWORD winProt = PAGE_READWRITE;
@@ -1572,6 +2268,11 @@ namespace LibcBridge
                 winProt = PAGE_EXECUTE_READWRITE;
 
             void *ret = VirtualAlloc(addr, length, MEM_COMMIT | MEM_RESERVE, winProt);
+            // An address that is only a hint (no MAP_FIXED), taken: any
+            // other, as Linux gives (Mono's Boehm GC asks for its heap next
+            // to its last block)
+            if (!ret && addr && !(flags & L_MAP_FIXED))
+                ret = VirtualAlloc(NULL, length, MEM_COMMIT | MEM_RESERVE, winProt);
             if (!ret)
                 return L_MAP_FAILED;
             return ret;
@@ -1591,11 +2292,101 @@ namespace LibcBridge
     int bridgeMunmap(void *addr, size_t length)
     {
         log_trace("Intercepted munmap: addr=%p, len=%zu", addr, length);
+        // It stays the webcam's until the device is closed.
         if (VirtualFree(addr, 0, MEM_RELEASE))
         {
             return 0;
         }
         return -1;
+    }
+
+    // SDL 1.2's SDL_AudioCVT has two doubles: 84 bytes on Linux, 88 on
+    // Win32, which aligns them to 8 (the same offsets, 4 bytes of tail
+    // padding). sdl12-compat (SDL.dll) writes all 88: past the end of the
+    // games' (Jurassic Park's SDL_mixer keeps one at the end of a 100-byte
+    // block per sound, the next heap block's header overwritten, a crash on
+    // Windows). It works on a struct of its size, the games' 84 bytes
+    // copied in and out.
+#define SDL12_AUDIOCVT_LINUX 84
+    int bridgeSdlBuildAudioCvt(void *cvt, int srcFormat, int srcChannels, int srcRate, int dstFormat, int dstChannels,
+                               int dstRate)
+    {
+        alignas(8) unsigned char own[96];
+        int ret;
+
+        if (!realSdlBuildAudioCvt || !cvt)
+            return -1;
+        memcpy(own, cvt, SDL12_AUDIOCVT_LINUX);
+        ret = realSdlBuildAudioCvt(own, srcFormat, srcChannels, srcRate, dstFormat, dstChannels, dstRate);
+        memcpy(cvt, own, SDL12_AUDIOCVT_LINUX);
+        return ret;
+    }
+
+    int bridgeSdlConvertAudio(void *cvt)
+    {
+        alignas(8) unsigned char own[96];
+        int ret;
+
+        if (!realSdlConvertAudio || !cvt)
+            return -1;
+        memcpy(own, cvt, SDL12_AUDIOCVT_LINUX);
+        ret = realSdlConvertAudio(own);
+        memcpy(cvt, own, SDL12_AUDIOCVT_LINUX);
+        return ret;
+    }
+
+    // SDL 1.2's SDL_FreeWAV is free(): SDL_mixer frees with it the sounds it
+    // decodes itself with the game's malloc (Jurassic Park's .ogg files), the
+    // loader's aligned blocks, which SDL.dll's free (the CRT's) corrupts the
+    // heap with on Windows. The WAVs SDL.dll loads are moved to the game's
+    // heap too, so that all of them are freed by the game's free.
+    void *bridgeSdlLoadWavRw(void *src, int freesrc, void *spec, uint8_t **audioBuf, uint32_t *audioLen)
+    {
+        void *ret;
+        uint8_t *own;
+
+        if (!realSdlLoadWavRw || !(ret = realSdlLoadWavRw(src, freesrc, spec, audioBuf, audioLen)))
+            return NULL;
+        own = (uint8_t *)MemoryManager::customMalloc(*audioLen ? *audioLen : 1);
+        if (own)
+            memcpy(own, *audioBuf, *audioLen);
+        if (realSdlFreeWav)
+            realSdlFreeWav(*audioBuf);
+        *audioBuf = own;
+        return own ? ret : NULL;
+    }
+
+    void bridgeSdlFreeWav(uint8_t *audioBuf)
+    {
+        MemoryManager::customFree(audioBuf);
+    }
+
+    // SDL's own loader, which SDL_mixer uses for its decoders (Jurassic
+    // Park's linked-in one: libvorbisfile.so.3): a Linux library name goes
+    // to the ELF loader, the rest to the SDL DLL's.
+
+    void *bridgeSdlLoadObject(const char *sofile)
+    {
+        if (sofile && strstr(sofile, ".so"))
+        {
+            if (bridgeLoadNativeLibrary(sofile))
+                return &nativeSdlObject;
+            log_warn("SDL_LoadObject: no Linux library %s", sofile);
+        }
+        return realSdlLoadObject ? realSdlLoadObject(sofile) : NULL;
+    }
+
+    void *bridgeSdlLoadFunction(void *handle, const char *name)
+    {
+        if (handle == &nativeSdlObject)
+            return bridgeFindNativeSymbol(name);
+        return realSdlLoadFunction ? realSdlLoadFunction(handle, name) : NULL;
+    }
+
+    void bridgeSdlUnloadObject(void *handle)
+    {
+        if (handle != &nativeSdlObject && realSdlUnloadObject)
+            realSdlUnloadObject(handle);
     }
 
     int bridgeNice(int inc)
@@ -1732,15 +2523,69 @@ namespace LibcBridge
         }
     }
 
+    // Linux's pipe(fds): MinGW's _pipe takes a buffer size and a mode too,
+    // which came from the stack: a text-mode pipe turned the bytes 0x0a
+    // into 0x0d 0x0a (Tank! Tank! Tank!'s job queue read back broken
+    // pointers). Binary, 64 KiB as Linux's.
+    int bridgePipe(int *fds)
+    {
+        return _pipe(fds, 65536, _O_BINARY);
+    }
+
+    int bridgePipe2(int *fds, int flags)
+    {
+        (void)flags;
+        return bridgePipe(fds);
+    }
+
     int bridgePoll(struct pollfd *fds, int nfds, int timeout)
     {
         log_trace("Intercepted poll");
 
+        // The emulated /dev/urandom is always ready (filesystemShared.c),
+        // the game's sockets when Winsock says so (WSAPoll, within the
+        // timeout); nothing else ever is. Linux's POLLIN (1), not
+        // Winsock's (0x300).
+        const short linuxPollin = 0x001, linuxPollout = 0x004, linuxPollerr = 0x008, linuxPollhup = 0x010;
+        int ready = 0, sockets = 0;
         for (int i = 0; i < nfds; i++)
         {
             fds[i].revents = 0;
         }
-        return 0;
+        if (!sockets)
+            return ready;
+
+        WSAPOLLFD polled[64];
+        int index[64], n = 0;
+        for (int i = 0; i < nfds && n < 64; i++)
+            if (bridgeIsSocket((int)fds[i].fd))
+            {
+                polled[n].fd = bridgeSocketHandle((int)fds[i].fd);
+                polled[n].events = (short)(((fds[i].events & linuxPollin) ? POLLRDNORM : 0) |
+                                           ((fds[i].events & linuxPollout) ? POLLWRNORM : 0));
+                polled[n].revents = 0;
+                index[n++] = i;
+            }
+        if (WSAPoll(polled, (ULONG)n, ready ? 0 : timeout) < 0)
+            return ready ? ready : -1;
+        for (int k = 0; k < n; k++)
+        {
+            short r = polled[k].revents, out = 0;
+            if (r & (POLLRDNORM | POLLRDBAND))
+                out |= linuxPollin;
+            if (r & POLLWRNORM)
+                out |= linuxPollout;
+            if (r & POLLERR)
+                out |= linuxPollerr;
+            if (r & POLLHUP)
+                out |= linuxPollhup | (fds[index[k]].events & linuxPollin); // readable: 0, end of stream
+            if (out)
+            {
+                fds[index[k]].revents = out;
+                ready++;
+            }
+        }
+        return ready;
     }
 
     void bridgeBzero(void *s, size_t n)

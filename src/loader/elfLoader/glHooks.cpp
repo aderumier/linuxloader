@@ -1,10 +1,17 @@
 #include <glad/gl.h>
 #include <SDL3/SDL.h>
+#include <stdlib.h>
 #include <string.h>
+#include <unordered_map>
+#if defined(_WIN32) || defined(__MINGW32__)
+#define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#endif
 #include "glHooks.hpp"
 #include "../log/log.h"
 #include "../graphics/shaderPatches.h"
+#include "../graphics/glxBridge.h"
+// Namco ES1 (namco/namcoEs1.h has no C++ guard).
 #include "../patching/patchResolution.h"
 #include "loader/config/config.h"
 
@@ -135,11 +142,6 @@ extern "C" void __attribute__((cdecl)) wrap_glClearColor(GLclampf r, GLclampf g,
         glad_glClearColor(r, g, b, a);
 }
 
-extern "C" void __attribute__((cdecl)) wrap_glDeleteTextures(GLsizei n, const GLuint *textures)
-{
-    if (glad_glDeleteTextures)
-        glad_glDeleteTextures(n, textures);
-}
 
 extern "C" void __attribute__((cdecl)) wrap_glGenTextures(GLsizei n, GLuint *textures)
 {
@@ -622,6 +624,12 @@ extern "C" void __attribute__((cdecl)) wrap_glTexParameterfv(GLenum target, GLen
         glad_glTexParameterfv(target, pname, params);
 }
 
+extern "C" void __attribute__((cdecl)) wrap_glTexParameteriv(GLenum target, GLenum pname, const GLint *params)
+{
+    if (glad_glTexParameteriv)
+        glad_glTexParameteriv(target, pname, params);
+}
+
 extern "C" void __attribute__((cdecl)) wrap_glPointParameterf(GLenum pname, GLfloat param)
 {
     if (glad_glPointParameterf)
@@ -697,6 +705,9 @@ extern "C" void __attribute__((cdecl)) wrap_glProgramStringARB(GLenum target, GL
 {
     if (!glad_glProgramStringARB)
         return;
+
+    // Tank! Tank! Tank!'s programs, written for NVIDIA's extended profiles:
+    // rewritten as plain ARB ones, as on Linux (shaderPatches.c).
 
     // The game freads exactly ftell() bytes and passes that length without a terminator. Intel's
     // igxe3icd32 driver ignores the length and reads up to a NUL, running off the end of the buffer.
@@ -882,14 +893,52 @@ extern "C" void __attribute__((cdecl)) wrap_glReadPixels(GLint x, GLint y, GLsiz
 
 extern "C" void __attribute__((cdecl)) wrap_glShaderSource(GLuint shader, GLsizei count, const GLchar *const *string, const GLint *length)
 {
+    // The Raw Thrills and Namco ES1 sources, written for NVIDIA's compiler,
+    // the way the Linux interposer does it (shaderPatches.c): concatenated,
+    // patched, and passed on as a single string.
     if (glad_glShaderSource)
         glad_glShaderSource(shader, count, string, length);
+}
+
+// LL_GL_DEBUG=1: the shaders and programs the driver refuses, with its
+// message (a shader the driver refuses draws nothing).
+static int glDebugOn(void)
+{
+    static int on = -1;
+    if (on < 0)
+    {
+        const char *v = getenv("LL_GL_DEBUG");
+        on = v && *v && strcmp(v, "0") != 0;
+    }
+    return on;
+}
+
+static void reportGlslFailure(GLuint object, int link)
+{
+    GLint ok = 1;
+    char log[2048] = "";
+    if (link ? !glad_glGetProgramiv || !glad_glGetProgramInfoLog : !glad_glGetShaderiv || !glad_glGetShaderInfoLog)
+        return;
+    if (link)
+        glad_glGetProgramiv(object, GL_LINK_STATUS, &ok);
+    else
+        glad_glGetShaderiv(object, GL_COMPILE_STATUS, &ok);
+    if (ok)
+        return;
+    if (link)
+        glad_glGetProgramInfoLog(object, sizeof(log), NULL, log);
+    else
+        glad_glGetShaderInfoLog(object, sizeof(log), NULL, log);
+    printf("[GL debug] %s %u failed: %s\n", link ? "program link" : "shader compile", object, log);
+    fflush(stdout);
 }
 
 extern "C" void __attribute__((cdecl)) wrap_glCompileShader(GLuint shader)
 {
     if (glad_glCompileShader)
         glad_glCompileShader(shader);
+    if (glDebugOn())
+        reportGlslFailure(shader, 0);
 }
 
 extern "C" void __attribute__((cdecl)) wrap_glGetShaderiv(GLuint shader, GLenum pname, GLint *params)
@@ -920,6 +969,8 @@ extern "C" void __attribute__((cdecl)) wrap_glLinkProgram(GLuint program)
 {
     if (glad_glLinkProgram)
         glad_glLinkProgram(program);
+    if (glDebugOn())
+        reportGlslFailure(program, 1);
 }
 
 extern "C" void __attribute__((cdecl)) wrap_glGetProgramiv(GLuint program, GLenum pname, GLint *params)
@@ -1255,6 +1306,7 @@ extern "C" void __attribute__((cdecl)) wrap_glBufferSubDataARB(GLenum target, GL
 extern "C" void __attribute__((cdecl)) wrap_glShaderSourceARB(GLhandleARB shader, GLsizei count, const GLcharARB **string,
                                                               const GLint *length)
 {
+    // Dead Heat's ARB_shader_objects sources: patched as glShaderSource's.
     if (glad_glShaderSourceARB)
         glad_glShaderSourceARB(shader, count, string, length);
 }
@@ -1458,6 +1510,24 @@ extern "C" void __attribute__((cdecl)) wrap_glTexGeni(GLenum coord, GLenum pname
 {
     if (glad_glTexGeni)
         glad_glTexGeni(coord, pname, param);
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glTexGenf(GLenum coord, GLenum pname, GLfloat param)
+{
+    if (glad_glTexGenf)
+        glad_glTexGenf(coord, pname, param);
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glLoadMatrixd(const GLdouble *m)
+{
+    if (glad_glLoadMatrixd)
+        glad_glLoadMatrixd(m);
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glRasterPos4f(GLfloat x, GLfloat y, GLfloat z, GLfloat w)
+{
+    if (glad_glRasterPos4f)
+        glad_glRasterPos4f(x, y, z, w);
 }
 
 extern "C" void __attribute__((cdecl)) wrap_glTexGenfv(GLenum coord, GLenum pname, const GLfloat *params)
@@ -1769,10 +1839,49 @@ extern "C" GLboolean __attribute__((cdecl)) wrap_glIsList(GLuint list)
     return (GLboolean)0;
 }
 
+// The extensions with MESA_EXTENSION_OVERRIDE's "+name"s added, as Mesa
+// does on Linux (IGS's Ogre games: NVIDIA's program extensions, their Cg
+// programs rewritten for ARB, see igs/igsNvProgram.c). Built once, for the
+// first context's string.
+static const GLubyte *extensionsOverridden(const GLubyte *driver)
+{
+    static char *extended;
+    const char *override = getenv("MESA_EXTENSION_OVERRIDE");
+
+    if (!driver || !override || !*override)
+        return driver;
+    if (!extended)
+    {
+        size_t length = strlen((const char *)driver);
+        char *s = (char *)malloc(length + strlen(override) + 2);
+        if (!s)
+            return driver;
+        memcpy(s, driver, length + 1);
+        for (const char *p = override; *p;)
+        {
+            size_t n;
+            while (*p == ' ')
+                p++;
+            n = strcspn(p, " ");
+            if (*p == '+' && n > 1)
+            {
+                if (length && s[length - 1] != ' ')
+                    s[length++] = ' ';
+                memcpy(s + length, p + 1, n - 1);
+                length += n - 1;
+                s[length] = '\0';
+            }
+            p += n;
+        }
+        extended = s;
+    }
+    return (const GLubyte *)extended;
+}
+
 extern "C" const GLubyte *__attribute__((cdecl)) wrap_glGetString(GLenum name)
 {
     if (glad_glGetString)
-        return glad_glGetString(name);
+        return name == GL_EXTENSIONS ? extensionsOverridden(glad_glGetString(name)) : glad_glGetString(name);
     return (const GLubyte *)0;
 }
 
@@ -2089,7 +2198,1060 @@ extern "C" void __attribute__((cdecl)) wrap_glBufferSubData(GLenum target, GLint
         glad_glBufferSubData(target, offset, size, data);
 }
 
+#if defined(_WIN32) || defined(__MINGW32__)
+// The system's GLU (glu32.dll) entry points are stdcall, like the GL's,
+// while the games' calls are cdecl. The GLU symbols the games import
+// (see libs/linux_x86/glu_stub.c) get cdecl passthroughs onto the real
+// GLU, as the GL's keep it real too.
+typedef const GLubyte *(WINAPI *GluErrorString_t)(GLenum);
+typedef void (WINAPI *GluPerspective_t)(GLdouble, GLdouble, GLdouble, GLdouble);
+typedef void (WINAPI *GluOrtho2D_t)(GLdouble, GLdouble, GLdouble, GLdouble);
+typedef void (WINAPI *GluOrtho_t)(GLdouble, GLdouble, GLdouble, GLdouble, GLdouble, GLdouble);
+typedef void (WINAPI *GluLookAt_t)(GLdouble, GLdouble, GLdouble, GLdouble, GLdouble, GLdouble, GLdouble, GLdouble, GLdouble);
+typedef int (WINAPI *GluBuild2DMipmaps_t)(GLenum, GLint, GLint, GLint, GLenum, GLenum, const void *);
+typedef int (WINAPI *GluBuild3DMipmaps_t)(GLenum, GLint, GLint, GLint, GLint, GLenum, GLenum, const void *);
+typedef int (WINAPI *GluBuild2DMipmapLevels_t)(const void *, GLenum, GLint, GLint, GLint, GLint, GLsizei, GLint);
+typedef int (WINAPI *GluBuild2DMipmapCube_t)(const void *, GLenum, GLint, GLint, GLint, GLint);
+
+static struct
+{
+    GluErrorString_t errorString;
+    GluPerspective_t perspective;
+    GluOrtho2D_t ortho2D;
+    GluOrtho_t ortho;
+    GluLookAt_t lookAt;
+    GluBuild2DMipmaps_t build2DMipmaps;
+    GluBuild3DMipmaps_t build3DMipmaps;
+    GluBuild2DMipmapLevels_t build2DMipmapLevels;
+    GluBuild2DMipmapCube_t build2DMipmapCube;
+} gluFns;
+
+static void gluFnsLoad(void)
+{
+    static int tried;
+    HMODULE h;
+
+    if (tried)
+        return;
+    tried = 1;
+    if (!(h = LoadLibraryA("glu32.dll")))
+        return;
+    gluFns.errorString = (GluErrorString_t)GetProcAddress(h, "gluErrorString");
+    gluFns.perspective = (GluPerspective_t)GetProcAddress(h, "gluPerspective");
+    gluFns.ortho2D = (GluOrtho2D_t)GetProcAddress(h, "gluOrtho2D");
+    gluFns.ortho = (GluOrtho_t)GetProcAddress(h, "gluOrtho");
+    gluFns.lookAt = (GluLookAt_t)GetProcAddress(h, "gluLookAt");
+    gluFns.build2DMipmaps = (GluBuild2DMipmaps_t)GetProcAddress(h, "gluBuild2DMipmaps");
+    gluFns.build3DMipmaps = (GluBuild3DMipmaps_t)GetProcAddress(h, "gluBuild3DMipmaps");
+    gluFns.build2DMipmapLevels = (GluBuild2DMipmapLevels_t)GetProcAddress(h, "gluBuild2DMipmapLevels");
+    gluFns.build2DMipmapCube = (GluBuild2DMipmapCube_t)GetProcAddress(h, "gluBuild2DMipmapCube");
+}
+
+extern "C" const GLubyte *__attribute__((cdecl)) wrap_gluErrorString(GLenum errCode)
+{
+    gluFnsLoad();
+    return gluFns.errorString ? gluFns.errorString(errCode) : NULL;
+}
+
+extern "C" void __attribute__((cdecl)) wrap_gluPerspective(GLdouble fovy, GLdouble aspect, GLdouble zNear, GLdouble zFar)
+{
+    gluFnsLoad();
+    if (gluFns.perspective)
+        gluFns.perspective(fovy, aspect, zNear, zFar);
+}
+
+extern "C" void __attribute__((cdecl)) wrap_gluOrtho2D(GLdouble left, GLdouble right, GLdouble bottom, GLdouble top)
+{
+    gluFnsLoad();
+    if (gluFns.ortho2D)
+        gluFns.ortho2D(left, right, bottom, top);
+}
+
+extern "C" void __attribute__((cdecl)) wrap_gluOrtho(GLdouble left, GLdouble right, GLdouble bottom, GLdouble top, GLdouble zNear, GLdouble zFar)
+{
+    gluFnsLoad();
+    if (gluFns.ortho)
+        gluFns.ortho(left, right, bottom, top, zNear, zFar);
+}
+
+extern "C" void __attribute__((cdecl)) wrap_gluLookAt(GLdouble eyex, GLdouble eyey, GLdouble eyez, GLdouble centerx, GLdouble centery, GLdouble centerz, GLdouble upx, GLdouble upy, GLdouble upz)
+{
+    gluFnsLoad();
+    if (gluFns.lookAt)
+        gluFns.lookAt(eyex, eyey, eyez, centerx, centery, centerz, upx, upy, upz);
+}
+
+extern "C" int __attribute__((cdecl)) wrap_gluBuild2DMipmaps(GLenum target, GLint internalformat, GLsizei width, GLsizei height, GLenum format, GLenum type, const void *data)
+{
+    gluFnsLoad();
+    return gluFns.build2DMipmaps ? gluFns.build2DMipmaps(target, internalformat, width, height, format, type, data) : 0;
+}
+
+extern "C" int __attribute__((cdecl)) wrap_gluBuild3DMipmaps(GLenum target, GLint internalformat, GLsizei width, GLsizei height, GLsizei depth, GLenum format, GLenum type, const void *data)
+{
+    gluFnsLoad();
+    return gluFns.build3DMipmaps ? gluFns.build3DMipmaps(target, internalformat, width, height, depth, format, type, data) : 0;
+}
+
+extern "C" int __attribute__((cdecl)) wrap_gluBuild2DMipmapLevels(const void *data, GLenum format, GLint internalformat, GLsizei width, GLsizei height, GLint base, GLsizei levels, GLint border)
+{
+    gluFnsLoad();
+    return gluFns.build2DMipmapLevels ? gluFns.build2DMipmapLevels(data, format, internalformat, width, height, base, levels, border) : 0;
+}
+
+extern "C" int __attribute__((cdecl)) wrap_gluBuild2DMipmapCube(const void *data, GLenum format, GLint internalformat, GLsizei width, GLsizei height, GLint border)
+{
+    gluFnsLoad();
+    return gluFns.build2DMipmapCube ? gluFns.build2DMipmapCube(data, format, internalformat, width, height, border) : 0;
+}
+
+// MotoGP (g6 engine): the GL 3 functions it imports, which no GL context
+// answers yet when its imports are bound.
+extern "C" GLboolean __attribute__((cdecl)) wrap_glAreTexturesResident(GLsizei n, const GLuint * textures, GLboolean * residences)
+{
+    return glad_glAreTexturesResident ? glad_glAreTexturesResident(n, textures, residences) : 0;
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glBindAttribLocation(GLuint program, GLuint index, const GLchar * name)
+{
+    if (glad_glBindAttribLocation)
+        glad_glBindAttribLocation(program, index, name);
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glBindBufferBase(GLenum target, GLuint index, GLuint buffer)
+{
+    if (glad_glBindBufferBase)
+        glad_glBindBufferBase(target, index, buffer);
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glBindFragDataLocation(GLuint program, GLuint color, const GLchar * name)
+{
+    if (glad_glBindFragDataLocation)
+        glad_glBindFragDataLocation(program, color, name);
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glBlitFramebuffer(GLint srcX0, GLint srcY0, GLint srcX1, GLint srcY1, GLint dstX0, GLint dstY0, GLint dstX1, GLint dstY1, GLbitfield mask, GLenum filter)
+{
+    if (glad_glBlitFramebuffer)
+        glad_glBlitFramebuffer(srcX0, srcY0, srcX1, srcY1, dstX0, dstY0, dstX1, dstY1, mask, filter);
+}
+
+// WMMT4's (by glXGetProcAddress; it calls the stencil ones unchecked): the
+// two-sided stencil, and the EXT/NV framebuffer names as the core calls.
+extern "C" void __attribute__((cdecl)) wrap_glStencilOpSeparate(GLenum face, GLenum sfail, GLenum dpfail, GLenum dppass)
+{
+    if (glad_glStencilOpSeparate)
+        glad_glStencilOpSeparate(face, sfail, dpfail, dppass);
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glStencilFuncSeparate(GLenum face, GLenum func, GLint ref, GLuint mask)
+{
+    if (glad_glStencilFuncSeparate)
+        glad_glStencilFuncSeparate(face, func, ref, mask);
+}
+
+extern "C" GLboolean __attribute__((cdecl)) wrap_glIsFramebufferEXT(GLuint framebuffer)
+{
+    return glad_glIsFramebuffer ? glad_glIsFramebuffer(framebuffer) : GL_FALSE;
+}
+
+extern "C" GLboolean __attribute__((cdecl)) wrap_glIsRenderbufferEXT(GLuint renderbuffer)
+{
+    return glad_glIsRenderbuffer ? glad_glIsRenderbuffer(renderbuffer) : GL_FALSE;
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glGetFramebufferAttachmentParameterivEXT(GLenum target, GLenum attachment, GLenum pname, GLint *params)
+{
+    if (glad_glGetFramebufferAttachmentParameteriv)
+        glad_glGetFramebufferAttachmentParameteriv(target, attachment, pname, params);
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glRenderbufferStorageMultisampleEXT(GLenum target, GLsizei samples, GLenum internalformat, GLsizei width, GLsizei height)
+{
+    if (glad_glRenderbufferStorageMultisample)
+        glad_glRenderbufferStorageMultisample(target, samples, internalformat, width, height);
+}
+
+// (coverage samples are NVIDIA's: the color samples, as plain multisampling)
+extern "C" void __attribute__((cdecl)) wrap_glRenderbufferStorageMultisampleCoverageNV(GLenum target, GLsizei coverageSamples, GLsizei colorSamples, GLenum internalformat, GLsizei width, GLsizei height)
+{
+    (void)coverageSamples;
+    if (glad_glRenderbufferStorageMultisample)
+        glad_glRenderbufferStorageMultisample(target, colorSamples, internalformat, width, height);
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glGetQueryObjectui64vEXT(GLuint id, GLenum pname, GLuint64 *params)
+{
+    if (glad_glGetQueryObjectui64v)
+        glad_glGetQueryObjectui64v(id, pname, params);
+    else if (params)
+        *params = 0;
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glDrawElementsInstanced(GLenum mode, GLsizei count, GLenum type, const void * indices, GLsizei instancecount)
+{
+    if (glad_glDrawElementsInstanced)
+        glad_glDrawElementsInstanced(mode, count, type, indices, instancecount);
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glGenerateMipmap(GLenum target)
+{
+    if (glad_glGenerateMipmap)
+        glad_glGenerateMipmap(target);
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glGetActiveAttrib(GLuint program, GLuint index, GLsizei bufSize, GLsizei * length, GLint * size, GLenum * type, GLchar * name)
+{
+    if (glad_glGetActiveAttrib)
+        glad_glGetActiveAttrib(program, index, bufSize, length, size, type, name);
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glGetActiveUniformBlockiv(GLuint program, GLuint uniformBlockIndex, GLenum pname, GLint * params)
+{
+    if (glad_glGetActiveUniformBlockiv)
+        glad_glGetActiveUniformBlockiv(program, uniformBlockIndex, pname, params);
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glGetActiveUniformBlockName(GLuint program, GLuint uniformBlockIndex, GLsizei bufSize, GLsizei * length, GLchar * uniformBlockName)
+{
+    if (glad_glGetActiveUniformBlockName)
+        glad_glGetActiveUniformBlockName(program, uniformBlockIndex, bufSize, length, uniformBlockName);
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glGetActiveUniformName(GLuint program, GLuint uniformIndex, GLsizei bufSize, GLsizei * length, GLchar * uniformName)
+{
+    if (glad_glGetActiveUniformName)
+        glad_glGetActiveUniformName(program, uniformIndex, bufSize, length, uniformName);
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glGetActiveUniformsiv(GLuint program, GLsizei uniformCount, const GLuint * uniformIndices, GLenum pname, GLint * params)
+{
+    if (glad_glGetActiveUniformsiv)
+        glad_glGetActiveUniformsiv(program, uniformCount, uniformIndices, pname, params);
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glGetRenderbufferParameteriv(GLenum target, GLenum pname, GLint * params)
+{
+    if (glad_glGetRenderbufferParameteriv)
+        glad_glGetRenderbufferParameteriv(target, pname, params);
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glGetShaderSource(GLuint shader, GLsizei bufSize, GLsizei * length, GLchar * source)
+{
+    if (glad_glGetShaderSource)
+        glad_glGetShaderSource(shader, bufSize, length, source);
+}
+
+extern "C" GLuint __attribute__((cdecl)) wrap_glGetUniformBlockIndex(GLuint program, const GLchar * uniformBlockName)
+{
+    return glad_glGetUniformBlockIndex ? glad_glGetUniformBlockIndex(program, uniformBlockName) : 0;
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glRenderbufferStorageMultisample(GLenum target, GLsizei samples, GLenum internalformat, GLsizei width, GLsizei height)
+{
+    if (glad_glRenderbufferStorageMultisample)
+        glad_glRenderbufferStorageMultisample(target, samples, internalformat, width, height);
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glTexImage3D(GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height, GLsizei depth, GLint border, GLenum format, GLenum type, const void * pixels)
+{
+    if (glad_glTexImage3D)
+        glad_glTexImage3D(target, level, internalformat, width, height, depth, border, format, type, pixels);
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glUniformBlockBinding(GLuint program, GLuint uniformBlockIndex, GLuint uniformBlockBinding)
+{
+    if (glad_glUniformBlockBinding)
+        glad_glUniformBlockBinding(program, uniformBlockIndex, uniformBlockBinding);
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glUniformMatrix3x4fv(GLint location, GLsizei count, GLboolean transpose, const GLfloat * value)
+{
+    if (glad_glUniformMatrix3x4fv)
+        glad_glUniformMatrix3x4fv(location, count, transpose, value);
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glUniformMatrix4x3fv(GLint location, GLsizei count, GLboolean transpose, const GLfloat * value)
+{
+    if (glad_glUniformMatrix4x3fv)
+        glad_glUniformMatrix4x3fv(location, count, transpose, value);
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glVertexAttribDivisor(GLuint index, GLuint divisor)
+{
+    if (glad_glVertexAttribDivisor)
+        glad_glVertexAttribDivisor(index, divisor);
+}
+
+// The GLU symbols the games import, as cdecl passthroughs to the real
+// GLU (gluOrtho2D2: the engine's own copy of gluOrtho2D, see the stub).
+static void *GLHooks_RealGluProc(const char *procName)
+{
+    // Raw Thrills rebinds GLU imports through this resolver. Its generic
+    // OpenGL ICD fallback cannot provide the projection functions.
+    if (strcmp(procName, "gluProject") == 0)
+        return (void *)&bridgegluProject;
+    if (strcmp(procName, "gluUnProject") == 0)
+        return (void *)&bridgegluUnProject;
+    if (strcmp(procName, "gluErrorString") == 0)
+        return (void *)&wrap_gluErrorString;
+    if (strcmp(procName, "gluPerspective") == 0)
+        return (void *)&wrap_gluPerspective;
+    if (strcmp(procName, "gluOrtho2D") == 0 || strcmp(procName, "gluOrtho2D2") == 0)
+        return (void *)&wrap_gluOrtho2D;
+    if (strcmp(procName, "gluOrtho") == 0)
+        return (void *)&wrap_gluOrtho;
+    if (strcmp(procName, "gluLookAt") == 0)
+        return (void *)&wrap_gluLookAt;
+    if (strcmp(procName, "gluBuild2DMipmaps") == 0)
+        return (void *)&wrap_gluBuild2DMipmaps;
+    if (strcmp(procName, "gluBuild3DMipmaps") == 0)
+        return (void *)&wrap_gluBuild3DMipmaps;
+    if (strcmp(procName, "gluBuild2DMipmapLevels") == 0)
+        return (void *)&wrap_gluBuild2DMipmapLevels;
+    if (strcmp(procName, "gluBuild2DMipmapCube") == 0)
+        return (void *)&wrap_gluBuild2DMipmapCube;
+    return NULL;
+}
+#endif
+
+// Real-GL entry points for the games that must not get the loader's
+// Lindbergh wrappers (Raw Thrills, Roxor): the pure passthroughs to
+// glad, in cdecl, so the games' cdecl calls match (the system's
+// opengl32 entry points are stdcall).
+void *GLHooks_RealGlProc(const char *procName)
+{
+#if defined(_WIN32) || defined(__MINGW32__)
+    if (strncmp(procName, "glu", 3) == 0)
+        return GLHooks_RealGluProc(procName);
+#endif
+    if (strcmp(procName, "glTexParameteriv") == 0)
+        return (void *)&wrap_glTexParameteriv;
+    if (strcmp(procName, "glActiveTexture") == 0)
+        return (void *)&wrap_glActiveTexture;
+    if (strcmp(procName, "glActiveTextureARB") == 0)
+        return (void *)&wrap_glActiveTextureARB;
+    if (strcmp(procName, "glAlphaFunc") == 0)
+        return (void *)&wrap_glAlphaFunc;
+    if (strcmp(procName, "glArrayElement") == 0)
+        return (void *)&wrap_glArrayElement;
+    if (strcmp(procName, "glAttachObjectARB") == 0)
+        return (void *)&wrap_glAttachObjectARB;
+    if (strcmp(procName, "glAttachShader") == 0)
+        return (void *)&wrap_glAttachShader;
+    if (strcmp(procName, "glBegin") == 0)
+        return (void *)&wrap_glBegin;
+    if (strcmp(procName, "glBeginOcclusionQueryNV") == 0)
+        return (void *)&wrap_glBeginOcclusionQueryNV;
+    if (strcmp(procName, "glBeginQuery") == 0)
+        return (void *)&wrap_glBeginQuery;
+    if (strcmp(procName, "glBeginQueryARB") == 0)
+        return (void *)&wrap_glBeginQueryARB;
+    if (strcmp(procName, "glBindAttribLocationARB") == 0)
+        return (void *)&wrap_glBindAttribLocationARB;
+    if (strcmp(procName, "glBindBuffer") == 0)
+        return (void *)&wrap_glBindBuffer;
+    if (strcmp(procName, "glBindBufferARB") == 0)
+        return (void *)&wrap_glBindBufferARB;
+    if (strcmp(procName, "glBindFramebuffer") == 0)
+        return (void *)&wrap_glBindFramebuffer;
+    if (strcmp(procName, "glBindFramebufferEXT") == 0)
+        return (void *)&wrap_glBindFramebufferEXT;
+    if (strcmp(procName, "glBindProgramARB") == 0)
+        return (void *)&wrap_glBindProgramARB;
+    if (strcmp(procName, "glBindProgramNV") == 0)
+        return (void *)&wrap_glBindProgramNV;
+    if (strcmp(procName, "glBindRenderbuffer") == 0)
+        return (void *)&wrap_glBindRenderbuffer;
+    if (strcmp(procName, "glBindRenderbufferEXT") == 0)
+        return (void *)&wrap_glBindRenderbufferEXT;
+    if (strcmp(procName, "glBlendColor") == 0)
+        return (void *)&wrap_glBlendColor;
+    if (strcmp(procName, "glBlendColorEXT") == 0)
+        return (void *)&wrap_glBlendColorEXT;
+    if (strcmp(procName, "glBlendEquation") == 0)
+        return (void *)&wrap_glBlendEquation;
+    if (strcmp(procName, "glBlendEquationEXT") == 0)
+        return (void *)&wrap_glBlendEquationEXT;
+    if (strcmp(procName, "glBlendEquationSeparateEXT") == 0)
+        return (void *)&wrap_glBlendEquationSeparateEXT;
+    if (strcmp(procName, "glBlendFunc") == 0)
+        return (void *)&wrap_glBlendFunc;
+    if (strcmp(procName, "glBlendFuncSeparate") == 0)
+        return (void *)&wrap_glBlendFuncSeparate;
+    if (strcmp(procName, "glBlendFuncSeparateEXT") == 0)
+        return (void *)&wrap_glBlendFuncSeparateEXT;
+    if (strcmp(procName, "glBufferData") == 0)
+        return (void *)&wrap_glBufferData;
+    if (strcmp(procName, "glBufferDataARB") == 0)
+        return (void *)&wrap_glBufferDataARB;
+    if (strcmp(procName, "glBufferSubData") == 0)
+        return (void *)&wrap_glBufferSubData;
+    if (strcmp(procName, "glBufferSubDataARB") == 0)
+        return (void *)&wrap_glBufferSubDataARB;
+    if (strcmp(procName, "glCallList") == 0)
+        return (void *)&wrap_glCallList;
+    if (strcmp(procName, "glCheckFramebufferStatus") == 0)
+        return (void *)&wrap_glCheckFramebufferStatus;
+    if (strcmp(procName, "glCheckFramebufferStatusEXT") == 0)
+        return (void *)&wrap_glCheckFramebufferStatusEXT;
+    if (strcmp(procName, "glClampColorARB") == 0)
+        return (void *)&wrap_glClampColorARB;
+    if (strcmp(procName, "glClear") == 0)
+        return (void *)&wrap_glClear;
+    if (strcmp(procName, "glClearColor") == 0)
+        return (void *)&wrap_glClearColor;
+    if (strcmp(procName, "glClearDepth") == 0)
+        return (void *)&wrap_glClearDepth;
+    if (strcmp(procName, "glClearStencil") == 0)
+        return (void *)&wrap_glClearStencil;
+    if (strcmp(procName, "glClientActiveTexture") == 0)
+        return (void *)&wrap_glClientActiveTexture;
+    if (strcmp(procName, "glClientActiveTextureARB") == 0)
+        return (void *)&wrap_glClientActiveTextureARB;
+    if (strcmp(procName, "glClipPlane") == 0)
+        return (void *)&wrap_glClipPlane;
+    if (strcmp(procName, "glColor3d") == 0)
+        return (void *)&wrap_glColor3d;
+    if (strcmp(procName, "glColor3dv") == 0)
+        return (void *)&wrap_glColor3dv;
+    if (strcmp(procName, "glColor3f") == 0)
+        return (void *)&wrap_glColor3f;
+    if (strcmp(procName, "glColor3fv") == 0)
+        return (void *)&wrap_glColor3fv;
+    if (strcmp(procName, "glColor3ub") == 0)
+        return (void *)&wrap_glColor3ub;
+    if (strcmp(procName, "glColor4dv") == 0)
+        return (void *)&wrap_glColor4dv;
+    if (strcmp(procName, "glColor4f") == 0)
+        return (void *)&wrap_glColor4f;
+    if (strcmp(procName, "glColor4fv") == 0)
+        return (void *)&wrap_glColor4fv;
+    if (strcmp(procName, "glColor4ub") == 0)
+        return (void *)&wrap_glColor4ub;
+    if (strcmp(procName, "glColor4ubv") == 0)
+        return (void *)&wrap_glColor4ubv;
+    if (strcmp(procName, "glColorMask") == 0)
+        return (void *)&wrap_glColorMask;
+    if (strcmp(procName, "glColorMaterial") == 0)
+        return (void *)&wrap_glColorMaterial;
+    if (strcmp(procName, "glColorPointer") == 0)
+        return (void *)&wrap_glColorPointer;
+    if (strcmp(procName, "glCompileShader") == 0)
+        return (void *)&wrap_glCompileShader;
+    if (strcmp(procName, "glCompileShaderARB") == 0)
+        return (void *)&wrap_glCompileShaderARB;
+    if (strcmp(procName, "glCompressedTexImage2D") == 0)
+        return (void *)&wrap_glCompressedTexImage2D;
+    if (strcmp(procName, "glCompressedTexImage2DARB") == 0)
+        return (void *)&wrap_glCompressedTexImage2DARB;
+    if (strcmp(procName, "glCompressedTexSubImage2D") == 0)
+        return (void *)&wrap_glCompressedTexSubImage2D;
+    if (strcmp(procName, "glCompressedTexSubImage2DARB") == 0)
+        return (void *)&wrap_glCompressedTexSubImage2DARB;
+    if (strcmp(procName, "glCopyPixels") == 0)
+        return (void *)&wrap_glCopyPixels;
+    if (strcmp(procName, "glCopyTexImage2D") == 0)
+        return (void *)&wrap_glCopyTexImage2D;
+    if (strcmp(procName, "glCopyTexSubImage2D") == 0)
+        return (void *)&wrap_glCopyTexSubImage2D;
+    if (strcmp(procName, "glCreateProgram") == 0)
+        return (void *)&wrap_glCreateProgram;
+    if (strcmp(procName, "glCreateProgramObjectARB") == 0)
+        return (void *)&wrap_glCreateProgramObjectARB;
+    if (strcmp(procName, "glCreateShader") == 0)
+        return (void *)&wrap_glCreateShader;
+    if (strcmp(procName, "glCreateShaderObjectARB") == 0)
+        return (void *)&wrap_glCreateShaderObjectARB;
+    if (strcmp(procName, "glCullFace") == 0)
+        return (void *)&wrap_glCullFace;
+    if (strcmp(procName, "glDeleteBuffers") == 0)
+        return (void *)&wrap_glDeleteBuffers;
+    if (strcmp(procName, "glDeleteBuffersARB") == 0)
+        return (void *)&wrap_glDeleteBuffersARB;
+    if (strcmp(procName, "glDeleteFencesNV") == 0)
+        return (void *)&wrap_glDeleteFencesNV;
+    if (strcmp(procName, "glDeleteFramebuffers") == 0)
+        return (void *)&wrap_glDeleteFramebuffers;
+    if (strcmp(procName, "glDeleteFramebuffersEXT") == 0)
+        return (void *)&wrap_glDeleteFramebuffersEXT;
+    if (strcmp(procName, "glDeleteLists") == 0)
+        return (void *)&wrap_glDeleteLists;
+    if (strcmp(procName, "glDeleteObjectARB") == 0)
+        return (void *)&wrap_glDeleteObjectARB;
+    if (strcmp(procName, "glDeleteProgram") == 0)
+        return (void *)&wrap_glDeleteProgram;
+    if (strcmp(procName, "glDeleteProgramsARB") == 0)
+        return (void *)&wrap_glDeleteProgramsARB;
+    if (strcmp(procName, "glDeleteProgramsNV") == 0)
+        return (void *)&wrap_glDeleteProgramsNV;
+    if (strcmp(procName, "glDeleteQueries") == 0)
+        return (void *)&wrap_glDeleteQueries;
+    if (strcmp(procName, "glDeleteQueriesARB") == 0)
+        return (void *)&wrap_glDeleteQueriesARB;
+    if (strcmp(procName, "glDeleteRenderbuffers") == 0)
+        return (void *)&wrap_glDeleteRenderbuffers;
+    if (strcmp(procName, "glDeleteRenderbuffersEXT") == 0)
+        return (void *)&wrap_glDeleteRenderbuffersEXT;
+    if (strcmp(procName, "glDeleteShader") == 0)
+        return (void *)&wrap_glDeleteShader;
+    if (strcmp(procName, "glDepthFunc") == 0)
+        return (void *)&wrap_glDepthFunc;
+    if (strcmp(procName, "glDepthMask") == 0)
+        return (void *)&wrap_glDepthMask;
+    if (strcmp(procName, "glDepthRange") == 0)
+        return (void *)&wrap_glDepthRange;
+    if (strcmp(procName, "glDetachObjectARB") == 0)
+        return (void *)&wrap_glDetachObjectARB;
+    if (strcmp(procName, "glDisable") == 0)
+        return (void *)&wrap_glDisable;
+    if (strcmp(procName, "glDisableClientState") == 0)
+        return (void *)&wrap_glDisableClientState;
+    if (strcmp(procName, "glDisableVertexAttribArray") == 0)
+        return (void *)&wrap_glDisableVertexAttribArray;
+    if (strcmp(procName, "glDisableVertexAttribArrayARB") == 0)
+        return (void *)&wrap_glDisableVertexAttribArrayARB;
+    if (strcmp(procName, "glDrawArrays") == 0)
+        return (void *)&wrap_glDrawArrays;
+    if (strcmp(procName, "glDrawArraysEXT") == 0)
+        return (void *)&wrap_glDrawArraysEXT;
+    if (strcmp(procName, "glDrawBuffer") == 0)
+        return (void *)&wrap_glDrawBuffer;
+    if (strcmp(procName, "glDrawBuffers") == 0)
+        return (void *)&wrap_glDrawBuffers;
+    if (strcmp(procName, "glDrawElements") == 0)
+        return (void *)&wrap_glDrawElements;
+    if (strcmp(procName, "glDrawPixels") == 0)
+        return (void *)&wrap_glDrawPixels;
+    if (strcmp(procName, "glDrawRangeElements") == 0)
+        return (void *)&wrap_glDrawRangeElements;
+    if (strcmp(procName, "glEnableClientState") == 0)
+        return (void *)&wrap_glEnableClientState;
+    if (strcmp(procName, "glEnableVertexAttribArray") == 0)
+        return (void *)&wrap_glEnableVertexAttribArray;
+    if (strcmp(procName, "glEnableVertexAttribArrayARB") == 0)
+        return (void *)&wrap_glEnableVertexAttribArrayARB;
+    if (strcmp(procName, "glEnd") == 0)
+        return (void *)&wrap_glEnd;
+    if (strcmp(procName, "glEndList") == 0)
+        return (void *)&wrap_glEndList;
+    if (strcmp(procName, "glEndOcclusionQueryNV") == 0)
+        return (void *)&wrap_glEndOcclusionQueryNV;
+    if (strcmp(procName, "glEndQuery") == 0)
+        return (void *)&wrap_glEndQuery;
+    if (strcmp(procName, "glEndQueryARB") == 0)
+        return (void *)&wrap_glEndQueryARB;
+    if (strcmp(procName, "glFinish") == 0)
+        return (void *)&wrap_glFinish;
+    if (strcmp(procName, "glFinishFenceNV") == 0)
+        return (void *)&wrap_glFinishFenceNV;
+    if (strcmp(procName, "glFlush") == 0)
+        return (void *)&wrap_glFlush;
+    if (strcmp(procName, "glFogf") == 0)
+        return (void *)&wrap_glFogf;
+    if (strcmp(procName, "glFogfv") == 0)
+        return (void *)&wrap_glFogfv;
+    if (strcmp(procName, "glFogi") == 0)
+        return (void *)&wrap_glFogi;
+    if (strcmp(procName, "glFramebufferRenderbuffer") == 0)
+        return (void *)&wrap_glFramebufferRenderbuffer;
+    if (strcmp(procName, "glFramebufferRenderbufferEXT") == 0)
+        return (void *)&wrap_glFramebufferRenderbufferEXT;
+    if (strcmp(procName, "glFramebufferTexture2D") == 0)
+        return (void *)&wrap_glFramebufferTexture2D;
+    if (strcmp(procName, "glFramebufferTexture2DEXT") == 0)
+        return (void *)&wrap_glFramebufferTexture2DEXT;
+    if (strcmp(procName, "glFrontFace") == 0)
+        return (void *)&wrap_glFrontFace;
+    if (strcmp(procName, "glFrustum") == 0)
+        return (void *)&wrap_glFrustum;
+    if (strcmp(procName, "glGenBuffers") == 0)
+        return (void *)&wrap_glGenBuffers;
+    if (strcmp(procName, "glGenBuffersARB") == 0)
+        return (void *)&wrap_glGenBuffersARB;
+    if (strcmp(procName, "glGenerateMipmapEXT") == 0)
+        return (void *)&wrap_glGenerateMipmapEXT;
+    if (strcmp(procName, "glGenFencesNV") == 0)
+        return (void *)&wrap_glGenFencesNV;
+    if (strcmp(procName, "glGenFramebuffers") == 0)
+        return (void *)&wrap_glGenFramebuffers;
+    if (strcmp(procName, "glGenFramebuffersEXT") == 0)
+        return (void *)&wrap_glGenFramebuffersEXT;
+    if (strcmp(procName, "glGenLists") == 0)
+        return (void *)&wrap_glGenLists;
+    if (strcmp(procName, "glGenOcclusionQueriesNV") == 0)
+        return (void *)&wrap_glGenOcclusionQueriesNV;
+    if (strcmp(procName, "glGenProgramsARB") == 0)
+        return (void *)&wrap_glGenProgramsARB;
+    if (strcmp(procName, "glGenProgramsNV") == 0)
+        return (void *)&wrap_glGenProgramsNV;
+    if (strcmp(procName, "glGenQueries") == 0)
+        return (void *)&wrap_glGenQueries;
+    if (strcmp(procName, "glGenQueriesARB") == 0)
+        return (void *)&wrap_glGenQueriesARB;
+    if (strcmp(procName, "glGenRenderbuffers") == 0)
+        return (void *)&wrap_glGenRenderbuffers;
+    if (strcmp(procName, "glGenRenderbuffersEXT") == 0)
+        return (void *)&wrap_glGenRenderbuffersEXT;
+    if (strcmp(procName, "glGenTextures") == 0)
+        return (void *)&wrap_glGenTextures;
+    if (strcmp(procName, "glGetActiveUniform") == 0)
+        return (void *)&wrap_glGetActiveUniform;
+    if (strcmp(procName, "glGetAttribLocation") == 0)
+        return (void *)&wrap_glGetAttribLocation;
+    if (strcmp(procName, "glGetBooleanv") == 0)
+        return (void *)&wrap_glGetBooleanv;
+    if (strcmp(procName, "glGetBufferParameterivARB") == 0)
+        return (void *)&wrap_glGetBufferParameterivARB;
+    if (strcmp(procName, "glGetCompressedTexImage") == 0)
+        return (void *)&wrap_glGetCompressedTexImage;
+    if (strcmp(procName, "glGetDoublev") == 0)
+        return (void *)&wrap_glGetDoublev;
+    if (strcmp(procName, "glGetError") == 0)
+        return (void *)&wrap_glGetError;
+    if (strcmp(procName, "glGetFloatv") == 0)
+        return (void *)&wrap_glGetFloatv;
+    if (strcmp(procName, "glGetInfoLogARB") == 0)
+        return (void *)&wrap_glGetInfoLogARB;
+    if (strcmp(procName, "glGetIntegerv") == 0)
+        return (void *)&wrap_glGetIntegerv;
+    if (strcmp(procName, "glGetLightfv") == 0)
+        return (void *)&wrap_glGetLightfv;
+    if (strcmp(procName, "glGetMaterialfv") == 0)
+        return (void *)&wrap_glGetMaterialfv;
+    if (strcmp(procName, "glGetObjectParameterivARB") == 0)
+        return (void *)&wrap_glGetObjectParameterivARB;
+    if (strcmp(procName, "glGetOcclusionQueryuivNV") == 0)
+        return (void *)&wrap_glGetOcclusionQueryuivNV;
+    if (strcmp(procName, "glGetProgramEnvParameterfvARB") == 0)
+        return (void *)&wrap_glGetProgramEnvParameterfvARB;
+    if (strcmp(procName, "glGetProgramInfoLog") == 0)
+        return (void *)&wrap_glGetProgramInfoLog;
+    if (strcmp(procName, "glGetProgramiv") == 0)
+        return (void *)&wrap_glGetProgramiv;
+    if (strcmp(procName, "glGetProgramivARB") == 0)
+        return (void *)&wrap_glGetProgramivARB;
+    if (strcmp(procName, "glGetQueryObjectiv") == 0)
+        return (void *)&wrap_glGetQueryObjectiv;
+    if (strcmp(procName, "glGetQueryObjectivARB") == 0)
+        return (void *)&wrap_glGetQueryObjectivARB;
+    if (strcmp(procName, "glGetQueryObjectuiv") == 0)
+        return (void *)&wrap_glGetQueryObjectuiv;
+    if (strcmp(procName, "glGetQueryObjectuivARB") == 0)
+        return (void *)&wrap_glGetQueryObjectuivARB;
+    if (strcmp(procName, "glGetShaderInfoLog") == 0)
+        return (void *)&wrap_glGetShaderInfoLog;
+    if (strcmp(procName, "glGetShaderiv") == 0)
+        return (void *)&wrap_glGetShaderiv;
+    if (strcmp(procName, "glGetString") == 0)
+        return (void *)&wrap_glGetString;
+    if (strcmp(procName, "glGetTexEnvfv") == 0)
+        return (void *)&wrap_glGetTexEnvfv;
+    if (strcmp(procName, "glGetTexEnviv") == 0)
+        return (void *)&wrap_glGetTexEnviv;
+    if (strcmp(procName, "glGetTexImage") == 0)
+        return (void *)&wrap_glGetTexImage;
+    if (strcmp(procName, "glGetTexLevelParameteriv") == 0)
+        return (void *)&wrap_glGetTexLevelParameteriv;
+    if (strcmp(procName, "glGetTexParameterfv") == 0)
+        return (void *)&wrap_glGetTexParameterfv;
+    if (strcmp(procName, "glGetTexParameteriv") == 0)
+        return (void *)&wrap_glGetTexParameteriv;
+    if (strcmp(procName, "glGetUniformLocation") == 0)
+        return (void *)&wrap_glGetUniformLocation;
+    if (strcmp(procName, "glGetUniformLocationARB") == 0)
+        return (void *)&wrap_glGetUniformLocationARB;
+    if (strcmp(procName, "glHint") == 0)
+        return (void *)&wrap_glHint;
+    if (strcmp(procName, "glInterleavedArrays") == 0)
+        return (void *)&wrap_glInterleavedArrays;
+    if (strcmp(procName, "glIsBufferARB") == 0)
+        return (void *)&wrap_glIsBufferARB;
+    if (strcmp(procName, "glIsEnabled") == 0)
+        return (void *)&wrap_glIsEnabled;
+    if (strcmp(procName, "glIsFenceNV") == 0)
+        return (void *)&wrap_glIsFenceNV;
+    if (strcmp(procName, "glIsList") == 0)
+        return (void *)&wrap_glIsList;
+    if (strcmp(procName, "glIsProgramARB") == 0)
+        return (void *)&wrap_glIsProgramARB;
+    if (strcmp(procName, "glIsProgramNV") == 0)
+        return (void *)&wrap_glIsProgramNV;
+    if (strcmp(procName, "glIsTexture") == 0)
+        return (void *)&wrap_glIsTexture;
+    if (strcmp(procName, "glLightf") == 0)
+        return (void *)&wrap_glLightf;
+    if (strcmp(procName, "glLightfv") == 0)
+        return (void *)&wrap_glLightfv;
+    if (strcmp(procName, "glLightModelfv") == 0)
+        return (void *)&wrap_glLightModelfv;
+    if (strcmp(procName, "glLightModeli") == 0)
+        return (void *)&wrap_glLightModeli;
+    if (strcmp(procName, "glLightModeliv") == 0)
+        return (void *)&wrap_glLightModeliv;
+    if (strcmp(procName, "glLineStipple") == 0)
+        return (void *)&wrap_glLineStipple;
+    if (strcmp(procName, "glLineWidth") == 0)
+        return (void *)&wrap_glLineWidth;
+    if (strcmp(procName, "glLinkProgram") == 0)
+        return (void *)&wrap_glLinkProgram;
+    if (strcmp(procName, "glLinkProgramARB") == 0)
+        return (void *)&wrap_glLinkProgramARB;
+    if (strcmp(procName, "glLoadIdentity") == 0)
+        return (void *)&wrap_glLoadIdentity;
+    if (strcmp(procName, "glLoadMatrixf") == 0)
+        return (void *)&wrap_glLoadMatrixf;
+    if (strcmp(procName, "glLoadMatrixd") == 0)
+        return (void *)&wrap_glLoadMatrixd;
+    if (strcmp(procName, "glTexGenf") == 0)
+        return (void *)&wrap_glTexGenf;
+    if (strcmp(procName, "glRasterPos4f") == 0)
+        return (void *)&wrap_glRasterPos4f;
+    if (strcmp(procName, "glLoadProgramNV") == 0)
+        return (void *)&wrap_glLoadProgramNV;
+    if (strcmp(procName, "glLoadTransposeMatrixf") == 0)
+        return (void *)&wrap_glLoadTransposeMatrixf;
+    if (strcmp(procName, "glLockArraysEXT") == 0)
+        return (void *)&wrap_glLockArraysEXT;
+    if (strcmp(procName, "glLogicOp") == 0)
+        return (void *)&wrap_glLogicOp;
+    if (strcmp(procName, "glMapBuffer") == 0)
+        return (void *)&wrap_glMapBuffer;
+    if (strcmp(procName, "glMapBufferARB") == 0)
+        return (void *)&wrap_glMapBufferARB;
+    if (strcmp(procName, "glMaterialf") == 0)
+        return (void *)&wrap_glMaterialf;
+    if (strcmp(procName, "glMaterialfv") == 0)
+        return (void *)&wrap_glMaterialfv;
+    if (strcmp(procName, "glMatrixMode") == 0)
+        return (void *)&wrap_glMatrixMode;
+    if (strcmp(procName, "glMultiDrawElements") == 0)
+        return (void *)&wrap_glMultiDrawElements;
+    if (strcmp(procName, "glMultiTexCoord2f") == 0)
+        return (void *)&wrap_glMultiTexCoord2f;
+    if (strcmp(procName, "glMultiTexCoord2fARB") == 0)
+        return (void *)&wrap_glMultiTexCoord2fARB;
+    if (strcmp(procName, "glMultiTexCoord2fv") == 0)
+        return (void *)&wrap_glMultiTexCoord2fv;
+    if (strcmp(procName, "glMultiTexCoord2fvARB") == 0)
+        return (void *)&wrap_glMultiTexCoord2fvARB;
+    if (strcmp(procName, "glMultiTexCoord4f") == 0)
+        return (void *)&wrap_glMultiTexCoord4f;
+    if (strcmp(procName, "glMultMatrixd") == 0)
+        return (void *)&wrap_glMultMatrixd;
+    if (strcmp(procName, "glMultMatrixf") == 0)
+        return (void *)&wrap_glMultMatrixf;
+    if (strcmp(procName, "glMultTransposeMatrixf") == 0)
+        return (void *)&wrap_glMultTransposeMatrixf;
+    if (strcmp(procName, "glNewList") == 0)
+        return (void *)&wrap_glNewList;
+    if (strcmp(procName, "glNormal3d") == 0)
+        return (void *)&wrap_glNormal3d;
+    if (strcmp(procName, "glNormal3dv") == 0)
+        return (void *)&wrap_glNormal3dv;
+    if (strcmp(procName, "glNormal3f") == 0)
+        return (void *)&wrap_glNormal3f;
+    if (strcmp(procName, "glNormal3fv") == 0)
+        return (void *)&wrap_glNormal3fv;
+    if (strcmp(procName, "glNormalPointer") == 0)
+        return (void *)&wrap_glNormalPointer;
+    if (strcmp(procName, "glPixelMapusv") == 0)
+        return (void *)&wrap_glPixelMapusv;
+    if (strcmp(procName, "glPixelStoref") == 0)
+        return (void *)&wrap_glPixelStoref;
+    if (strcmp(procName, "glPixelStorei") == 0)
+        return (void *)&wrap_glPixelStorei;
+    if (strcmp(procName, "glPixelTransferf") == 0)
+        return (void *)&wrap_glPixelTransferf;
+    if (strcmp(procName, "glPixelTransferi") == 0)
+        return (void *)&wrap_glPixelTransferi;
+    if (strcmp(procName, "glPointParameterf") == 0)
+        return (void *)&wrap_glPointParameterf;
+    if (strcmp(procName, "glPointParameterfARB") == 0)
+        return (void *)&wrap_glPointParameterfARB;
+    if (strcmp(procName, "glPointParameterfv") == 0)
+        return (void *)&wrap_glPointParameterfv;
+    if (strcmp(procName, "glPointParameteri") == 0)
+        return (void *)&wrap_glPointParameteri;
+    if (strcmp(procName, "glPointSize") == 0)
+        return (void *)&wrap_glPointSize;
+    if (strcmp(procName, "glPolygonMode") == 0)
+        return (void *)&wrap_glPolygonMode;
+    if (strcmp(procName, "glPolygonOffset") == 0)
+        return (void *)&wrap_glPolygonOffset;
+    if (strcmp(procName, "glPopAttrib") == 0)
+        return (void *)&wrap_glPopAttrib;
+    if (strcmp(procName, "glPopClientAttrib") == 0)
+        return (void *)&wrap_glPopClientAttrib;
+    if (strcmp(procName, "glPopMatrix") == 0)
+        return (void *)&wrap_glPopMatrix;
+    if (strcmp(procName, "glPrimitiveRestartIndexNV") == 0)
+        return (void *)&wrap_glPrimitiveRestartIndexNV;
+    if (strcmp(procName, "glProgramEnvParameter4fARB") == 0)
+        return (void *)&wrap_glProgramEnvParameter4fARB;
+    if (strcmp(procName, "glProgramEnvParameter4fvARB") == 0)
+        return (void *)&wrap_glProgramEnvParameter4fvARB;
+    if (strcmp(procName, "glProgramEnvParameters4fvEXT") == 0)
+        return (void *)&wrap_glProgramEnvParameters4fvEXT;
+    if (strcmp(procName, "glProgramLocalParameter4fARB") == 0)
+        return (void *)&wrap_glProgramLocalParameter4fARB;
+    if (strcmp(procName, "glProgramLocalParameter4fvARB") == 0)
+        return (void *)&wrap_glProgramLocalParameter4fvARB;
+    if (strcmp(procName, "glProgramLocalParameters4fvEXT") == 0)
+        return (void *)&wrap_glProgramLocalParameters4fvEXT;
+    if (strcmp(procName, "glProgramParameter4fNV") == 0)
+        return (void *)&wrap_glProgramParameter4fNV;
+    if (strcmp(procName, "glProgramParameter4fvNV") == 0)
+        return (void *)&wrap_glProgramParameter4fvNV;
+    if (strcmp(procName, "glProgramParameters4fvNV") == 0)
+        return (void *)&wrap_glProgramParameters4fvNV;
+    if (strcmp(procName, "glProgramStringARB") == 0)
+        return (void *)&wrap_glProgramStringARB;
+    if (strcmp(procName, "glPushAttrib") == 0)
+        return (void *)&wrap_glPushAttrib;
+    if (strcmp(procName, "glPushClientAttrib") == 0)
+        return (void *)&wrap_glPushClientAttrib;
+    if (strcmp(procName, "glPushMatrix") == 0)
+        return (void *)&wrap_glPushMatrix;
+    if (strcmp(procName, "glRasterPos2f") == 0)
+        return (void *)&wrap_glRasterPos2f;
+    if (strcmp(procName, "glRasterPos2i") == 0)
+        return (void *)&wrap_glRasterPos2i;
+    if (strcmp(procName, "glRasterPos3f") == 0)
+        return (void *)&wrap_glRasterPos3f;
+    if (strcmp(procName, "glReadBuffer") == 0)
+        return (void *)&wrap_glReadBuffer;
+    if (strcmp(procName, "glReadPixels") == 0)
+        return (void *)&wrap_glReadPixels;
+    if (strcmp(procName, "glRectf") == 0)
+        return (void *)&wrap_glRectf;
+    if (strcmp(procName, "glRecti") == 0)
+        return (void *)&wrap_glRecti;
+    if (strcmp(procName, "glRenderbufferStorage") == 0)
+        return (void *)&wrap_glRenderbufferStorage;
+    if (strcmp(procName, "glRenderbufferStorageEXT") == 0)
+        return (void *)&wrap_glRenderbufferStorageEXT;
+    if (strcmp(procName, "glRotatef") == 0)
+        return (void *)&wrap_glRotatef;
+    if (strcmp(procName, "glScalef") == 0)
+        return (void *)&wrap_glScalef;
+    if (strcmp(procName, "glScissor") == 0)
+        return (void *)&wrap_glScissor;
+    if (strcmp(procName, "glSecondaryColor3f") == 0)
+        return (void *)&wrap_glSecondaryColor3f;
+    if (strcmp(procName, "glSecondaryColor3fv") == 0)
+        return (void *)&wrap_glSecondaryColor3fv;
+    if (strcmp(procName, "glSecondaryColor3ub") == 0)
+        return (void *)&wrap_glSecondaryColor3ub;
+    if (strcmp(procName, "glSecondaryColorPointer") == 0)
+        return (void *)&wrap_glSecondaryColorPointer;
+    if (strcmp(procName, "glSetFenceNV") == 0)
+        return (void *)&wrap_glSetFenceNV;
+    if (strcmp(procName, "glShadeModel") == 0)
+        return (void *)&wrap_glShadeModel;
+    if (strcmp(procName, "glShaderSource") == 0)
+        return (void *)&wrap_glShaderSource;
+    if (strcmp(procName, "glShaderSourceARB") == 0)
+        return (void *)&wrap_glShaderSourceARB;
+    if (strcmp(procName, "glStencilFunc") == 0)
+        return (void *)&wrap_glStencilFunc;
+    if (strcmp(procName, "glStencilMask") == 0)
+        return (void *)&wrap_glStencilMask;
+    if (strcmp(procName, "glStencilOp") == 0)
+        return (void *)&wrap_glStencilOp;
+    if (strcmp(procName, "glTexCoord2d") == 0)
+        return (void *)&wrap_glTexCoord2d;
+    if (strcmp(procName, "glTexCoord2f") == 0)
+        return (void *)&wrap_glTexCoord2f;
+    if (strcmp(procName, "glTexCoord2fv") == 0)
+        return (void *)&wrap_glTexCoord2fv;
+    if (strcmp(procName, "glTexCoord3f") == 0)
+        return (void *)&wrap_glTexCoord3f;
+    if (strcmp(procName, "glTexCoord4f") == 0)
+        return (void *)&wrap_glTexCoord4f;
+    if (strcmp(procName, "glTexEnvf") == 0)
+        return (void *)&wrap_glTexEnvf;
+    if (strcmp(procName, "glTexEnvfv") == 0)
+        return (void *)&wrap_glTexEnvfv;
+    if (strcmp(procName, "glTexEnvi") == 0)
+        return (void *)&wrap_glTexEnvi;
+    if (strcmp(procName, "glTexEnviv") == 0)
+        return (void *)&wrap_glTexEnviv;
+    if (strcmp(procName, "glTexGenfv") == 0)
+        return (void *)&wrap_glTexGenfv;
+    if (strcmp(procName, "glTexGeni") == 0)
+        return (void *)&wrap_glTexGeni;
+    if (strcmp(procName, "glTexImage1D") == 0)
+        return (void *)&wrap_glTexImage1D;
+    if (strcmp(procName, "glTexParameterf") == 0)
+        return (void *)&wrap_glTexParameterf;
+    if (strcmp(procName, "glTexParameterfv") == 0)
+        return (void *)&wrap_glTexParameterfv;
+    if (strcmp(procName, "glTexSubImage2D") == 0)
+        return (void *)&wrap_glTexSubImage2D;
+    if (strcmp(procName, "glTrackMatrixNV") == 0)
+        return (void *)&wrap_glTrackMatrixNV;
+    if (strcmp(procName, "glTranslated") == 0)
+        return (void *)&wrap_glTranslated;
+    if (strcmp(procName, "glTranslatef") == 0)
+        return (void *)&wrap_glTranslatef;
+    if (strcmp(procName, "glUniform1f") == 0)
+        return (void *)&wrap_glUniform1f;
+    if (strcmp(procName, "glUniform1fARB") == 0)
+        return (void *)&wrap_glUniform1fARB;
+    if (strcmp(procName, "glUniform1fv") == 0)
+        return (void *)&wrap_glUniform1fv;
+    if (strcmp(procName, "glUniform1fvARB") == 0)
+        return (void *)&wrap_glUniform1fvARB;
+    if (strcmp(procName, "glUniform1i") == 0)
+        return (void *)&wrap_glUniform1i;
+    if (strcmp(procName, "glUniform1iARB") == 0)
+        return (void *)&wrap_glUniform1iARB;
+    if (strcmp(procName, "glUniform1iv") == 0)
+        return (void *)&wrap_glUniform1iv;
+    if (strcmp(procName, "glUniform2fv") == 0)
+        return (void *)&wrap_glUniform2fv;
+    if (strcmp(procName, "glUniform2iv") == 0)
+        return (void *)&wrap_glUniform2iv;
+    if (strcmp(procName, "glUniform3f") == 0)
+        return (void *)&wrap_glUniform3f;
+    if (strcmp(procName, "glUniform3fv") == 0)
+        return (void *)&wrap_glUniform3fv;
+    if (strcmp(procName, "glUniform3fvARB") == 0)
+        return (void *)&wrap_glUniform3fvARB;
+    if (strcmp(procName, "glUniform3iv") == 0)
+        return (void *)&wrap_glUniform3iv;
+    if (strcmp(procName, "glUniform4fv") == 0)
+        return (void *)&wrap_glUniform4fv;
+    if (strcmp(procName, "glUniform4fvARB") == 0)
+        return (void *)&wrap_glUniform4fvARB;
+    if (strcmp(procName, "glUniform4iv") == 0)
+        return (void *)&wrap_glUniform4iv;
+    if (strcmp(procName, "glUniformMatrix2fv") == 0)
+        return (void *)&wrap_glUniformMatrix2fv;
+    if (strcmp(procName, "glUniformMatrix3fv") == 0)
+        return (void *)&wrap_glUniformMatrix3fv;
+    if (strcmp(procName, "glUniformMatrix3fvARB") == 0)
+        return (void *)&wrap_glUniformMatrix3fvARB;
+    if (strcmp(procName, "glUniformMatrix4fv") == 0)
+        return (void *)&wrap_glUniformMatrix4fv;
+    if (strcmp(procName, "glUniformMatrix4fvARB") == 0)
+        return (void *)&wrap_glUniformMatrix4fvARB;
+    if (strcmp(procName, "glUnlockArraysEXT") == 0)
+        return (void *)&wrap_glUnlockArraysEXT;
+    if (strcmp(procName, "glUnmapBuffer") == 0)
+        return (void *)&wrap_glUnmapBuffer;
+    if (strcmp(procName, "glUnmapBufferARB") == 0)
+        return (void *)&wrap_glUnmapBufferARB;
+    if (strcmp(procName, "glUseProgram") == 0)
+        return (void *)&wrap_glUseProgram;
+    if (strcmp(procName, "glUseProgramObjectARB") == 0)
+        return (void *)&wrap_glUseProgramObjectARB;
+    if (strcmp(procName, "glVertex2d") == 0)
+        return (void *)&wrap_glVertex2d;
+    if (strcmp(procName, "glVertex2dv") == 0)
+        return (void *)&wrap_glVertex2dv;
+    if (strcmp(procName, "glVertex2f") == 0)
+        return (void *)&wrap_glVertex2f;
+    if (strcmp(procName, "glVertex2i") == 0)
+        return (void *)&wrap_glVertex2i;
+    if (strcmp(procName, "glVertex3dv") == 0)
+        return (void *)&wrap_glVertex3dv;
+    if (strcmp(procName, "glVertex3f") == 0)
+        return (void *)&wrap_glVertex3f;
+    if (strcmp(procName, "glVertex3fv") == 0)
+        return (void *)&wrap_glVertex3fv;
+    if (strcmp(procName, "glVertex4dv") == 0)
+        return (void *)&wrap_glVertex4dv;
+    if (strcmp(procName, "glVertex4f") == 0)
+        return (void *)&wrap_glVertex4f;
+    if (strcmp(procName, "glVertexAttrib1f") == 0)
+        return (void *)&wrap_glVertexAttrib1f;
+    if (strcmp(procName, "glVertexAttrib3fARB") == 0)
+        return (void *)&wrap_glVertexAttrib3fARB;
+    if (strcmp(procName, "glVertexAttrib4fv") == 0)
+        return (void *)&wrap_glVertexAttrib4fv;
+    if (strcmp(procName, "glVertexAttribPointer") == 0)
+        return (void *)&wrap_glVertexAttribPointer;
+    if (strcmp(procName, "glVertexAttribPointerARB") == 0)
+        return (void *)&wrap_glVertexAttribPointerARB;
+    if (strcmp(procName, "glWindowPos2sARB") == 0)
+        return (void *)&wrap_glWindowPos2sARB;
+    return NULL;
+}
+
 // The interceptor router mapping string names to our safe __cdecl wrappers
+#if defined(_WIN32) || defined(__MINGW32__)
+// The system's GL entry points are stdcall (they pop their arguments), the
+// game's calls cdecl: code without a frame pointer returned into garbage
+// after one (Hero of Robots' Scaleform, glMultiTexCoord4fv). Each one handed
+// to the game goes through a thunk that calls it with a copy of the
+// arguments and puts the stack back from its own frame, whatever it popped.
+// (24 words copied: more than any GL call takes, glMap2d's 14 the most)
+static void *stdcallThunk(void *target)
+{
+    static const unsigned char code[] = {
+        0x55,                         // push %ebp
+        0x89, 0xe5,                   // mov %esp,%ebp
+        0x56,                         // push %esi
+        0x57,                         // push %edi
+        0x83, 0xec, 0x60,             // sub $0x60,%esp (16-byte aligned again)
+        0x8d, 0x75, 0x08,             // lea 8(%ebp),%esi
+        0x89, 0xe7,                   // mov %esp,%edi
+        0xb9, 0x18, 0x00, 0x00, 0x00, // mov $24,%ecx
+        0xfc,                         // cld
+        0xf3, 0xa5,                   // rep movsl
+        0xb8, 0, 0, 0, 0,             // mov $target,%eax
+        0xff, 0xd0,                   // call *%eax
+        0x8d, 0x65, 0xf8,             // lea -8(%ebp),%esp
+        0x5f,                         // pop %edi
+        0x5e,                         // pop %esi
+        0x5d,                         // pop %ebp
+        0xc3,                         // ret
+    };
+    static SRWLOCK lock = SRWLOCK_INIT;
+    static std::unordered_map<void *, void *> thunks;
+    static unsigned char *page;
+    static size_t used, pageSize;
+    const size_t size = (sizeof(code) + 15) & ~(size_t)15;
+
+    AcquireSRWLockExclusive(&lock);
+    auto it = thunks.find(target);
+    if (it != thunks.end())
+    {
+        void *thunk = it->second;
+        ReleaseSRWLockExclusive(&lock);
+        return thunk;
+    }
+    if (!page || used + size > pageSize)
+    {
+        pageSize = 65536;
+        page = (unsigned char *)VirtualAlloc(NULL, pageSize, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+        used = 0;
+    }
+    void *thunk = NULL;
+    if (page)
+    {
+        unsigned char *t = page + used;
+        memcpy(t, code, sizeof(code));
+        uint32_t address = (uint32_t)(uintptr_t)target;
+        memcpy(t + 22, &address, 4);
+        used += size;
+        thunk = t;
+        thunks[target] = thunk;
+    }
+    ReleaseSRWLockExclusive(&lock);
+    return thunk ? thunk : target;
+}
+
+// The thunk above for a system GL entry point the caller found itself
+// (Roxor: the names without a passthrough, GLHooks_RealGlProc's).
+void *GLHooks_CdeclThunk(void *stdcallProc)
+{
+    return stdcallProc ? stdcallThunk(stdcallProc) : NULL;
+}
+#endif
+
 void *GLHooks_GetProcAddress(const char *procName)
 {
     if (strcmp(procName, "glOrtho") == 0)
@@ -2289,8 +3451,6 @@ void *GLHooks_GetProcAddress(const char *procName)
         return (void *)&wrap_glDeleteRenderbuffersEXT;
     if (strcmp(procName, "glDeleteShader") == 0)
         return (void *)&wrap_glDeleteShader;
-    if (strcmp(procName, "glDeleteTextures") == 0)
-        return (void *)&wrap_glDeleteTextures;
     if (strcmp(procName, "glDepthFunc") == 0)
         return (void *)&wrap_glDepthFunc;
     if (strcmp(procName, "glDepthMask") == 0)
@@ -2469,6 +3629,12 @@ void *GLHooks_GetProcAddress(const char *procName)
         return (void *)&wrap_glLoadIdentity;
     if (strcmp(procName, "glLoadMatrixf") == 0)
         return (void *)&wrap_glLoadMatrixf;
+    if (strcmp(procName, "glLoadMatrixd") == 0)
+        return (void *)&wrap_glLoadMatrixd;
+    if (strcmp(procName, "glTexGenf") == 0)
+        return (void *)&wrap_glTexGenf;
+    if (strcmp(procName, "glRasterPos4f") == 0)
+        return (void *)&wrap_glRasterPos4f;
     if (strcmp(procName, "glLoadProgramNV") == 0)
         return (void *)&wrap_glLoadProgramNV;
     if (strcmp(procName, "glLoadTransposeMatrixf") == 0)
@@ -2783,9 +3949,115 @@ void *GLHooks_GetProcAddress(const char *procName)
         return (void *)&wrap_glGetBufferParameteriv;
     if (strcmp(procName, "glTexCoord2d") == 0)
         return (void *)&wrap_glTexCoord2d;
+
+    // MotoGP
+    if (strcmp(procName, "glTexParameteriv") == 0)
+        return (void *)&wrap_glTexParameteriv;
+    if (strcmp(procName, "glAreTexturesResident") == 0)
+        return (void *)&wrap_glAreTexturesResident;
+    if (strcmp(procName, "glBindAttribLocation") == 0)
+        return (void *)&wrap_glBindAttribLocation;
+    if (strcmp(procName, "glBindBufferBase") == 0)
+        return (void *)&wrap_glBindBufferBase;
+    if (strcmp(procName, "glBindFragDataLocation") == 0)
+        return (void *)&wrap_glBindFragDataLocation;
+    if (strcmp(procName, "glBlitFramebuffer") == 0)
+        return (void *)&wrap_glBlitFramebuffer;
+    if (strcmp(procName, "glBlitFramebufferEXT") == 0)
+        return (void *)&wrap_glBlitFramebuffer;
+    if (strcmp(procName, "glStencilOpSeparate") == 0)
+        return (void *)&wrap_glStencilOpSeparate;
+    if (strcmp(procName, "glStencilFuncSeparate") == 0)
+        return (void *)&wrap_glStencilFuncSeparate;
+    if (strcmp(procName, "glIsFramebufferEXT") == 0)
+        return (void *)&wrap_glIsFramebufferEXT;
+    if (strcmp(procName, "glIsRenderbufferEXT") == 0)
+        return (void *)&wrap_glIsRenderbufferEXT;
+    if (strcmp(procName, "glGetFramebufferAttachmentParameterivEXT") == 0)
+        return (void *)&wrap_glGetFramebufferAttachmentParameterivEXT;
+    if (strcmp(procName, "glRenderbufferStorageMultisampleEXT") == 0)
+        return (void *)&wrap_glRenderbufferStorageMultisampleEXT;
+    if (strcmp(procName, "glRenderbufferStorageMultisampleCoverageNV") == 0)
+        return (void *)&wrap_glRenderbufferStorageMultisampleCoverageNV;
+    if (strcmp(procName, "glGetQueryObjectui64vEXT") == 0)
+        return (void *)&wrap_glGetQueryObjectui64vEXT;
+    if (strcmp(procName, "glDrawElementsInstanced") == 0)
+        return (void *)&wrap_glDrawElementsInstanced;
+    if (strcmp(procName, "glGenerateMipmap") == 0)
+        return (void *)&wrap_glGenerateMipmap;
+    if (strcmp(procName, "glGetActiveAttrib") == 0)
+        return (void *)&wrap_glGetActiveAttrib;
+    if (strcmp(procName, "glGetActiveUniformBlockiv") == 0)
+        return (void *)&wrap_glGetActiveUniformBlockiv;
+    if (strcmp(procName, "glGetActiveUniformBlockName") == 0)
+        return (void *)&wrap_glGetActiveUniformBlockName;
+    if (strcmp(procName, "glGetActiveUniformName") == 0)
+        return (void *)&wrap_glGetActiveUniformName;
+    if (strcmp(procName, "glGetActiveUniformsiv") == 0)
+        return (void *)&wrap_glGetActiveUniformsiv;
+    if (strcmp(procName, "glGetRenderbufferParameteriv") == 0)
+        return (void *)&wrap_glGetRenderbufferParameteriv;
+    if (strcmp(procName, "glGetShaderSource") == 0)
+        return (void *)&wrap_glGetShaderSource;
+    if (strcmp(procName, "glGetUniformBlockIndex") == 0)
+        return (void *)&wrap_glGetUniformBlockIndex;
+    if (strcmp(procName, "glRenderbufferStorageMultisample") == 0)
+        return (void *)&wrap_glRenderbufferStorageMultisample;
+    if (strcmp(procName, "glTexImage3D") == 0)
+        return (void *)&wrap_glTexImage3D;
+    if (strcmp(procName, "glUniformBlockBinding") == 0)
+        return (void *)&wrap_glUniformBlockBinding;
+    if (strcmp(procName, "glUniformMatrix3x4fv") == 0)
+        return (void *)&wrap_glUniformMatrix3x4fv;
+    if (strcmp(procName, "glUniformMatrix4x3fv") == 0)
+        return (void *)&wrap_glUniformMatrix4x3fv;
+    if (strcmp(procName, "glVertexAttribDivisor") == 0)
+        return (void *)&wrap_glVertexAttribDivisor;
+#if defined(_WIN32) || defined(__MINGW32__)
+    // The GLU, as the system's (glu32.dll): the cdecl passthroughs for
+    // the symbols the games import, the entry points for the rest.
+    if (strncmp(procName, "glu", 3) == 0)
+    {
+        void *glu = GLHooks_RealGluProc(procName);
+        if (!glu)
+        {
+            static HMODULE hGlu = NULL;
+            if (!hGlu)
+                hGlu = LoadLibraryA("glu32.dll");
+            if (hGlu && (glu = (void *)GetProcAddress(hGlu, procName)) != NULL)
+                glu = stdcallThunk(glu); // (stdcall too)
+        }
+        if (glu)
+            return glu;
+    }
+#endif
     void *proc = (void *)SDL_GL_GetProcAddress(procName);
+#if defined(_WIN32) || defined(__MINGW32__)
+    // A context the loader's SDL did not make (the IGS games' own SDL 1.2
+    // DLL's): WGL's, then opengl32's exports (Fish Hunter's GL 1.2 check).
+    HMODULE opengl32 = proc ? NULL : GetModuleHandleA("opengl32.dll");
+    if (opengl32)
+    {
+        void *(WINAPI * getContext)(void) = (void *(WINAPI *)(void))GetProcAddress(opengl32, "wglGetCurrentContext");
+        void *(WINAPI * wglProc)(const char *) =
+            (void *(WINAPI *)(const char *))GetProcAddress(opengl32, "wglGetProcAddress");
+        if (getContext && wglProc && getContext())
+        {
+            proc = wglProc(procName);
+            if ((uintptr_t)proc <= 3 || (intptr_t)proc == -1)
+                proc = (void *)GetProcAddress(opengl32, procName);
+        }
+        // Before any context (America's Army looks its GL 1.1 up first, as
+        // glXGetProcAddress allows): opengl32's own exports need none.
+        else
+            proc = (void *)GetProcAddress(opengl32, procName);
+    }
+    if (proc)
+        return stdcallThunk(proc);
+#else
     if (proc)
         return proc;
+#endif
 
     return NULL;
 }

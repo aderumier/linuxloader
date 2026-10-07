@@ -35,16 +35,20 @@ extern "C"
 #include <math.h>
 #include <stdlib.h>
 #include <fstream>
+#include <iterator>
 #include <crtdbg.h>
 #include <algorithm>
 
 #include "memoryManager.hpp"
 #include "glHooks.hpp"
 #include "libcBridge.hpp"
+#include "tlsSupport.hpp"
 #include "loader/redirections/libcShared.h"
 #include "pthread/pthreadEmu.hpp"
 #include "symbolResolver.hpp"
+#include <mutex>
 #include "elfLoader.hpp"
+#include "../redirections/filesystemShared.h"
 #include "../log/log.h"
 #include "../patching/patch.h"
 
@@ -100,16 +104,28 @@ extern "C" int emuSemTrywait(void *sem);
 extern "C" int emuSemPost(void *sem);
 extern "C" int emuSemGetValue(void *sem, int *sval);
 
-// Newer MinGW32 gives these const-correct overloads; deduce the return type
-// instead of naming it, so the casts below compile on either header set.
-using LibcStrchrRet = decltype(strchr((const char *)nullptr, 0));
-using LibcStrstrRet = decltype(strstr((const char *)nullptr, (const char *)nullptr));
-using LibcMemchrRet = decltype(memchr((const void *)nullptr, 0, (size_t)0));
+// The C library's search functions with their C signatures: <cstring>
+// declares C++ const/non-const overloads with some MinGW headers and the C
+// prototype only with others, so no cast to one function type builds on both.
+static void *libcMemchr(const void *s, int c, size_t n) { return const_cast<void *>(memchr(s, c, n)); }
+static char *libcStrchr(const char *s, int c) { return const_cast<char *>(strchr(s, c)); }
+static char *libcStrrchr(const char *s, int c) { return const_cast<char *>(strrchr(s, c)); }
+static char *libcStrstr(const char *s, const char *find) { return const_cast<char *>(strstr(s, find)); }
+static char *libcStrpbrk(const char *s, const char *accept) { return const_cast<char *>(strpbrk(s, accept)); }
+
 
 SymbolResolver::SymbolResolver()
 {
     m_VTables["__gmon_start__"] = reinterpret_cast<void *>(__gmon_start__);
     m_VTables["__libc_start_main"] = reinterpret_cast<void *>(__libc_start_main);
+    // uClibc's (The Act): the same arguments.
+    m_VTables["__uClibc_main"] = reinterpret_cast<void *>(__libc_start_main);
+
+    // i386 ELF TLS (see tlsSupport): the game ELF / its libraries import
+    // either the GNU form (___tls_get_addr, arg in %eax) or the "Sun"
+    // form (__tls_get_addr, arg on the stack). Both point at our core.
+    m_VTables["__tls_get_addr"] = reinterpret_cast<void *>(Tls::__tls_get_addr);
+    m_VTables["___tls_get_addr"] = reinterpret_cast<void *>(Tls::___tls_get_addr);
 
     m_VTables["malloc"] = reinterpret_cast<void *>(MemoryManager::customMalloc);
     m_VTables["mallinfo"] = reinterpret_cast<void *>(MemoryManager::customMallinfo);
@@ -128,15 +144,15 @@ SymbolResolver::SymbolResolver()
     m_VTables["memcpy"] = reinterpret_cast<void *>(memcpy);
     m_VTables["memset"] = reinterpret_cast<void *>(memset);
     m_VTables["memcmp"] = reinterpret_cast<void *>(memcmp);
-    m_VTables["memchr"] = reinterpret_cast<void *>(static_cast<LibcMemchrRet (*)(const void *, int, size_t)>(memchr));
+    m_VTables["memchr"] = reinterpret_cast<void *>(libcMemchr);
     m_VTables["strlen"] = reinterpret_cast<void *>(strlen);
     m_VTables["strcpy"] = reinterpret_cast<void *>(strcpy);
     m_VTables["strncpy"] = reinterpret_cast<void *>(sharedStrncpy);
     m_VTables["strcmp"] = reinterpret_cast<void *>(strcmp);
     m_VTables["strncmp"] = reinterpret_cast<void *>(strncmp);
-    m_VTables["strchr"] = reinterpret_cast<void *>(static_cast<LibcStrchrRet (*)(const char *, int)>(strchr));
-    m_VTables["strrchr"] = reinterpret_cast<void *>(static_cast<LibcStrchrRet (*)(const char *, int)>(strrchr));
-    m_VTables["strstr"] = reinterpret_cast<void *>(static_cast<LibcStrstrRet (*)(const char *, const char *)>(strstr));
+    m_VTables["strchr"] = reinterpret_cast<void *>(libcStrchr);
+    m_VTables["strrchr"] = reinterpret_cast<void *>(libcStrrchr);
+    m_VTables["strstr"] = reinterpret_cast<void *>(libcStrstr);
     m_VTables["strtol"] = reinterpret_cast<void *>(strtol);
     m_VTables["strtod"] = reinterpret_cast<void *>(strtod);
     m_VTables["strerror"] = reinterpret_cast<void *>(strerror);
@@ -144,7 +160,7 @@ SymbolResolver::SymbolResolver()
     m_VTables["strtok_r"] = reinterpret_cast<void *>(strtok_r);
     m_VTables["strncat"] = reinterpret_cast<void *>(strncat);
     m_VTables["strcat"] = reinterpret_cast<void *>(strcat);
-    m_VTables["strpbrk"] = reinterpret_cast<void *>(static_cast<LibcStrstrRet (*)(const char *, const char *)>(strpbrk));
+    m_VTables["strpbrk"] = reinterpret_cast<void *>(libcStrpbrk);
     m_VTables["strcspn"] = reinterpret_cast<void *>(strcspn);
     m_VTables["strspn"] = reinterpret_cast<void *>(strspn);
     m_VTables["strcasecmp"] = reinterpret_cast<void *>(strcasecmp);
@@ -219,6 +235,14 @@ void SymbolResolver::InitSearchPaths(const std::string &libraryPathParam, const 
             m_LibrarySearchPaths.push_back(gameLibDir);
             log_info("Added library search path (game lib dir): %s", gameLibDir.c_str());
 
+            // ../lib, as the Linux launcher's LD_LIBRARY_PATH has it, and
+            // ../data/so: Hero of Robots (IGS) runs from game/exe, its
+            // libraries in game/lib and its Ogre ones in game/data/so.
+            std::string parentLibDir = gameDir.substr(0, lastSlash) + "\\..\\lib";
+            m_LibrarySearchPaths.push_back(parentLibDir);
+            std::string ogreLibDir = gameDir.substr(0, lastSlash) + "\\..\\data\\so";
+            m_LibrarySearchPaths.push_back(ogreLibDir);
+
             std::string axaLibDir = gameDir.substr(0, lastSlash) + "\\..\\dso\\q2satl_lind\\release";
             m_LibrarySearchPaths.push_back(axaLibDir);
             log_info("Added library search path (q2satl lib dir): %s", axaLibDir.c_str());
@@ -227,6 +251,21 @@ void SymbolResolver::InitSearchPaths(const std::string &libraryPathParam, const 
             m_LibrarySearchPaths.push_back(phLibDir);
             log_info("Added library search path (Primeval Hunt lib dir): %s", phLibDir.c_str());
 
+            // The Raw Thrills g3 games' Ogg libraries (Deal or No Deal,
+            // full version names: see the search below).
+            std::string oggLibDir = gameDir.substr(0, lastSlash) + "\\ogglibs";
+            m_LibrarySearchPaths.push_back(oggLibDir);
+            log_info("Added library search path (ogglibs dir): %s", oggLibDir.c_str());
+
+            // The IGS TeknoRaven packages (Speed Driver 3): game/libso and
+            // game/lib_extra, as their Linux launcher's LD_LIBRARY_PATH.
+            m_LibrarySearchPaths.push_back(gameDir.substr(0, lastSlash) + "\\libso");
+            m_LibrarySearchPaths.push_back(gameDir.substr(0, lastSlash) + "\\lib_extra");
+            // IGS dumps' runtime/lib (Panda Family's libIGS_API.so) and
+            // runtime (Percussion Master's libcasmcard.so), as their Linux
+            // launcher's LD_LIBRARY_PATH.
+            m_LibrarySearchPaths.push_back(gameDir.substr(0, lastSlash) + "\\runtime\\lib");
+            m_LibrarySearchPaths.push_back(gameDir.substr(0, lastSlash) + "\\runtime");
         }
     }
     log_info("Initialized %zu library search paths", m_LibrarySearchPaths.size());
@@ -246,6 +285,15 @@ void SymbolResolver::AddDllSearchSubPath(const std::string &subPath)
     log_info("Added subdirectory to DLL search path: %s", fullPath.c_str());
 }
 
+void SymbolResolver::AddLibrarySearchPath(const std::string &directory)
+{
+    if (directory.empty() ||
+        std::find(m_LibrarySearchPaths.begin(), m_LibrarySearchPaths.end(), directory) != m_LibrarySearchPaths.end())
+        return;
+    m_LibrarySearchPaths.push_back(directory);
+    log_info("Added library search path: %s", directory.c_str());
+}
+
 void SymbolResolver::RegisterLibrary(const std::string &linuxName, const std::string &windowsName)
 {
     m_LibraryMap[linuxName] = windowsName;
@@ -254,8 +302,14 @@ void SymbolResolver::RegisterLibrary(const std::string &linuxName, const std::st
 
 void SymbolResolver::LoadNeededLibrary(const std::string &linuxName)
 {
-    std::string targetName = linuxName;
-    auto it = m_LibraryMap.find(linuxName);
+    // A DT_NEEDED with the cabinet's absolute path (the dumps keep it):
+    // look up and load by the library's name.
+    const char *basename = linuxName.c_str();
+    const char *slash = strrchr(basename, '/');
+    if (slash)
+        basename = slash + 1;
+    std::string targetName = basename;
+    auto it = m_LibraryMap.find(basename);
     bool isMapped = false;
 
     if (it != m_LibraryMap.end())
@@ -269,7 +323,42 @@ void SymbolResolver::LoadNeededLibrary(const std::string &linuxName)
         }
     }
 
+    // IGS's own SDL_mixer (Speed Driver's lib_extra/: a second sound card,
+    // Mix_OpenAudio2...), or one playing Ogg Vorbis (Tux Racer's music),
+    // which the stock DLL lacks: the game's ELF copy.
+    if (isMapped && !strcmp(basename, "libSDL_mixer-1.2.so.0"))
+        for (const auto &searchPath : m_LibrarySearchPaths)
+        {
+            std::ifstream file((searchPath + "\\" + basename).c_str(), std::ios::binary);
+            if (!file.good())
+                continue;
+            std::string bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+            if (bytes.compare(0, 4, "\x7f" "ELF") == 0 && (bytes.find("Mix_OpenAudio2") != std::string::npos ||
+                                                          bytes.find("libvorbisfile.so") != std::string::npos))
+            {
+                log_info("%s: the game's own", basename);
+                targetName = basename;
+                isMapped = false;
+            }
+            break;
+        }
+
     bool tryAsDll = isMapped || (targetName.length() >= 4 && targetName.substr(targetName.length() - 4) == ".dll");
+
+    // An ELF named .dll (WMMT4's alin.dll, nsAdrv.dll): Linux, not Windows.
+    // LoadLibrary on it shows a "bad image" box on Windows (Wine fails
+    // silently), so it goes straight to the ELF loader.
+    if (tryAsDll && !isMapped)
+        for (const auto &searchPath : m_LibrarySearchPaths)
+        {
+            std::ifstream testFile((searchPath + "\\" + targetName).c_str(), std::ios::binary);
+            char magic[4] = {0};
+            if (testFile.good() && testFile.read(magic, 4) && !memcmp(magic, "\x7f" "ELF", 4))
+            {
+                tryAsDll = false;
+                break;
+            }
+        }
 
     if (tryAsDll)
     {
@@ -314,6 +403,8 @@ void SymbolResolver::LoadNeededLibrary(const std::string &linuxName)
         log_debug("Library is unmapped and not a .dll (%s). Directly routing to native Linux Shared Object loader.", targetName.c_str());
     }
 
+    // By name: the libraries load theirs (recursively) before they are
+    // done, so a name is recorded before its load (see below).
     if (std::find(m_LoadedNativeNames.begin(), m_LoadedNativeNames.end(), targetName) != m_LoadedNativeNames.end())
     {
         log_debug("Linux SO %s is already natively loaded. Skipping.", targetName.c_str());
@@ -329,6 +420,21 @@ void SymbolResolver::LoadNeededLibrary(const std::string &linuxName)
         std::ifstream testFile(candidatePath.c_str());
         if (testFile.good())
         {
+            // A symlink flattened to a small file holding its target's
+            // name (Speed Driver 3's lib_extra/libogg.so.0): the target.
+            char link[128] = {0};
+            testFile.read(link, sizeof(link) - 1);
+            size_t len = (size_t)testFile.gcount();
+            while (len && (link[len - 1] == '\n' || link[len - 1] == '\r'))
+                link[--len] = '\0';
+            if (len && len < sizeof(link) - 1 && memcmp(link, "\x7f" "ELF", 4) && !strchr(link, '/') &&
+                !strchr(link, '\\'))
+            {
+                std::string target = searchPath + "\\" + link;
+                std::ifstream targetFile(target.c_str());
+                if (targetFile.good())
+                    candidatePath = target;
+            }
             testFile.close();
             found = true;
             fullPath = candidatePath;
@@ -336,6 +442,27 @@ void SymbolResolver::LoadNeededLibrary(const std::string &linuxName)
             break;
         }
         testFile.close();
+    }
+
+    // A soname's file under its full version (libogg.so.0 as
+    // libogg.so.0.5.2), as ld.so's symlink would name it.
+    for (size_t i = 0; !found && i < m_LibrarySearchPaths.size(); i++)
+    {
+        WIN32_FIND_DATAA data;
+        std::string pattern = m_LibrarySearchPaths[i] + "\\" + targetName + ".*";
+        HANDLE h = FindFirstFileA(pattern.c_str(), &data);
+        if (h == INVALID_HANDLE_VALUE)
+            continue;
+        do
+        {
+            if (!(data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+            {
+                found = true;
+                fullPath = m_LibrarySearchPaths[i] + "\\" + data.cFileName;
+                log_info("Found library %s as %s", targetName.c_str(), fullPath.c_str());
+            }
+        } while (!found && FindNextFileA(h, &data));
+        FindClose(h);
     }
 
     if (!found)
@@ -353,16 +480,20 @@ void SymbolResolver::LoadNeededLibrary(const std::string &linuxName)
     {
         ElfLoader *soLoader = new ElfLoader();
         soLoader->SetIsSharedObject(true);
+        // One copy of each library, its dependents included (libstdc++,
+        // libfmod: several copies would each have their own globals).
+        m_LoadedNativeNames.push_back(targetName);
         if (soLoader->Load(fullPath))
         {
-            m_LoadedNativeNames.push_back(fullPath);
             m_NativeLoaders.push_back(soLoader);
+            m_NativeByName[targetName] = soLoader;
             log_info("Successfully loaded and exported symbols for native Linux SO: %s", fullPath.c_str());
             m_PendingSOPatches.push_back({(uintptr_t)soLoader->GetBaseAddress(), fullPath});
         }
         else
         {
             log_error("Failed to natively load Linux SO: %s", fullPath.c_str());
+            m_LoadedNativeNames.erase(std::find(m_LoadedNativeNames.begin(), m_LoadedNativeNames.end(), targetName));
             delete soLoader;
             soLoader = nullptr;
         }
@@ -387,6 +518,79 @@ void SymbolResolver::RegisterNativeSymbol(const std::string &symbolName, void *s
         m_NativeSymbols[symbolName] = symbolPtr;
         log_trace("Exported native symbol: %s at %p", symbolName.c_str(), symbolPtr);
     }
+}
+
+void SymbolResolver::RecordMainImport(const std::string &symbolName, uint32_t *slot)
+{
+    for (const auto &import : m_MainImports)
+        if (import.first == symbolName)
+            return; // a few games import the same symbol twice
+    m_MainImports.emplace_back(symbolName, slot);
+}
+
+// A replacement for a name the ELFs loaded later import (the first
+// registration of a name is the one bound).
+extern "C" void loaderRegisterNativeSymbol(const char *name, void *address)
+{
+    SymbolResolver::GetInstance().RegisterNativeSymbol(name, address);
+}
+
+// Replace the loader's bridge of name for the ELFs loaded from now on;
+// returns the bridge it replaces (NULL: none), for the replacement to call.
+extern "C" void *loaderReplaceBridge(const char *name, void *replacement)
+{
+    void *previous = SymbolResolver::GetInstance().GetVTable(name);
+    SymbolResolver::GetInstance().RegisterVTable(name, replacement);
+    return previous;
+}
+
+// Each bound native symbol whose name starts with prefix.
+extern "C" void loaderForeachNativeSymbol(const char *prefix, void (*callback)(const char *, void *, void *), void *data)
+{
+    size_t n = strlen(prefix);
+    for (const auto &symbol : SymbolResolver::GetInstance().NativeSymbols())
+        if (symbol.first.compare(0, n, prefix) == 0)
+            callback(symbol.first.c_str(), symbol.second, data);
+}
+
+extern "C" int loaderImportSlots(const char **names, uint32_t **slots, int max)
+{
+    const auto &imports = SymbolResolver::GetInstance().MainImports();
+    int count = 0;
+    for (const auto &import : imports)
+    {
+        if (count >= max)
+            break;
+        names[count] = import.first.c_str();
+        slots[count] = import.second;
+        count++;
+    }
+    return count;
+}
+
+// The main executable's GOT slot for name, NULL if it does not import it
+// (all of them: Power Truck S has more than 1024 imports).
+extern "C" uint32_t *loaderImportSlot(const char *name)
+{
+    for (const auto &import : SymbolResolver::GetInstance().MainImports())
+        if (import.first == name)
+            return import.second;
+    return nullptr;
+}
+
+// name in the loaded libraries: the ELF ones, the DLLs standing in for
+// Linux ones (libSDL-1.2.so.0's SDL.dll), the bridges; NULL (no stub)
+// without it.
+extern "C" void *loaderLibrarySymbol(const char *name)
+{
+    return SymbolResolver::GetInstance().ResolveSymbolInSharedLibs(name);
+}
+
+// The loader's bridge for an imported name (what the import would bind to),
+// NULL without one.
+extern "C" void *loaderBridgedSymbol(const char *name)
+{
+    return SymbolResolver::GetInstance().GetVTable(name);
 }
 
 extern "C" void HandleUnresolvedSymbol(const char *symbolName, void *callerAddress)
@@ -431,12 +635,14 @@ static void *CreateUnresolvedStub(const std::string &symbolName)
     }
     else
     {
+        // A new block for the stub and its name (the stub at its start: the
+        // old offset is past the name's room).
         currentBlock = reinterpret_cast<uint8_t *>(MemoryManager::GetInstance().AllocateExecutable(4096, nullptr));
-        if (!currentBlock)
+        if (!currentBlock || 18 + nameLen > 4096)
         {
             return nullptr;
         }
-        stub = currentBlock + offset;
+        stub = currentBlock;
         offset = 18;
         namePtr = reinterpret_cast<char *>(currentBlock + offset);
         offset += nameLen;
@@ -482,6 +688,8 @@ void *SymbolResolver::ResolveSymbol(const std::string &symbolName, std::string *
     if (strncmp(symbolName.c_str(), "_Unwind_", 8) == 0 || symbolName == "__gxx_personality_v0")
     {
         HMODULE hMinGwGcc = GetModuleHandleA("libgcc_s_dw2-1.dll");
+        if (!hMinGwGcc)
+            hMinGwGcc = LoadLibraryA("libgcc_s_dw2-1.dll");
         if (hMinGwGcc)
         {
             void *proc = (void *)GetProcAddress(hMinGwGcc, symbolName.c_str());
@@ -504,62 +712,8 @@ void *SymbolResolver::ResolveSymbol(const std::string &symbolName, std::string *
 
     bool needsOriginal = !resolvedAddr || (m_OriginalSymbolPtrs.find(symbolName) != m_OriginalSymbolPtrs.end());
 
-    if (needsOriginal)
-    {
-        if (!originalAddr)
-        {
-            auto nativeIt = m_NativeSymbols.find(symbolName);
-            if (nativeIt != m_NativeSymbols.end())
-            {
-                if (!resolvedAddr && outModuleName)
-                    *outModuleName = "Native Symbol";
-                originalAddr = nativeIt->second;
-            }
-        }
-
-        if (!originalAddr)
-        {
-            for (void *handle : m_LoadedLibraries)
-            {
-                if (!handle)
-                    continue;
-
-                void *symbolAddr = reinterpret_cast<void *>(GetProcAddress(reinterpret_cast<HMODULE>(handle), symbolName.c_str()));
-                if (symbolAddr)
-                {
-                    char path[MAX_PATH];
-                    if (GetModuleFileNameA(reinterpret_cast<HMODULE>(handle), path, sizeof(path)))
-                    {
-                        char *basename = strrchr(path, '\\');
-                        std::string modName = basename ? basename + 1 : path;
-                        if (!resolvedAddr && outModuleName)
-                            *outModuleName = modName;
-                    }
-                    else if (!resolvedAddr && outModuleName)
-                    {
-                        *outModuleName = "Loaded Library";
-                    }
-                    originalAddr = symbolAddr;
-                    break;
-                }
-            }
-        }
-
-        if (!originalAddr)
-        {
-            if (strncmp(symbolName.c_str(), "gl", 2) == 0)
-            {
-                void *proc = GLHooks_GetProcAddress(symbolName.c_str());
-                if (proc)
-                {
-                    if (!resolvedAddr && outModuleName)
-                        *outModuleName = "GLHooks";
-                    log_trace("Symbol %s resolved from GLHooks at 0x%p", symbolName.c_str(), proc);
-                    originalAddr = proc;
-                }
-            }
-        }
-    }
+    if (needsOriginal && !originalAddr)
+        originalAddr = FindOriginal(symbolName, !resolvedAddr ? outModuleName : nullptr);
 
     auto origPtrIt = m_OriginalSymbolPtrs.find(symbolName);
     if (origPtrIt != m_OriginalSymbolPtrs.end() && originalAddr)
@@ -579,6 +733,17 @@ void *SymbolResolver::ResolveSymbol(const std::string &symbolName, std::string *
         return originalAddr;
     }
 
+    auto fallbackIt = m_Fallbacks.find(symbolName);
+    if (fallbackIt != m_Fallbacks.end())
+    {
+        if (outModuleName)
+            *outModuleName = "Fallback";
+        return fallbackIt->second;
+    }
+
+    // A GL function the loader has no bridge for: the ICD's, on first call
+    // (Namco ES1's glUniform*, glStencil*Separate...).
+
     log_info("Symbol not found: %s. Generating crash stub.", symbolName.c_str());
     if (outModuleName)
         *outModuleName = "UNRESOLVED_STUB";
@@ -595,6 +760,78 @@ void *SymbolResolver::GetVTable(const std::string &className)
     return nullptr;
 }
 
+void *SymbolResolver::FindOriginal(const std::string &symbolName, std::string *outModuleName)
+{
+    auto nativeIt = m_NativeSymbols.find(symbolName);
+    if (nativeIt != m_NativeSymbols.end())
+    {
+        if (outModuleName)
+            *outModuleName = "Native Symbol";
+        return nativeIt->second;
+    }
+
+    for (void *handle : m_LoadedLibraries)
+    {
+        if (!handle)
+            continue;
+
+        void *symbolAddr = reinterpret_cast<void *>(GetProcAddress(reinterpret_cast<HMODULE>(handle), symbolName.c_str()));
+        if (symbolAddr)
+        {
+            char path[MAX_PATH];
+            if (GetModuleFileNameA(reinterpret_cast<HMODULE>(handle), path, sizeof(path)))
+            {
+                char *basename = strrchr(path, '\\');
+                std::string modName = basename ? basename + 1 : path;
+                if (outModuleName)
+                    *outModuleName = modName;
+            }
+            else if (outModuleName)
+            {
+                *outModuleName = "Loaded Library";
+            }
+            return symbolAddr;
+        }
+    }
+
+    if (strncmp(symbolName.c_str(), "gl", 2) == 0)
+    {
+        void *proc = GLHooks_GetProcAddress(symbolName.c_str());
+        if (proc)
+        {
+            if (outModuleName)
+                *outModuleName = "GLHooks";
+            log_trace("Symbol %s resolved from GLHooks at 0x%p", symbolName.c_str(), proc);
+            return proc;
+        }
+    }
+
+    return nullptr;
+}
+
+void *SymbolResolver::HookImport(const std::string &symbolName, void *replacement)
+{
+    for (const auto &import : m_MainImports)
+    {
+        if (import.first != symbolName)
+            continue;
+        void *original = *(void **)import.second;
+        *import.second = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(replacement));
+        log_info("Import %s hooked at %p (was %p)", symbolName.c_str(), replacement, original);
+        return original;
+    }
+
+    void *original = FindOriginal(symbolName, nullptr);
+    RegisterVTable(symbolName, replacement);
+    return original;
+}
+
+void *SymbolResolver::FindNativeSymbol(const std::string &symbolName)
+{
+    auto it = m_NativeSymbols.find(symbolName);
+    return it != m_NativeSymbols.end() ? it->second : nullptr;
+}
+
 void SymbolResolver::RegisterVTable(const std::string &className, void *vtablePtr, void **originalSymbolPtr)
 {
     m_VTables[className] = vtablePtr;
@@ -606,19 +843,171 @@ void SymbolResolver::RegisterVTable(const std::string &className, void *vtablePt
     log_debug("Registered VTable for class: %s at %p", className.c_str(), vtablePtr);
 }
 
+void SymbolResolver::RegisterFallback(const std::string &symbolName, void *replacement)
+{
+    m_Fallbacks[symbolName] = replacement;
+}
+
 void *bridgeResolveSymbol(const char *symbolName)
 {
     std::string moduleName;
     return SymbolResolver::GetInstance().ResolveSymbol(symbolName, &moduleName);
 }
 
+// One library load at a time: the load relocates the new libraries, then
+// runs every library's pending init. Two threads' dlopen at once (Counter
+// Strike NEO's store client loading its transport while the main thread
+// loads client_amd.so) ran client_amd.so's init from the other thread
+// before its relocations were done (its first PLT call jumped to the
+// unbound GOT value). Recursive: an init may dlopen.
+static std::recursive_mutex libraryLoadLock;
+
 void bridgeLoadNeededLibrary(const char *filename)
 {
+    std::lock_guard<std::recursive_mutex> lock(libraryLoadLock);
     loadingNeededLibrary = true;
     SymbolResolver::GetInstance().LoadNeededLibrary(filename);
     SymbolResolver::GetInstance().ProcessAllRelocations();
     SymbolResolver::GetInstance().PatchAllSOs();
     SymbolResolver::GetInstance().RunAllInits();
+    // (their exceptions caught too: Hero of Robots' Cg plugin, loaded by
+    // Ogre, throws and catches its own)
+    ElfLoader::RegisterAllEhFrames();
+}
+
+int bridgeLoadNativeLibrary(const char *filename)
+{
+    const char *slash = strrchr(filename, '/');
+    bridgeLoadNeededLibrary(filename);
+    return SymbolResolver::GetInstance().IsNativeLoaded(slash ? slash + 1 : filename);
+}
+
+// dlopen's handle: a Linux library loaded here, its loader (dlsym looks in
+// it first: Ogre's plugins each export their own dllStartPlugin); one the
+// loader stands in for (mapped, by its name or its name before ".so":
+// libGL.so is libGL.so.1's), a handle of no library. Another is nowhere:
+// NULL, as Linux would say (NVPerfSDK's libnvpmapi-int.so.1 in Hero of
+// Robots; the SDK then gives up instead of calling stubs).
+void *bridgeDlopenHandle(const char *filename)
+{
+    const char *slash = strrchr(filename, '/');
+    std::string name = slash ? slash + 1 : filename;
+    // A path to a file there (Crazy Shoot's Unity player's
+    // <data>/Mono/x86/libmono.so): its directory searched too.
+    if (slash)
+    {
+        char winPath[MAX_PATH];
+        ConvertPath(winPath, filename, sizeof(winPath));
+        if (GetFileAttributesA(winPath) != INVALID_FILE_ATTRIBUTES)
+        {
+            std::string directory = winPath;
+            size_t cut = directory.find_last_of('\\');
+            if (cut != std::string::npos)
+                SymbolResolver::GetInstance().AddLibrarySearchPath(directory.substr(0, cut));
+        }
+    }
+    bridgeLoadNeededLibrary(filename);
+    void *native = SymbolResolver::GetInstance().NativeLoaderByName(name);
+    if (native)
+        return native;
+    return SymbolResolver::GetInstance().IsKnownLibrary(name) ? (void *)0xDEADBEEF : nullptr;
+}
+
+void *bridgeDlsymHandle(void *handle, const char *symbol)
+{
+    void *found = SymbolResolver::GetInstance().FindInNativeLoader(handle, symbol);
+    if (found)
+        return found;
+    // An ALSA function the bridge lacks: none, as a libasound without it
+    // would say. OpenAL Soft (statically in Speed Driver 3) then gives up
+    // its ALSA backend for OSS (/dev/dsp, common/ossDsp.c) instead of
+    // calling a stub.
+    if (symbol && !strncmp(symbol, "snd_", 4) && !SymbolResolver::GetInstance().GetVTable(symbol))
+        return nullptr;
+    // A name a Linux library loaded here does not export and nothing else
+    // defines: NULL, as Linux's dlsym says, not a stub that kills the game
+    // when called. Counter Strike NEO's engine asks the game dll for
+    // "GetEntityAPI2" (exported only C++-mangled) and falls back to
+    // GetEntityAPI.
+    std::string moduleName;
+    void *resolved = SymbolResolver::GetInstance().ResolveSymbol(symbol, &moduleName);
+    if (moduleName == "UNRESOLVED_STUB" && SymbolResolver::GetInstance().IsNativeLoaderHandle(handle))
+        return nullptr;
+    return resolved;
+}
+
+bool SymbolResolver::IsNativeLoaderHandle(void *handle)
+{
+    for (ElfLoader *loader : m_NativeLoaders)
+        if (loader && loader == handle)
+            return true;
+    return false;
+}
+
+void *SymbolResolver::NativeLoaderByName(const std::string &fileName)
+{
+    auto it = m_NativeByName.find(fileName);
+    return it != m_NativeByName.end() ? it->second : nullptr;
+}
+
+void *SymbolResolver::FindInNativeLoader(void *handle, const std::string &symbolName)
+{
+    for (ElfLoader *loader : m_NativeLoaders)
+        if (loader && loader == handle)
+            return loader->FindExportedSymbol(symbolName);
+    return nullptr;
+}
+
+bool SymbolResolver::IsKnownLibrary(const std::string &fileName)
+{
+    if (fileName.find(".so") == std::string::npos || IsNativeLoaded(fileName) || m_LibraryMap.count(fileName))
+        return true;
+    std::string stem = fileName.substr(0, fileName.find(".so"));
+    for (const auto &entry : m_LibraryMap)
+        if (entry.first.substr(0, entry.first.find(".so")) == stem)
+            return true;
+    return false;
+}
+
+bool SymbolResolver::IsNativeLoaded(const std::string &fileName)
+{
+    return std::find(m_LoadedNativeNames.begin(), m_LoadedNativeNames.end(), fileName) != m_LoadedNativeNames.end();
+}
+
+void *bridgeGetLoadedLibrary(const char *dllName)
+{
+    return SymbolResolver::GetInstance().GetLoadedLibrary(dllName);
+}
+
+void *bridgeHookImport(const char *symbolName, void *replacement)
+{
+    return SymbolResolver::GetInstance().HookImport(symbolName, replacement);
+}
+
+// The address a natively loaded Linux shared object exports under name, or
+// NULL (namco/namcoN2Csneo.c: the engine's own symbols).
+extern "C" void *bridgeFindNativeSymbol(const char *symbolName)
+{
+    if (!symbolName)
+        return nullptr;
+    return SymbolResolver::GetInstance().FindNativeSymbol(symbolName);
+}
+
+void *SymbolResolver::GetLoadedLibrary(const std::string &dllName)
+{
+    for (void *handle : m_LoadedLibraries)
+    {
+        if (!handle)
+            continue;
+        char path[MAX_PATH];
+        if (GetModuleFileNameA(reinterpret_cast<HMODULE>(handle), path, sizeof(path)))
+        {
+            const char *base = strrchr(path, '\\');
+            if (base && _stricmp(base + 1, dllName.c_str()) == 0)
+                return handle;
+        }
+    }
+    return nullptr;
 }
 
 bool SymbolResolver::ProcessAllRelocations()
@@ -641,6 +1030,22 @@ void SymbolResolver::PatchAllSOs()
         patchSO(patch.first, patch.second.c_str());
     }
     m_PendingSOPatches.clear();
+}
+
+void SymbolResolver::RecordCopy(const std::string &symbolName, void *source, void *copy, uint32_t size)
+{
+    m_Copies[symbolName] = {(uintptr_t)source, (uintptr_t)copy, size};
+}
+
+void SymbolResolver::RebindCopies()
+{
+    size_t rebound = 0;
+    if (m_Copies.empty())
+        return;
+    for (ElfLoader *loader : m_NativeLoaders)
+        if (loader)
+            rebound += loader->RebindCopies(m_Copies);
+    log_info("Pointed %zu of the libraries' references at the executable's %zu copies", rebound, m_Copies.size());
 }
 
 bool SymbolResolver::RunAllInits()

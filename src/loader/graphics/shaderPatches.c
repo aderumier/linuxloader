@@ -296,6 +296,10 @@ void bridgeglEnable(GLenum cap)
     {
         cap = GL_FRAGMENT_PROGRAM_ARB;
     }
+    // Before the game's context is current (WMMT4's first glEnable): nothing
+    // to enable, as without a context.
+    if (!glad_glEnable)
+        return;
     glad_glEnable(cap);
 }
 
@@ -316,6 +320,10 @@ void bridgeglDisable(GLenum cap)
     {
         cap = GL_FRAGMENT_PROGRAM_ARB;
     }
+    // Before the game's context is current (WMMT4's first glEnable): nothing
+    // to enable, as without a context.
+    if (!glad_glDisable)
+        return;
     glad_glDisable(cap);
 }
 
@@ -505,6 +513,8 @@ void srtvElfShaderPatcher()
  * some empty shaders.So we cache a good shader and then feed that shader to the
  * game instead of an empty one.
  */
+const char *(*cgCompiledProgramFilter)(const char *program);
+
 #ifdef __linux__
 char *cgGetProgramString(char *program, int e)
 {
@@ -516,6 +526,14 @@ char *bridgeCgGetProgramString(char *program, int e)
 {
     char *(*_cgGetProgramString)(char *program, int e) = (char *(*)(char *, int))real_cgGetProgramString;
 #endif
+
+    // (the compiled program: assembly, its header "!!")
+    if (cgCompiledProgramFilter)
+    {
+        char *compiled = _cgGetProgramString(program, e);
+        return compiled && compiled[0] == '!' && compiled[1] == '!' ? (char *)cgCompiledProgramFilter(compiled)
+                                                                      : compiled;
+    }
 
     if (gGrp != GROUP_ID4_EXP && gGrp != GROUP_ID4_JAP && gGrp != GROUP_ID5)
         return _cgGetProgramString(program, e);
@@ -1372,8 +1390,9 @@ void loadLibCg()
     }
 #ifdef __linux__
     free(libCgFilePath);
-    dlerror();
 #endif
+    // (no earlier failure's error: the checks below read dlerror's)
+    sharedDlerror();
 
     char *error;
 #ifdef __linux__

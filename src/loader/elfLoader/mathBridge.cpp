@@ -6,6 +6,32 @@
 
 #include <math.h>
 #include <cmath>
+#include <fenv.h>
+
+// The x87 rounding modes: MinGW's FE_* values are glibc's (0, 0x400, 0x800,
+// 0xc00). OpenAL Soft, static in Speed Driver 3, reads and sets them.
+static int bridgeFegetround(void)
+{
+    return fegetround();
+}
+static int bridgeFesetround(int mode)
+{
+    return fesetround(mode);
+}
+// The exception flags too (x87 status bits, glibc's FE_* values; Gundam
+// tests them after its float conversions).
+static int bridgeFetestexcept(int excepts)
+{
+    return fetestexcept(excepts);
+}
+static int bridgeFeclearexcept(int excepts)
+{
+    return feclearexcept(excepts);
+}
+static int bridgeFeraiseexcept(int excepts)
+{
+    return feraiseexcept(excepts);
+}
 
 #define MAP(name, func) SymbolResolver::GetInstance().RegisterVTable(name, reinterpret_cast<void *>(func))
 
@@ -13,6 +39,11 @@ namespace MathBridge
 {
     void initBridges()
     {
+        MAP("fegetround", bridgeFegetround);
+        MAP("fesetround", bridgeFesetround);
+        MAP("fetestexcept", bridgeFetestexcept);
+        MAP("feclearexcept", bridgeFeclearexcept);
+        MAP("feraiseexcept", bridgeFeraiseexcept);
         MAP("atan", bridge_atan);
         MAP("atan2", bridge_atan2);
         MAP("atanf", bridge_atanf);
@@ -42,12 +73,16 @@ namespace MathBridge
         MAP("tanhf", bridge_tanhf);
         MAP("pow", bridge_pow);
         MAP("powf", bridge_powf);
+        MAP("__pow_finite", bridge_pow_finite);
+        MAP("__powf_finite", bridge_powf_finite);
         MAP("hypot", bridge_hypot);
         MAP("hypotf", bridge_hypotf);
         MAP("fmod", bridge_fmod);
         MAP("fmodf", bridge_fmodf);
         MAP("modf", bridge_modf);
         MAP("modff", bridge_modff);
+        MAP("ceil", (double (*)(double))::ceil);
+        MAP("floor", (double (*)(double))::floor);
         MAP("sqrt", bridge_sqrt);
         MAP("sqrtf", bridge_sqrtf);
         MAP("div", bridgeLdiv);
@@ -180,6 +215,16 @@ extern "C" double bridge_pow(double x, double y)
     return ::pow(x, y);
 }
 extern "C" float bridge_powf(float x, float y)
+{
+    return ::powf(x, y);
+}
+// glibc's pow internal (Angry Birds, The Walking Dead): pow without the
+// errno side effects the games do not use.
+extern "C" double bridge_pow_finite(double x, double y)
+{
+    return ::pow(x, y);
+}
+extern "C" float bridge_powf_finite(float x, float y)
 {
     return ::powf(x, y);
 }

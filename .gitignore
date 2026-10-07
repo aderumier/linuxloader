@@ -1,5 +1,7 @@
 .cache
 build-linux/
 build-win32/
+build-win32x/
+build-win64/
 compile_commands.json
 

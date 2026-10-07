@@ -34,7 +34,9 @@
 
 #ifdef __linux__
 #include <dlfcn.h>
+#include <fcntl.h>
 #include <net/if.h>
+#include <stdarg.h>
 #include <sys/ioctl.h>
 #define REAL_FUNC(name) dlsym(RTLD_NEXT, #name)
 #else
@@ -43,6 +45,8 @@
 #include <iphlpapi.h>
 #include <fcntl.h>
 #include <io.h>
+// The Linux constant the (Linux-built) game passes to ioctl().
+#define SIOCGIFHWADDR 0x8927
 #define REAL_FUNC(name) name
 #endif
 
@@ -77,6 +81,9 @@ void ConvertPath(char *dst, const char *src, size_t size)
 {
     if (!src || !dst)
         return;
+    // (the IGS boards' devices, opened and never read: Windows' null device)
+    if (!strcmp(src, "/dev/null"))
+        src = "NUL";
     strncpy(dst, src, size - 1);
     dst[size - 1] = '\0';
 
@@ -197,6 +204,7 @@ static int translateOpenMode(int mode)
 }
 #endif
 
+
 int sharedOpen(const char *pathname, int flags, ...)
 {
 #ifdef __linux__
@@ -209,6 +217,16 @@ int sharedOpen(const char *pathname, int flags, ...)
     va_start(args, flags);
     int mode = va_arg(args, int);
     va_end(args);
+
+#ifdef __linux__
+    // X11 socket and Xauthority: never redirect. A game's own libX11 opens
+    // them to reach the X server; the loader's path redirection must not
+    // touch these.
+    if (pathname && (strncmp(pathname, "/tmp/.X11-unix/", 16) == 0 ||
+                     strstr(pathname, "Xauthority") != NULL ||
+                     strncmp(pathname, "/run/user/", 9) == 0))
+        return _open(pathname, flags, mode);
+#endif
 
     if (strcmp(pathname, "/dev/lbb") == 0)
     {
@@ -307,14 +325,26 @@ int sharedOpen64(const char *pathname, int flags, ...)
 }
 
 static FILE *(*_fopen)(const char *restrict pathname, const char *restrict mode) = NULL;
+#ifdef _WIN32
+// The mode with 'b' added: a Linux stream is always binary, a Windows one
+// opened without 'b' turns \r\n into \n and ends at a 0x1A byte, which
+// corrupts the games' binary and encrypted files. 't' asks for text: kept.
+const char *binaryMode(const char *mode, char *buf, size_t size)
+{
+    if (!mode || strchr(mode, 'b') || strchr(mode, 't') || strlen(mode) + 2 > size)
+        return mode;
+    snprintf(buf, size, "%sb", mode);
+    return buf;
+}
+#endif
+
 FILE *sharedFopen(const char *restrict pathname, const char *restrict mode)
 {
     if (_fopen == NULL)
         _fopen = REAL_FUNC(fopen);
 #ifdef _WIN32
-
-    if (strcmp(mode, "r") == 0)
-        mode = "rb";
+    char modeBuf[16];
+    mode = binaryMode(mode, modeBuf, sizeof(modeBuf));
 #endif
 
     if (strcmp(pathname, "/proc/net/route") == 0)
@@ -383,10 +413,12 @@ FILE *sharedFopen(const char *restrict pathname, const char *restrict mode)
         }
     }
 
+    // Its lines come from sharedFgets; the stream itself is empty, so that a
+    // reader looping on feof() (Namco N2's Alchemy) sees the end after them.
     if (strcmp(pathname, "/proc/cpuinfo") == 0)
     {
         fileRead[CPUINFO] = 0;
-        fileHooks[CPUINFO] = _fopen(HOOK_FILE_NAME, mode);
+        fileHooks[CPUINFO] = _fopen("/dev/null", mode);
         return fileHooks[CPUINFO];
     }
 
@@ -670,6 +702,14 @@ int sharedFclose(FILE *stream)
     return _fclose(stream);
 }
 
+#ifdef _WIN32
+// The loader's epoll and eventfd descriptors (elfLoader/epollBridge.cpp).
+int linuxEventIsFd(int fd);
+int linuxEventClose(int fd);
+ssize_t linuxEventRead(int fd, void *buf, size_t count);
+ssize_t linuxEventWrite(int fd, const void *buf, size_t count);
+#endif
+
 int sharedClose(int fd)
 {
 #ifdef __linux__
@@ -691,10 +731,18 @@ int sharedClose(int fd)
 }
 
 static char *(*_fgets)(char *str, int n, FILE *stream) = NULL;
+#ifdef _WIN32
+int bridgeStdinWouldBlock(FILE *stream);
+#endif
+
 char *sharedFgets(char *str, int n, FILE *stream)
 {
     if (_fgets == NULL)
         _fgets = REAL_FUNC(fgets);
+#ifdef _WIN32
+    if (bridgeStdinWouldBlock(stream)) // (see sharedFread)
+        return NULL;
+#endif
 
     if (stream == fileHooks[OSRELEASE])
     {
@@ -716,7 +764,7 @@ char *sharedFgets(char *str, int n, FILE *stream)
             strcpy(contents[3], "model name	: Intel(R) Celeron(R) CPU 2.80GHz");
 
         if (fileRead[CPUINFO] == 4)
-            return NULL;
+            return _fgets(str, n, stream); // NULL, and the stream at its end
 
         strcpy(str, contents[fileRead[CPUINFO]++]);
         return str;
@@ -731,6 +779,18 @@ ssize_t sharedRead(int fd, void *buf, size_t count)
     static ssize_t (*_read)(int fd, void *buf, size_t count) = NULL;
     if (_read == NULL)
         _read = REAL_FUNC(read);
+
+#endif
+#ifdef _WIN32
+    if (bridgeIsSocket(fd))
+        return bridgeSocketRead(fd, buf, count);
+    if (linuxEventIsFd(fd))
+        return linuxEventRead(fd, buf, count);
+    // stdin when it is the console: nobody types into it, and a game's
+    // console read (Counter Strike NEO's server, select() then read(0) each
+    // frame) waited there for Enter. Nothing, as from Linux's terminal.
+    if (fd == 0 && GetFileType(GetStdHandle(STD_INPUT_HANDLE)) == FILE_TYPE_CHAR)
+        return 0;
 #endif
 
     if (fd < 0)
@@ -792,10 +852,20 @@ ssize_t sharedRead(int fd, void *buf, size_t count)
 }
 
 static size_t (*_fread)(void *buf, size_t size, size_t count, FILE *stream) = NULL;
+#ifdef _WIN32
+int bridgeStdinWouldBlock(FILE *stream);
+#endif
+
 size_t sharedFread(void *buf, size_t size, size_t count, FILE *stream)
 {
     if (_fread == NULL)
         _fread = REAL_FUNC(fread);
+#ifdef _WIN32
+    // stdin nobody types into (Counter Strike NEO's server console, each
+    // frame): nothing, as Linux's non-blocking terminal gives.
+    if (bridgeStdinWouldBlock(stream))
+        return 0;
+#endif
 
     if (stream == fileHooks[PCI_CARD_1F0])
     {
@@ -916,6 +986,12 @@ ssize_t sharedWrite(int fd, const void *buf, size_t count)
         errno = EBADF;
         return -1;
     }
+#ifdef _WIN32
+    if (bridgeIsSocket(fd))
+        return bridgeSocketWrite(fd, buf, count);
+    if (linuxEventIsFd(fd))
+        return linuxEventWrite(fd, buf, count);
+#endif
 
     // void *addr = __builtin_return_address(0);
     if (fd == hooks[BASEBOARD])
@@ -961,6 +1037,46 @@ ssize_t sharedWrite(int fd, const void *buf, size_t count)
     return _write(fd, buf, count);
 }
 
+
+#ifdef __linux__
+// The socket ioctls (linux/sockios.h) that change an interface, the ARP
+// table or the routes.
+static int isHostNetworkConfigIoctl(unsigned long int request)
+{
+    switch (request)
+    {
+    case SIOCADDRT:
+    case SIOCDELRT:
+    case SIOCSIFLINK:
+    case SIOCSIFFLAGS:
+    case SIOCSIFADDR:
+    case SIOCSIFDSTADDR:
+    case SIOCSIFBRDADDR:
+    case SIOCSIFNETMASK:
+    case SIOCSIFMETRIC:
+    case SIOCSIFMEM:
+    case SIOCSIFMTU:
+    case SIOCSIFNAME:
+    case SIOCSIFHWADDR:
+    case SIOCSIFENCAP:
+    case SIOCSIFSLAVE:
+    case SIOCSIFPFLAGS:
+    case SIOCDIFADDR:
+    case SIOCSIFHWBROADCAST:
+    case SIOCSIFBR:
+    case SIOCSIFTXQLEN:
+    case SIOCDARP:
+    case SIOCSARP:
+    case SIOCDRARP:
+    case SIOCSRARP:
+    case SIOCSIFMAP:
+        return 1;
+    default:
+        return 0;
+    }
+}
+#endif
+
 int sharedIoctl(int fd, unsigned long int request, ...)
 {
     va_list args;
@@ -974,7 +1090,26 @@ int sharedIoctl(int fd, unsigned long int request, ...)
         _ioctl = REAL_FUNC(ioctl);
 #endif
 
-    if (fd == hooks[EEPROM])
+#ifdef __linux__
+    // Cabinet software owns its machine and sets its own network up (the
+    // Gaelco games put eth0 on 90.0.0.x and add a default route): run as
+    // root (Batocera), that takes the host off its LAN. Never let a game
+    // reconfigure an interface or the routes; it is told it did.
+    if (isHostNetworkConfigIoctl(request))
+    {
+        log_info("Host network ioctl 0x%lx ignored", request);
+        return 0;
+    }
+#endif
+#ifdef _WIN32
+    // The Namco games' sockets: FIONBIO and FIONREAD are Winsock's.
+    // The interface list and eth0's addresses: the game's own (Linux's
+    // SIOCGIFCONF, SIOCGIFFLAGS, SIOCGIFADDR, SIOCGIFBRDADDR, SIOCGIFNETMASK).
+    // The Namco ES1 camera driver crops the cabinet camera's picture; a
+    // webcam may not crop (VIDIOC_S_CROP), and the picture is used whole.
+#endif
+
+    if (fd == (int)hooks[EEPROM])
     {
         if (request == 0xC04064A0)
 #ifdef __linux__
@@ -1035,6 +1170,74 @@ static int linuxFdIsSet(int nfds, int fd, const fd_set *set)
 }
 
 static int (*_select)(int nfds, fd_set *readfds, fd_set *writefds, fd_set *exceptfds, struct timeval *timeout) = NULL;
+#ifdef _WIN32
+// Winsock's fd_set with room for every descriptor a Linux fd_set holds.
+typedef struct
+{
+    u_int count;
+    SOCKET fds[1024];
+} WinsockSet;
+
+static void toWinsock(int nfds, const fd_set *linux, WinsockSet *w)
+{
+    w->count = 0;
+    if (!linux)
+        return;
+    for (int fd = 0; fd < nfds && fd < 1024; fd++)
+        if (LINUX_FD_ISSET_BIT(fd, linux))
+            w->fds[w->count++] = bridgeSocketHandle(fd);
+}
+
+static int fromWinsock(int nfds, fd_set *linux, const WinsockSet *w)
+{
+    if (!linux)
+        return 0;
+    memset(linux, 0, (size_t)((nfds + LINUX_NFDBITS - 1) / LINUX_NFDBITS) * sizeof(unsigned long));
+    for (u_int i = 0; i < w->count; i++)
+    {
+        unsigned fd = (unsigned)bridgeSocketFd(w->fds[i]);
+        if (fd >= (unsigned)nfds)
+            continue;
+        ((unsigned long *)linux)[fd / LINUX_NFDBITS] |= 1UL << (fd % LINUX_NFDBITS);
+    }
+    return (int)w->count;
+}
+
+// select() on sockets through Winsock: the ready count, or -1 when the
+// sets hold something that is not a socket (the caller answers then).
+static int winsockSelect(int nfds, fd_set *readfds, fd_set *writefds, fd_set *exceptfds, struct timeval *timeout)
+{
+    if (nfds > 1024)
+        nfds = 1024;
+    // On the heap: three of these do not belong on a game thread's stack.
+    WinsockSet *sets = malloc(3 * sizeof(WinsockSet));
+    if (!sets)
+        return -1;
+    WinsockSet *r = &sets[0], *w = &sets[1], *e = &sets[2];
+    toWinsock(nfds, readfds, r);
+    toWinsock(nfds, writefds, w);
+    toWinsock(nfds, exceptfds, e);
+    if (!r->count && !w->count && !e->count)
+    {
+        free(sets);
+        // Nothing to watch: a sleep, as select() is used for one.
+        if (timeout)
+            Sleep((DWORD)(timeout->tv_sec * 1000 + timeout->tv_usec / 1000));
+        return 0;
+    }
+    int n = select(0, r->count ? (fd_set *)r : NULL, w->count ? (fd_set *)w : NULL, e->count ? (fd_set *)e : NULL,
+                   (const struct timeval *)timeout);
+    if (n != SOCKET_ERROR)
+    {
+        fromWinsock(nfds, readfds, r);
+        fromWinsock(nfds, writefds, w);
+        fromWinsock(nfds, exceptfds, e);
+    }
+    free(sets);
+    return n == SOCKET_ERROR ? -1 : n;
+}
+#endif
+
 int sharedSelect(int nfds, fd_set *readfds, fd_set *writefds, fd_set *exceptfds, struct timeval *timeout)
 {
 #ifdef __linux__
@@ -1057,6 +1260,39 @@ int sharedSelect(int nfds, fd_set *readfds, fd_set *writefds, fd_set *exceptfds,
 
 #ifdef __linux__
     return _select(nfds, readfds, writefds, exceptfds, timeout);
+#endif
+#ifdef _WIN32
+    // No descriptor: a sleep for the timeout (Allegro 4's timer and
+    // background threads, Go Go Strike's); Winsock's select refuses an empty
+    // set, which returned at once and left those threads spinning, the
+    // game's timer never ticking.
+    if (nfds <= 0 || (!readfds && !writefds && !exceptfds))
+    {
+        if (timeout)
+        {
+            unsigned long long us = (unsigned long long)timeout->tv_sec * 1000000ULL + (unsigned long)timeout->tv_usec;
+            Sleep((DWORD)((us + 999) / 1000));
+        }
+        else
+            Sleep(INFINITE);
+        return 0;
+    }
+    // A Teamplay sound daemon waits for the game's sound
+    // codes with select() on stdin (a pipe here): readable once the pipe has
+    // bytes or is closed, within the timeout (Winsock's select takes no
+    // pipes; 0 every time, it never read a code and played nothing).
+    // The emulated /dev/dsp (SDL 1.2's OSS driver, static in the IGS games,
+    // waits for it to be writable, and turns the sound off after 10 s
+    // without): always writable, its writes block as the device's do.
+    if (writefds && nfds > 0)
+    {
+        unsigned long *bits = (unsigned long *)writefds;
+    }
+    // The Namco games' sockets (Winsock handles are their descriptors):
+    // Winsock's select, the Linux bitmaps converted both ways (Tank! Tank!
+    // Tank!'s cabinet link waits there; 0 at once made it spin on a recvfrom).
+    // The IGS games' too: their touch screen's serial port is a socket pair
+    // (igsA27.c), IQ Paradise waits for its answers there.
 #endif
     return 0;
 }
@@ -1110,6 +1346,12 @@ int __xstat64(int ver, const char *path, struct stat64 *stat_buf)
 {
     if (___xstat64 == NULL)
         ___xstat64 = REAL_FUNC(__xstat64);
+#ifdef __linux__
+    // X11 socket: never redirect (see sharedOpen above).
+    if (path && (strncmp(path, "/tmp/.X11-unix/", 16) == 0 ||
+                 strncmp(path, "/run/user/", 9) == 0))
+        return ___xstat64(ver, path, stat_buf);
+#endif
 
     if (strcmp("/var/tmp/warning", path) == 0)
     {
@@ -1151,9 +1393,17 @@ int fclose(FILE *stream)
     return sharedFclose(stream);
 }
 
-static int (*_openat)(int dirfd, const char *pathname, int flags) = NULL;
-int openat(int dirfd, const char *pathname, int flags)
+static int (*_openat)(int dirfd, const char *pathname, int flags, mode_t mode) = NULL;
+int openat(int dirfd, const char *pathname, int flags, ...)
 {
+    mode_t mode = 0;
+    va_list ap;
+    if (flags & O_CREAT)
+    {
+        va_start(ap, flags);
+        mode = (mode_t)va_arg(ap, int);
+        va_end(ap);
+    }
     if (_openat == NULL)
         _openat = REAL_FUNC(openat);
 
@@ -1163,7 +1413,7 @@ int openat(int dirfd, const char *pathname, int flags)
         return sharedOpen(pathname, flags);
     }
 
-    return _openat(dirfd, pathname, flags);
+    return _openat(dirfd, pathname, flags, mode);
 }
 
 int close(int fd)

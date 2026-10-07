@@ -72,6 +72,19 @@ extern "C"
     void bridgeGlxQueryDrawable(Display *dpy, GLXDrawable draw, int attribute, unsigned int *value);
     GLXContext bridgeGlxCreateNewContext(Display *dpy, GLXFBConfig config, int render_type, GLXContext share_list, bool direct);
     bool bridgeGlxQueryExtension(Display *dpy, const char *extList);
+    GLXFBConfig *bridgeGlxGetFBConfigs(Display *dpy, int screen, int *nelements);
+    int bridgeGlxGetFBConfigAttrib(Display *dpy, GLXFBConfig config, int attribute, int *value);
+    GLXDrawable bridgeGlxCreateWindow(Display *dpy, GLXFBConfig config, Window win, const int *attrib_list);
+    void bridgeGlxDestroyWindow(Display *dpy, GLXDrawable window);
+    GLXDrawable bridgeGlxCreatePixmap(Display *dpy, GLXFBConfig config, unsigned long pixmap, const int *attrib_list);
+    void bridgeGlxDestroyPixmap(Display *dpy, GLXDrawable pixmap);
+    GLXDrawable bridgeGlxGetCurrentReadDrawable(void);
+    int bridgeGlxQueryContext(Display *dpy, GLXContext ctx, int attribute, int *value);
+    void bridgeGlxSelectEvent(Display *dpy, GLXDrawable draw, unsigned long event_mask);
+    void bridgeGlxWaitGL(void);
+    void bridgeGlxWaitX(void);
+    void bridgeGlxCopyContext(Display *dpy, GLXContext source, GLXContext destination, unsigned long mask);
+    void bridgeGlxGetSelectedEvent(Display *dpy, GLXDrawable draw, unsigned long *event_mask);
 
     // --- GLU Utilities ---
     void bridgegluPerspective(double fovy, double aspect, double zNear, double zFar);
