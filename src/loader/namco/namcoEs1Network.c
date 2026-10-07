@@ -13,6 +13,7 @@
 //   arping.txt; the LAN start waits for ping-reports.txt to exist).
 
 #include <arpa/inet.h>
+#include <dlfcn.h>
 #include <ctype.h>
 #include <ifaddrs.h>
 #include <net/if.h>
@@ -26,17 +27,20 @@
 #include <unistd.h>
 
 #include "namcoEs1.h"
+#include "namcoN2.h"
+#include "../config/config.h"
 #include "../log/log.h"
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static int initialized;
 static unsigned char address[4] = {127, 0, 0, 1}, mask[4] = {255, 0, 0, 0}, mac[6];
 
-// The host's first interface with an IPv4 address (not loopback). Caller
-// holds lock.
+// The host's first interface with an IPv4 address (not loopback); for
+// linked N2 cabinets, [Network] NIC_NAME's if set. Caller holds lock.
 static void initialize(void)
 {
     struct ifaddrs *list;
+    const char *nic = namcoN2Linked() ? getConfig()->nicName : "";
 
     if (initialized)
         return;
@@ -47,9 +51,16 @@ static void initialize(void)
     {
         if (!i->ifa_addr || i->ifa_addr->sa_family != AF_INET || (i->ifa_flags & IFF_LOOPBACK) || !i->ifa_netmask)
             continue;
+        if (nic[0] && strcmp(i->ifa_name, nic) != 0)
+            continue;
         memcpy(address, &((struct sockaddr_in *)i->ifa_addr)->sin_addr, 4);
         memcpy(mask, &((struct sockaddr_in *)i->ifa_netmask)->sin_addr, 4);
-        int s = socket(AF_INET, SOCK_DGRAM, 0);
+        // The host's socket(), not namcoN2.c's (which asks for this
+        // interface: under this lock).
+        static int (*hostSocket)(int, int, int);
+        if (!hostSocket)
+            hostSocket = (int (*)(int, int, int))dlsym(RTLD_NEXT, "socket");
+        int s = hostSocket(AF_INET, SOCK_DGRAM, 0);
         if (s >= 0)
         {
             struct ifreq ifr = {0};
@@ -62,6 +73,8 @@ static void initialize(void)
         break;
     }
     freeifaddrs(list);
+    if (nic[0] && address[0] == 127)
+        log_error("Namco: NIC_NAME %s has no IPv4 address, linked play cannot work", nic);
 }
 
 // The file a command's output goes to ("... > file"), or 0.
@@ -113,9 +126,14 @@ static void interfaceReport(const char *command)
         return;
     pthread_mutex_lock(&lock);
     initialize();
-    snprintf(line, sizeof(line), "0 %u %u %u %u %u %u %u %u %u %u %u %u %u %u 1\n", address[0], address[1],
+    // The link: up for the ES1 games (Maximum Heat 3D's start waits on its
+    // LAN), down for the N2 ones, a single cabinet (the fork's NETWORK_ENABLED
+    // 0), unless linked (namcoN2Linked()). With it up, an N2 game links with
+    // itself wherever its connection to its own address succeeds (Batocera)
+    // and waits for its ghost data, hence namcoN2.c's multicast loopback off.
+    snprintf(line, sizeof(line), "0 %u %u %u %u %u %u %u %u %u %u %u %u %u %u %d\n", address[0], address[1],
              address[2], address[3], mask[0], mask[1], mask[2], mask[3], mac[0], mac[1], mac[2], mac[3], mac[4],
-             mac[5]);
+             mac[5], isNamcoN2Game() ? namcoN2Linked() : 1);
     pthread_mutex_unlock(&lock);
     writeFile(path, line);
 }
@@ -126,6 +144,9 @@ static void setInterface(const char *command)
     const char *p = strstr(command, "eth0");
     unsigned a[4], m[4];
 
+    // A linked N2 cabinet keeps its real address: the others reach it there.
+    if (namcoN2Linked())
+        return;
     pthread_mutex_lock(&lock);
     initialize();
     if (p && sscanf(p, "eth0 %u.%u.%u.%u", &a[0], &a[1], &a[2], &a[3]) == 4)
