@@ -306,6 +306,7 @@ typedef struct
     int hummerFlickerFix;
     int keepAspectRatio;
     int scalingFilterNearest;
+    int seats; // games drawing a screen per seat side by side: the seats shown (0: the game's default)
     int fpsLimiter;
     float fpsTarget;
     int lgjRenderWithMesa;
@@ -331,6 +332,7 @@ typedef struct
     char idIpSeat1[16];
     char idIpSeat2[16];
     char nicName[20];
+    int cabinetNumber; // [Network] CABINET_NUMBER: a linked cabinet's own number (0: the game's)
     char or2IP[16];
     char or2Netmask[16];
     char IpCab1[16];
@@ -347,6 +349,9 @@ typedef struct
     float whiteBorderPercentage;
     float blackBorderPercentage;
     int borderEnabled;
+    int rotateVertical;
+    char bezel[MAX_PATH_LENGTH];
+    int bezelEnabled; // -1: auto, when the image exists
     int enableCrosshairs;
     int gsevoCrosshairAlwaysOn;
     int gsevoCrosshairAlwaysOff;
