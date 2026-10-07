@@ -173,6 +173,7 @@ uint32_t cleanElfCRC32[] = {
     0xFCB9D941, // DVP-5019A | vf5
     0xAB70901C, // DVP-5020  | vf5
     0x6BAA510D, // DVP-5020  | vf5 | Ver 6.000
+    0x6D238B08, // Namco ES1 | Nirin a.elf (NRN100-4-NA-DAT0-A37)
     0x3AAA3FDE, // Raw Thrills | Terminator Salvation game (v01.25.00)
     0xE4F872E2, // Raw Thrills | Big Buck World game (v1.20)
     0xB780EA0D, // Raw Thrills | Wheel of Fortune game (g3 engine)
