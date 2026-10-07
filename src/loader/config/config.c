@@ -358,6 +358,7 @@ static int isLightGunGame(const EmulatorConfig *config)
     switch (config->crc32)
     {
     case GALAGA_ASSAULT_RT:
+    case WHEEL_OF_FORTUNE_RT:
         return 0;
     }
     return config->gameType == SHOOTING;
