@@ -88,6 +88,7 @@ char *games[] = {"a.elf",
                  "game", // Raw Thrills (Jurassic Park)
                  "vt3_Lindbergh",
                  "n_tank_release", // Namco ES1 (Tank! Tank! Tank!)
+                 "n_gun_station_rel_opt_es1", // Namco ES1 (Gundam: Senjo no Kizuna)
                  "main",           // Namco N2 (Wangan Midnight Maximum Tune 3)
                  "END"};
 
@@ -179,6 +180,7 @@ uint32_t cleanElfCRC32[] = {
     0x7A18BEB3, // Namco ES1 | Dead Heat a.elf (US DRIVE rev 6273)
     0x6E2BE119, // Namco ES1 | Maximum Heat 3D a.elf (US DRIVE rev 8807)
     0x66136EE9, // Namco ES1 | Tank! Tank! Tank! n_tank_release (rev 1.03.14)
+    0x84777366, // Namco ES1 | Gundam: Senjo no Kizuna n_gun_station_rel_opt_es1 (REV3.57.07)
     0x3AAA3FDE, // Raw Thrills | Terminator Salvation game (v01.25.00)
     0xE4F872E2, // Raw Thrills | Big Buck World game (v1.20)
     0xB780EA0D, // Raw Thrills | Wheel of Fortune game (g3 engine)
