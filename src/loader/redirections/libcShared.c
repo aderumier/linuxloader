@@ -10,9 +10,11 @@
 #include <limits.h>
 #include "../rawthrills/rawthrills.h"
 #include "../namco/namcoEs1.h"
+#include "../namco/namcoN2.h"
 #endif
 #ifdef _WIN32
 #include "../namco/namcoEs1.h"
+#include "../namco/namcoN2.h"
 #endif
 #include "../config/config.h"
 #include "loader/elfLoader/symbolResolver.hpp"
@@ -84,6 +86,9 @@ int sharedSetenv(const char *name, const char *value, int overwrite)
     {
         return 0;
     }
+    // The Wangan titles put TZ=UTC: their clock is the PC's local time.
+    if (strcmp(name, "TZ") == 0 && namcoN2LocalClock())
+        return 0;
 
 #ifdef __linux__
     return _setenv(name, value, overwrite);
@@ -156,12 +161,48 @@ int sharedUnsetenv(const char *name)
 #endif
 }
 
+#ifdef __linux__
+// The host's local time, for the games whose clock is the cabinet's local
+// time kept as UTC (namcoN2LocalClock()).
+static struct tm *hostLocaltime_r(const time_t *timep, struct tm *result)
+{
+    static struct tm *(*_localtime_r)(const time_t *, struct tm *) = NULL;
+    if (_localtime_r == NULL)
+        _localtime_r = (struct tm * (*)(const time_t *, struct tm *)) dlsym(RTLD_NEXT, "localtime_r");
+    return _localtime_r(timep, result);
+}
+
+struct tm *gmtime(const time_t *timep)
+{
+    static struct tm *(*_gmtime)(const time_t *) = NULL;
+    static __thread struct tm local;
+    if (namcoN2LocalClock())
+        return hostLocaltime_r(timep, &local);
+    if (_gmtime == NULL)
+        _gmtime = (struct tm * (*)(const time_t *)) dlsym(RTLD_NEXT, "gmtime");
+    return _gmtime(timep);
+}
+
+time_t timegm(struct tm *tm)
+{
+    static time_t (*_timegm)(struct tm *) = NULL;
+    if (namcoN2LocalClock())
+        return mktime(tm);
+    if (_timegm == NULL)
+        _timegm = (time_t (*)(struct tm *))dlsym(RTLD_NEXT, "timegm");
+    return _timegm(tm);
+}
+#endif
+
 struct tm *sharedLocaltime_R(const time_t *timep, struct tm *result)
 {
 #ifdef __linux__
     static struct tm *(*_gmtime_r)(const time_t *, struct tm *) = NULL;
     if (_gmtime_r == NULL)
         _gmtime_r = (struct tm * (*)(const time_t *, struct tm *)) dlsym(RTLD_NEXT, "gmtime_r");
+
+    if (namcoN2LocalClock())
+        return hostLocaltime_r(timep, result);
 
     if ((gId == MJ4_SBPN_REVG || gId == MJ4_EVO_SBTA) && getConfig()->mj4EnabledAtT == 1)
     {
@@ -335,12 +376,17 @@ int system(const char *command)
     if (namcoEs1DropCommand(command))
         return 0;
     int n2Status;
+    if (namcoN2Command(command, &n2Status))
+        return n2Status;
 #endif
 #ifdef _WIN32
     // Namco: the cabinet's shell commands (the network config, the work
     // disk's layout, the CS NEO's freespace): answered, not run.
     if (namcoEs1DropCommand(command))
         return 0;
+    int n2Status;
+    if (namcoN2Command(command, &n2Status))
+        return n2Status;
 #endif
 
     if (strcmp(command, "lsmod | grep basebd > /dev/null") == 0)
@@ -440,6 +486,8 @@ struct tm *gmtime_r(const time_t *timep, struct tm *result)
     if (_gmtime_r == NULL)
         _gmtime_r = (struct tm * (*)(const time_t *, struct tm *)) dlsym(RTLD_NEXT, "gmtime_r");
 
+    if (namcoN2LocalClock())
+        return hostLocaltime_r(timep, result);
     if ((gId == QUIZ_AXA_SBMS || gId == QUIZ_AXA_SBUR_LIVE) && getConfig()->mj4EnabledAtT == 1)
     {
         time_t target_time = 1735286445;
