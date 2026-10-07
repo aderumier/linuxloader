@@ -177,6 +177,7 @@ uint32_t cleanElfCRC32[] = {
     0x6D238B08, // Namco ES1 | Nirin a.elf (NRN100-4-NA-DAT0-A37)
     0xDA52FA88, // Namco ES1 | Dead Heat Riders a.elf (DH RIDERS rev 1247)
     0x7A18BEB3, // Namco ES1 | Dead Heat a.elf (US DRIVE rev 6273)
+    0x6E2BE119, // Namco ES1 | Maximum Heat 3D a.elf (US DRIVE rev 8807)
     0x66136EE9, // Namco ES1 | Tank! Tank! Tank! n_tank_release (rev 1.03.14)
     0x3AAA3FDE, // Raw Thrills | Terminator Salvation game (v01.25.00)
     0xE4F872E2, // Raw Thrills | Big Buck World game (v1.20)
