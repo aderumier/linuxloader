@@ -138,6 +138,7 @@ class SymbolResolver
     // Stored paths for late addition of subdirectories
     std::string m_ExeDir;          // Directory of the executable
     std::string m_DllSearchBase;   // Base dll search path (exeDir/ll-deps or libraryPath)
+    std::string m_DepsDir;         // The loader's own libraries (exeDir/ll-deps)
 };
 #endif
 
