@@ -17,6 +17,7 @@
 #include "rawthrills/rtGame.h"
 #include "rawthrills/rtWinLaunch.h"
 #include "teamplay/teamplayGame.h"
+#include "roxor/roxorGame.h"
 #endif
 #endif
 #include <ctype.h>
