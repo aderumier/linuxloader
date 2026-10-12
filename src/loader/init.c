@@ -18,6 +18,7 @@
 #include "../minhook/include/MinHook.h"
 #include "log/log.h"
 #include "version.h"
+#include "roxor/roxor.h"
 #include "common/desktopInput.h"
 #include "rawthrills/rawthrills.h"
 #if defined(__linux__) || defined(_WIN32)
@@ -102,6 +103,30 @@ void initMain(char *configPath, char *controlsPath)
     // SDL's (a Windows DLL's, see roxor/roxor.c): none of the Lindbergh
     // hardware; their parallel port I/O board is the loader's (see
     // roxor/roxorIo.c), fed from the desktop.
+    if (isRoxorGame())
+    {
+        printf("\nLinux Loader\nBy the Linux Loader Development Team 2026\n\n");
+        printf("  GAME:        %s\n", getGameName());
+        printf("  GAME ID:     %s\n", getGameId());
+        initJVS();
+        desktopStartQuitWatch();
+        // The board's functions are detoured (MinHook), as the Lindbergh
+        // path's hooks below are.
+        if (MH_Initialize() != MH_OK || roxorInit() != 0 || MH_EnableHook(MH_ALL_HOOKS) != MH_OK)
+        {
+            log_error("Roxor: cannot install the I/O board");
+            exit(1);
+        }
+        // The boot trace, only with ROXOR_TRACE set.
+        FILE *tf;
+        if (getenv("ROXOR_TRACE") && (tf = fopen("roxor_trace.log", "a")))
+        {
+            fputc('M', tf); // hooks enabled, the game's main is next
+            fclose(tf);
+        }
+        printf("\n");
+        return;
+    }
 
     // IGS games (the A36 board's: Hero of Robots) keep their own window and
     // none of the Lindbergh hardware, as on Linux: their board and devices
@@ -264,6 +289,35 @@ void initMain(char *configPath, char *controlsPath)
         desktopStartQuitWatch();
         if (gvrInit() != 0)
             exit(1);
+        printf("\n");
+        return;
+    }
+
+    // Roxor games (Tux Racer) keep their own SDL window too: none of the
+    // Lindbergh hardware; their parallel port I/O board is the loader's (see
+    // roxor/roxorIo.c), fed from evdev or the desktop.
+    if (isRoxorGame())
+    {
+        printf("\nLinux Loader\nBy the Linux Loader Development Team 2026\n\n");
+        printf("  GAME:        %s\n", getGameName());
+        printf("  GAME ID:     %s\n", getGameId());
+        initJVS();
+        if (getConfig()->inputMode == 2)
+        {
+            if (initEvdevControllers(&controllers) != 0)
+                exit(1);
+            for (int i = 0; i < controllers.count; i++)
+                if (controllers.controller[i].inUse)
+                    printf("  CONTROLLER:  %s\n", controllers.controller[i].name);
+        }
+        desktopStartQuitWatch();
+        // The board's functions are detoured (MinHook), as the Lindbergh
+        // path's hooks below are.
+        if (MH_Initialize() != MH_OK || roxorInit() != 0 || MH_EnableHook(MH_ALL_HOOKS) != MH_OK)
+        {
+            log_error("Roxor: cannot install the I/O board");
+            exit(1);
+        }
         printf("\n");
         return;
     }

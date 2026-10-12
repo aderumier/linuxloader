@@ -16,6 +16,7 @@
 #include "../config/config.h"
 #include "../common/gamePath.h"
 extern "C" {
+#include "../roxor/roxor.h"
 }
 
 extern std::string g_absoluteElfPath;
@@ -540,6 +541,10 @@ namespace FileSystemBridge
     // last '/': its directory with the separators of its Linux.
     static char *slashedCwd(char *path)
     {
+        if (path && isRoxorGame())
+            for (char *c = path; *c; c++)
+                if (*c == '\\')
+                    *c = '/';
         return path;
     }
 
