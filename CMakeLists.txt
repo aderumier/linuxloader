@@ -191,6 +191,12 @@ if(CMAKE_SYSTEM_NAME MATCHES "Linux" AND NOT MINGW AND NOT CMAKE_C_COMPILER MATC
     target_link_libraries(segaapi ${PROJECT_SOURCE_DIR}/libs/linux_x86/libFAudio.a)
     target_compile_options(segaapi PRIVATE ${LIBSEGAAPI_C_FLAGS})
 
+    # libcurl.so.4 (WMMT4, WMMT5DX+, absent from Batocera's lib32): the seven
+    # functions they import, the loader answering their transfers itself
+    add_library(wmmt4_curl SHARED libs/linux_x86/wmmt4_curl_shim.c)
+    set_target_properties(wmmt4_curl PROPERTIES PREFIX "" OUTPUT_NAME "libcurl" SUFFIX ".so.4" NO_SONAME ON)
+    target_compile_options(wmmt4_curl PRIVATE -m32 -fPIC -O2)
+    target_link_options(wmmt4_curl PRIVATE -m32 -Wl,-soname,libcurl.so.4)
 
     # linuxloader.so
     set(LINUX_LOADER_SO_LINKER_FLAGS -m32 -Wl,-z,defs -rdynamic -static-libstdc++ -static-libgcc -lc -ldl -lGL -lglut -lX11 -lXcursor -lSDL3 -lSDL3_ttf -lSDL3_image -ludev -lm -lpthread -shared -lstdc++ -lgcc -nostdlib)
