@@ -13,7 +13,8 @@ cmake -S . -B "$build"
 cmake --build "$build" --parallel "$(nproc)" --target \
     linuxloader_exe linuxloader linuxloader_freebsd \
     segaapi kswapapi posixtime glew_gvr arcaderegistry \
-    linuxloader64 loader64
+    linuxloader64 loader64 \
+    wmmt4_curl
 
 rm -rf "$stage"
 mkdir -p "$stage"
@@ -23,6 +24,7 @@ cp -a "$build"/linuxloader "$build"/linuxloader.so "$build"/linuxloader_freebsd 
     "$build"/libposixtime.so "$build"/libposixtime.so.1 "$build"/libposixtime.so.2.4 \
     "$build"/libGLEW.so "$build"/libGLEW.so.1.3 \
     "$build"/libarcaderegistry.so "$build"/libarcaderegistry.so.1 \
+    "$build"/libcurl.so.4 \
     "$stage"/
 # the runtime libraries the host's 32-bit set may lack (libs/linux_x86/deps/README.md)
 cp -a libs/linux_x86/deps/*.so* "$stage"/
