@@ -614,9 +614,10 @@ static void jvsPacket(const unsigned char *packet, size_t size, int command)
     int saved[3], sent[3];
     pthread_mutex_lock(&jvsMutex);
     const NamcoEs1Game *game = namcoEs1CurrentGame();
-    int panelSaved = io->state.inputSwitch[PLAYER_1];
-    if (game && game->panel)
-        game->panel(io);
+    void (*panel)(JVSIO *) = game ? game->panel : namcoN2Wangan() ? namcoEs1Wmmt4Panel : NULL;
+    int panelSaved = io->state.inputSwitch[PLAYER_1], panelSaved2 = io->state.inputSwitch[PLAYER_2];
+    if (panel)
+        panel(io);
     calibrate(game, saved);
     memcpy(sent, getJVSIO()->state.analogueChannel, sizeof(sent));
     int testPressed = latchTest();
@@ -626,8 +627,11 @@ static void jvsPacket(const unsigned char *packet, size_t size, int command)
     pthread_mutex_lock(&jvsMutex);
     uncalibrate(saved, sent);
     unlatchTest(testPressed);
-    if (game && game->panel)
+    if (panel)
+    {
         io->state.inputSwitch[PLAYER_1] = panelSaved;
+        io->state.inputSwitch[PLAYER_2] = panelSaved2;
+    }
     if (evdev)
     {
         memcpy(io->state.inputSwitch, savedSwitches, sizeof(savedSwitches));
