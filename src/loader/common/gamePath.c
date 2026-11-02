@@ -10,6 +10,12 @@
 
 #include "gamePath.h"
 #include "../teamplay/teamplay.h"
+// Compiled on both hosts (see the ports): only Global VR, Cecropia, IGS, Cosmodog,
+// Paokai, IT and Gaelco are Linux-only.
+#include "../rawthrills/rawthrills.h"
+#include "../namco/namcoEs1.h"
+#include "../namco/namcoN2.h"
+#include "../roxor/roxor.h"
 #ifdef __linux__
 #include <dirent.h>
 #include <dlfcn.h>
@@ -17,11 +23,7 @@
 #include <stdint.h>
 #include <string.h>
 #include "ossDsp.h"
-#include "../rawthrills/rawthrills.h"
-#include "../namco/namcoEs1.h"
-#include "../namco/namcoN2.h"
 #include "../globalvr/gvr.h"
-#include "../roxor/roxor.h"
 #include "../cecropia/cecropia.h"
 #include "../igs/igs.h"
 #include "../cosmodog/cosmodog.h"
@@ -38,17 +40,13 @@ const char *gameRedirectPath(const char *path, char *buf, size_t size)
 {
     if (!path)
         return path;
-#ifdef __linux__
     if (isRawThrillsGame())
         return rtRedirectPath(path, buf, size);
-#endif
     if (isTeamplayGame())
         return teamplayRedirectPath(path, buf, size);
 #ifdef __linux__
     if (isGvrGame())
         return gvrRedirectPath(path, buf, size);
-    if (isRoxorGame())
-        return roxorRedirectPath(path, buf, size);
     if (isCecropiaGame())
         return cecropiaRedirectPath(path, buf, size);
     if (isIgsGame())
@@ -61,11 +59,13 @@ const char *gameRedirectPath(const char *path, char *buf, size_t size)
         return itechRedirectPath(path, buf, size);
     if (isGaelcoGame())
         return gaelcoRedirectPath(path, buf, size);
+#endif
+    if (isRoxorGame())
+        return roxorRedirectPath(path, buf, size);
     if (isNamcoEs1Game())
         return namcoEs1RedirectPath(path, buf, size);
     if (isNamcoN2Game())
         return namcoN2RedirectPath(path, buf, size);
-#endif
     return path;
 }
 
