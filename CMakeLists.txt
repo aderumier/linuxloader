@@ -26,6 +26,8 @@ if((WIN32 OR MINGW OR CMAKE_C_COMPILER MATCHES "mingw") AND CMAKE_SIZEOF_VOID_P 
         src/loader/rawthrills/g7/g7Games.c
     )
     add_executable(linuxloader64 ${LOADER64_SRC}
+        # Minecraft's card binder, drawn with Dear ImGui (MIT) over the frame
+        src/loader/rawthrills/g7/g7McdBinder.cpp
         src/glad/src/gl.c
         src/imgui/imgui.cpp
         src/imgui/imgui_draw.cpp
