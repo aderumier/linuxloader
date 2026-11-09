@@ -693,6 +693,7 @@ int rtInit(void)
     rtInstallInput(g);
     rtInstallJamma(g);
     rtInstallFfb(g);
+    rtInstallStaticSdl(g);
     rtInstallVideo(g);
     desktopStartQuitWatch();
     return 0;
