@@ -20,6 +20,7 @@ extern "C" void llProfileModule(const char *path, uint32_t base, uint32_t size);
 #include <winnt.h>
 #include <psapi.h>
 
+extern "C" int isCecropiaGame(void); // cecropia/cecropia.c
 
 namespace GsTls
 {
@@ -547,6 +548,11 @@ bool ElfLoader::LoadDependencies()
         // uClibc's (The Act's executable): the same C library bridge. Only
         // there: the IGS uClibc games (EZ Touch, PM Kids...) load their own
         // lib/libc.so.0, whose __uClibc_start_main the bridge has not.
+        if (isCecropiaGame())
+        {
+            SymbolResolver::GetInstance().RegisterLibrary("libc.so.0", "INTERNAL");
+            SymbolResolver::GetInstance().RegisterLibrary("libm.so.0", "INTERNAL");
+        }
 
         SymbolResolver::GetInstance().RegisterLibrary("libpthread.so", "INTERNAL");
         SymbolResolver::GetInstance().RegisterLibrary("libpthread.so.0", "INTERNAL");
