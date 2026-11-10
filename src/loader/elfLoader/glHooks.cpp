@@ -146,6 +146,20 @@ extern "C" void __attribute__((cdecl)) wrap_glClearColor(GLclampf r, GLclampf g,
         glad_glClearColor(r, g, b, a);
 }
 
+extern "C" GLuint gameTextureNameForDelete(GLuint texture);
+extern "C" void __attribute__((cdecl)) wrap_glDeleteTextures(GLsizei n, const GLuint *textures)
+{
+    if (!glad_glDeleteTextures)
+        return;
+    // A game that names its own textures (Star Trek: Voyager) deletes the
+    // GL's names it was given (shaderPatches.c).
+    for (GLsizei i = 0; i < n; i++)
+    {
+        GLuint name = gameTextureNameForDelete(textures[i]);
+        if (name)
+            glad_glDeleteTextures(1, &name);
+    }
+}
 
 extern "C" void __attribute__((cdecl)) wrap_glGenTextures(GLsizei n, GLuint *textures)
 {
@@ -2758,6 +2772,8 @@ void *GLHooks_RealGlProc(const char *procName)
         return (void *)&wrap_glDeleteRenderbuffersEXT;
     if (strcmp(procName, "glDeleteShader") == 0)
         return (void *)&wrap_glDeleteShader;
+    if (strcmp(procName, "glDeleteTextures") == 0)
+        return (void *)&wrap_glDeleteTextures;
     if (strcmp(procName, "glDepthFunc") == 0)
         return (void *)&wrap_glDepthFunc;
     if (strcmp(procName, "glDepthMask") == 0)
@@ -3514,6 +3530,8 @@ void *GLHooks_GetProcAddress(const char *procName)
         return (void *)&wrap_glDeleteRenderbuffersEXT;
     if (strcmp(procName, "glDeleteShader") == 0)
         return (void *)&wrap_glDeleteShader;
+    if (strcmp(procName, "glDeleteTextures") == 0)
+        return (void *)&wrap_glDeleteTextures;
     if (strcmp(procName, "glDepthFunc") == 0)
         return (void *)&wrap_glDepthFunc;
     if (strcmp(procName, "glDepthMask") == 0)
