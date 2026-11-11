@@ -16,6 +16,7 @@
 #include "../config/config.h"
 #include "../common/gamePath.h"
 extern "C" {
+#include "../igs/igs.h"
 #include "../roxor/roxor.h"
 }
 
@@ -64,6 +65,7 @@ namespace
 
     bool dirCacheOn()
     {
+        return isIgsGame() && igsLoading();
     }
 
     // (with dirCacheLock held) the folder's listing, made if needed; NULL

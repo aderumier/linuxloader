@@ -31,6 +31,7 @@
 extern "C"
 {
 #include "loader/config/gameData.h"
+#include "loader/igs/igsGame.h"
 }
 extern "C"
 {
@@ -364,6 +365,14 @@ int main(int argc, char *argv[], char *envp[])
     uint8_t *baseAddr = (uint8_t *)loader.GetBaseAddress();
     if (baseAddr)
         partialElfCrc = getCrc32Mem(baseAddr + 10, 0x4000);
+    // An IGS game the range does not name (Percussion Master 2008, Rock
+    // Fever 5): its table knows the file's checksum too.
+    if (!getGameData(partialElfCrc))
+    {
+        const IgsGame *igs = igsGetGameByFileCrc(elfCrc);
+        if (igs)
+            partialElfCrc = igs->crc32;
+    }
 
     initConfig(configPath);
 
