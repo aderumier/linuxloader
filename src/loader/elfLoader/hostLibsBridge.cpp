@@ -45,6 +45,12 @@ extern "C"
     void FT_Set_Transform(void *face, void *matrix, void *delta);
 
     // (igs/igsAudio2.c: SDL 1.2's audio spec as a pointer)
+    int SDL_OpenAudio2(void *desired, void *obtained);
+    void SDL_PauseAudio2(int pause);
+    void SDL_LockAudio2(void);
+    void SDL_UnlockAudio2(void);
+    void SDL_CloseAudio2(void);
+    void SDL_MixAudio2(unsigned char *dst, const unsigned char *src, unsigned int len, int volume);
 }
 
 namespace
@@ -246,6 +252,12 @@ namespace HostLibsBridge
 
         // Speed Driver's second sound card (igs/igsAudio2.c), which IGS's
         // SDL_mixer calls.
+        MAP("SDL_OpenAudio2", SDL_OpenAudio2);
+        MAP("SDL_PauseAudio2", SDL_PauseAudio2);
+        MAP("SDL_LockAudio2", SDL_LockAudio2);
+        MAP("SDL_UnlockAudio2", SDL_UnlockAudio2);
+        MAP("SDL_CloseAudio2", SDL_CloseAudio2);
+        MAP("SDL_MixAudio2", SDL_MixAudio2);
 
         MAP("pci_alloc", pciAlloc);
         MAP("pci_init", pciInit);
