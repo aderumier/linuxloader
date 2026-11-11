@@ -35,6 +35,7 @@
 #include "../common/webcam.h"
 #include "../globalvr/gvr.h"
 #ifdef _WIN32
+#include "../igs/igs.h"
 #endif
 #if defined(__linux__) || defined(_WIN32)
 #include "../namco/namcoEs1.h"
@@ -322,6 +323,8 @@ int sharedOpen(const char *pathname, int flags, ...)
     // Raw Thrills: OSS sound device and cabinet paths.
     if (ossDspIsPath(pathname))
         return ossDspOpen(flags);
+    if (ossMixerIsPath(pathname))
+        return ossMixerOpen();
     // Namco: the JVS I/O board's serial port.
     if (namcoEs1JvsIsPath(pathname))
         return namcoEs1JvsOpen(_open);
@@ -364,6 +367,8 @@ int sharedOpen(const char *pathname, int flags, ...)
     if (ossDspIsPath(pathname))
         return ossDspOpen(flags);
     // IGS: its mixer (common/ossDsp.c).
+    if (ossMixerIsPath(pathname))
+        return ossMixerOpen();
 #endif
     char pathBuf[PATH_MAX];
     pathname = gameRedirectPath(pathname, pathBuf, sizeof(pathBuf));
@@ -869,6 +874,8 @@ int sharedClose(int fd)
 #ifdef __linux__
     if (ossDspIsFd(fd))
         ossDspClose();
+    if (ossMixerIsFd(fd))
+        ossMixerClose();
     if (namcoEs1JvsIsFd(fd))
         namcoEs1JvsClose();
     if (namcoEs1KickbackIsFd(fd))
@@ -891,10 +898,14 @@ int sharedClose(int fd)
         return bridgeSocketClose(fd);
     if (linuxEventIsFd(fd))
         return linuxEventClose(fd);
+    if (igsCardIsFd(fd))
+        return igsCardClose(fd);
     webcamClose(fd);
     randomClose(fd);
     if (ossDspIsFd(fd))
         ossDspClose();
+    if (ossMixerIsFd(fd))
+        ossMixerClose();
     if (namcoEs1JvsIsFd(fd))
         namcoEs1JvsClose();
     if (namcoEs1KickbackIsFd(fd))
@@ -988,6 +999,8 @@ ssize_t sharedRead(int fd, void *buf, size_t count)
         return bridgeSocketRead(fd, buf, count);
     if (linuxEventIsFd(fd))
         return linuxEventRead(fd, buf, count);
+    if (igsCardIsFd(fd))
+        return igsCardRead(fd, buf, count);
     if (randomIsFd(fd))
         return randomRead(buf, count);
     if (namcoEs1JvsIsFd(fd))
@@ -1215,6 +1228,8 @@ ssize_t sharedWrite(int fd, const void *buf, size_t count)
         return bridgeSocketWrite(fd, buf, count);
     if (linuxEventIsFd(fd))
         return linuxEventWrite(fd, buf, count);
+    if (igsCardIsFd(fd))
+        return igsCardWrite(fd, buf, count);
     if (ossDspIsFd(fd))
         return ossDspWrite(buf, count);
     if (namcoEs1JvsIsFd(fd))
@@ -1346,6 +1361,8 @@ int sharedIoctl(int fd, unsigned long int request, ...)
     }
     if (ossDspIsFd(fd))
         return ossDspIoctl(request, argp);
+    if (ossMixerIsFd(fd))
+        return ossMixerIoctl(request, argp);
     if (namcoEs1JvsIsFd(fd))
         return namcoEs1JvsIoctl(request, argp);
     if (namcoEs1KickbackIsFd(fd))
@@ -1659,6 +1676,12 @@ int sharedSelect(int nfds, fd_set *readfds, fd_set *writefds, fd_set *exceptfds,
     // Tank!'s cabinet link waits there; 0 at once made it spin on a recvfrom).
     // The IGS games' too: their touch screen's serial port is a socket pair
     // (igsA27.c), IQ Paradise waits for its answers there.
+    if (isNamcoEs1Game() || isNamcoN2Game() || isIgsGame())
+    {
+        int r = winsockSelect(nfds, readfds, writefds, exceptfds, timeout);
+        if (r >= 0)
+            return r;
+    }
 #endif
     return 0;
 }

@@ -242,6 +242,7 @@ void *bridgeXextFindDisplay(Display *dpy)
 // (XPending, XNextEvent) has told it the window is mapped and visible: the
 // IGS games get the events a window just mapped would, once.
 static void mapEvent(Display *dpy, XEvent *event, int i);
+int isIgsGame(void);
 static int pendingMapEvents = -1;
 
 // Key events, for the games that read their keys from X (Skycurser's
@@ -297,6 +298,8 @@ static int keyQueuePop(XEvent *event, int remove)
 
 int bridgeXPending(Display *dpy)
 {
+    if (pendingMapEvents < 0)
+        pendingMapEvents = isIgsGame() ? 4 : 0;
     return pendingMapEvents + keyQueueCount();
 }
 
@@ -2115,6 +2118,23 @@ int XResizeWindow(Display *display, Window w, unsigned int width, unsigned int h
     int (*_XResizeWindow)(Display *, Window, unsigned int, unsigned int) = dlsym(RTLD_NEXT, "XResizeWindow");
 
     return ownXWindow() ? _XResizeWindow(display, w, width, height) : 0;
+}
+
+void (*x11WindowAttributesFilter)(unsigned long window, void *attributes);
+
+// The real attributes, as a system's filter has them (IGS: the size its
+// Ogre games draw at, see igsX11.c).
+Status XGetWindowAttributes(Display *display, Window w, XWindowAttributes *attributes)
+{
+    static Status (*_XGetWindowAttributes)(Display *, Window, XWindowAttributes *);
+    Status status;
+
+    if (!_XGetWindowAttributes)
+        *(void **)&_XGetWindowAttributes = dlsym(RTLD_NEXT, "XGetWindowAttributes");
+    status = _XGetWindowAttributes(display, w, attributes);
+    if (status && x11WindowAttributesFilter)
+        x11WindowAttributesFilter(w, attributes);
+    return status;
 }
 
 int XConfigureWindow(Display *display, Window w, unsigned int valueMask, XWindowChanges *values)

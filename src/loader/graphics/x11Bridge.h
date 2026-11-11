@@ -260,3 +260,11 @@ extern "C" {
 }
 #endif
 #endif
+// What a system changes in the attributes XGetWindowAttributes gives back
+// (window: a Window, attributes: its XWindowAttributes), NULL: nothing.
+#ifdef __cplusplus
+extern "C"
+#else
+extern
+#endif
+    void (*x11WindowAttributesFilter)(unsigned long window, void *attributes);
