@@ -19,6 +19,7 @@
 #include "sdlCalls.h"
 #include "../log/log.h"
 #include "../namco/namcoEs1.h"
+#include "../igs/igs.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -758,8 +759,21 @@ void bridgeGlxSwapBuffers(Display *dpy, GLXDrawable drawable)
     // An IGS game's loading screen (a frame after each step): shown 15
     // times a second at most, the frames between not presented (Hero of
     // Robots' loading took 37 s on Windows, each presented frame ~5 ms)
+    if (isIgsGame() && igsLoading())
+    {
+        static LARGE_INTEGER frequency, last;
+        LARGE_INTEGER now;
+        if (!frequency.QuadPart)
+            QueryPerformanceFrequency(&frequency);
+        QueryPerformanceCounter(&now);
+        if (last.QuadPart && (now.QuadPart - last.QuadPart) * 15 < frequency.QuadPart)
+            return;
+        last = now;
+    }
     // IGS's Ogre games: their frame stretched to the window, their card
     // binder (see igs/igs.c), as on Linux at the game's own swap.
+    if (isIgsGame())
+        igsBeforeSwap();
     // IT's (Orange County Choppers Pinball): its frame turned upright into
     // the portrait window.
     // The windowX11 games (the Namco ES1's, with their own X window) draw
@@ -801,6 +815,7 @@ void bridgeGlxSwapBuffers(Display *dpy, GLXDrawable drawable)
 
     // (not over an IGS game's loading screen: a frame after each step, the
     // loading a minute long at 60 of them a second)
+    if (config->fpsLimiter && !(isIgsGame() && igsLoading()))
         frameTiming();
 
     static double localFps = 0.0;
@@ -846,6 +861,7 @@ void glXSwapBuffers(Display *dpy, GLXDrawable drawable)
         // own GLX context and swap; pass straight through to the real GLX.
         void (*_glXSwapBuffers)(Display *, GLXDrawable) = dlsym(RTLD_NEXT, "glXSwapBuffers");
         namcoEs1BeforeSwap(dpy, drawable);
+        igsBeforeSwap();
         if (_glXSwapBuffers)
             _glXSwapBuffers(dpy, drawable);
         return;
