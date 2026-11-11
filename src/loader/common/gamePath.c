@@ -1,5 +1,5 @@
 // Cabinet paths of the PC-based arcade systems (Raw Thrills, Namco ES1 and
-// N2, Teamplay, Global VR, Roxor, Cecropia), mapped to the host by the running game's system:
+// N2, Teamplay, Global VR, Roxor, Cecropia, IGS), mapped to the host by the running game's system:
 // the loader's file interposers (redirections/filesystemShared.c) and the
 // libc path calls below.
 
@@ -15,6 +15,7 @@
 #include "../namco/namcoEs1.h"
 #include "../namco/namcoN2.h"
 #include "../roxor/roxor.h"
+#include "../igs/igs.h"
 #include "../globalvr/gvr.h"
 #ifdef __linux__
 #include <dirent.h>
@@ -42,6 +43,8 @@ const char *gameRedirectPath(const char *path, char *buf, size_t size)
         return gvrRedirectPath(path, buf, size);
     if (isCecropiaGame())
         return cecropiaRedirectPath(path, buf, size);
+    if (isIgsGame())
+        return igsRedirectPath(path, buf, size);
     if (isRoxorGame())
         return roxorRedirectPath(path, buf, size);
     if (isNamcoEs1Game())
