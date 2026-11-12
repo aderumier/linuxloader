@@ -237,6 +237,14 @@ typedef struct
     // a36Loader, the game's upload of it (P2A_Loader iInit, iReset,
     // iUnInit, LoaderAdv iLoadData), stood in for.
     const char *a36Rom;
+    // a36Rom encrypted as the IGS036 reads it from its external ROM: the
+    // game's 256-byte key (NULL: a36Rom already decrypted). The firmware the
+    // game embeds and uploads (a36Rom its executable or library): its 512 KiB
+    // at a36RomOffset of the file, through the FPGA's cipher on its way (its
+    // bits moved as cipher() encrypts, then XORed with a36RomFpgaMask).
+    const uint8_t *a36RomKey;
+    uint32_t a36RomOffset;
+    const uint8_t *a36RomFpgaMask;
     uint32_t a36Idle[2];
     // (MuziBox: a fifth, the wait for the uploaded firmware's start)
     uint32_t a36Loader[5];
