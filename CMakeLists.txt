@@ -114,6 +114,15 @@ if(CMAKE_SYSTEM_NAME MATCHES "Linux" AND NOT MINGW AND NOT CMAKE_C_COMPILER MATC
     set_target_properties(linuxloader_exe PROPERTIES OUTPUT_NAME "linuxloader")
     target_compile_options(linuxloader_exe PRIVATE ${LINUXLOADER_EXE_C_FLAGS})
 
+    # FreeBSD games (Temple Run): their ELF mapped and run on the host's
+    # libraries (src/freebsd/fbsdRunner.c). Position-independent: the game
+    # takes the executables' usual address.
+    file(GLOB LINUXLOADER_FREEBSD_SRC src/freebsd/*.c)
+    add_executable(linuxloader_freebsd ${LINUXLOADER_FREEBSD_SRC})
+    target_compile_options(linuxloader_freebsd PRIVATE -m32 -fPIE -Wall -D_GNU_SOURCE)
+    set_target_properties(linuxloader_freebsd PROPERTIES LINK_FLAGS "-m32 -pie")
+    target_link_libraries(linuxloader_freebsd PRIVATE dl pthread)
+
     # Common options for shared libraries
     set(LIBS_C_FLAGS -m32 -mincoming-stack-boundary=2 -fPIC -shared)
     set(SHARED_LINKER_FLAGS -m32 -Wl,-z,defs -rdynamic)
@@ -264,6 +273,11 @@ elseif(WIN32 OR MINGW OR CMAKE_C_COMPILER MATCHES "mingw")
         src/loader/rawthrills/*.c
         src/loader/namco/*.c
         src/loader/igs/*.c
+        src/loader/freebsd/*.c
+        src/loader/freebsd/*.cpp
+        src/freebsd/fbsdCoastal.c
+        src/freebsd/fbsdCio.c
+        src/freebsd/fbsdStdcxx.c
         src/loader/common/gamePath.c
         src/loader/common/alignedCall.c
         src/loader/common/desktopInput.c

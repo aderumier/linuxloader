@@ -44,6 +44,7 @@ extern "C"
 #include "input/sdlInput.h"
 #include "mainShared.h"
 #include "rawthrills/rawthrills.h"
+#include "freebsd/fbsdWin.h"
 
 std::string g_absoluteElfPath;
 uint32_t partialElfCrc = 0;
@@ -348,6 +349,8 @@ int main(int argc, char *argv[], char *envp[])
 
     // A FreeBSD game (Temple Run, Sea Wolf): its libraries' names first
     // (see freebsd/fbsdWin.h).
+    if (fbsdWinIsFreebsdElf(elfPath))
+        fbsdWinRegisterLibraries();
 
     log_info("Loading ELF file: %s\n", elfPath);
     ElfLoader loader;
@@ -361,6 +364,8 @@ int main(int argc, char *argv[], char *envp[])
 
     // ... and its imports that FreeBSD's ABI makes different, bound to the
     // shims.
+    if (isFreebsdGame())
+        fbsdWinBind(elfPath);
 
     uint8_t *baseAddr = (uint8_t *)loader.GetBaseAddress();
     if (baseAddr)
