@@ -19,6 +19,7 @@ extern "C" void llProfileModule(const char *path, uint32_t base, uint32_t size);
 #include <windows.h>
 #include <winnt.h>
 #include <psapi.h>
+#include "../freebsd/fbsdWin.h"
 
 extern "C" int isCecropiaGame(void); // cecropia/cecropia.c
 
@@ -1715,6 +1716,18 @@ bool ElfLoader::Execute(int argc, char **argv, char **envp)
     const uint8_t *code = reinterpret_cast<const uint8_t *>(actualEntry);
     // (A FreeBSD crt1's _start is C: "push %ebp" first, the process stack
     // its to read.)
+    if (!(code[0] == 0x31 && code[1] == 0xed) && !isFreebsdGame())
+    {
+        uint32_t *process = reinterpret_cast<uint32_t *>(esp);
+        uint32_t mainArgc = process[0];
+        uint32_t *frame = process - 4;
+        frame[0] = (uint32_t)(uintptr_t)ElfMainReturned;
+        frame[1] = mainArgc;
+        frame[2] = (uint32_t)(uintptr_t)(process + 1);
+        frame[3] = (uint32_t)(uintptr_t)(process + 1 + mainArgc + 1);
+        esp = (uint32_t)(uintptr_t)frame;
+        log_info("Entry point is a main(): called with argc %u", mainArgc);
+    }
     log_info("Jumping to entry point %p", entry);
     log_info("Stack ESP: 0x%08X", esp);
 
