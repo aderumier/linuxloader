@@ -1410,7 +1410,111 @@ static const char *project, *projectArea;
 static uint16_t projectVersion;
 
 // the external ROM's size (ROM_SIZE at least), the internal ROM's path
+// The IGS036's external ROM encryption, undone: each 16-bit word (its index
+// the address) rotated by an amount the address chooses, its bits swapped,
+// then XORed with bits of the game's 256-byte key, each bit of the word
+// taking its key bit only when its address trigger matches (otherwise a
+// fixed bit).
+
+#define B(x, n) (((x) >> (n)) & 1)
+
+// the rotation's conditions, of the address (a): 0, 1, bit 3, its
+// complement, bit 4, its complement, bit 7, its complement, 3 ^ 7, its
+// complement, 4 ^ 7, its complement, !(3 | 4), 3 | !4
+enum { C0, C1, B3, N3, B4, N4, B7, N7, X37, XN37, X47, XN47, NOR34, IMPL43 };
+
+static int igs036Condition(int c, uint32_t a)
+{
+    switch (c)
+    {
+    case C0: return 0;
+    case C1: return 1;
+    case B3: return B(a, 3);
+    case N3: return B(a, 3) ^ 1;
+    case B4: return B(a, 4);
+    case N4: return B(a, 4) ^ 1;
+    case B7: return B(a, 7);
+    case N7: return B(a, 7) ^ 1;
+    case X37: return B(a, 3) ^ B(a, 7);
+    case XN37: return B(a, 3) ^ B(a, 7) ^ 1;
+    case X47: return B(a, 4) ^ B(a, 7);
+    case XN47: return B(a, 4) ^ B(a, 7) ^ 1;
+    case NOR34: return (B(a, 3) | B(a, 4)) ^ 1;
+    default: return B(a, 3) | (B(a, 4) ^ 1);
+    }
+}
+
+static const uint8_t igs036Enabling[16][4] = {
+    {B3, N3, B3, N3}, {B3, N3, B3, N3}, {B4, B4, B4, B4}, {B4, N4, B4, N4},
+    {B3, B3, B3, B3}, {NOR34, B7, B7, C0}, {C0, C1, C0, C1},
+    {IMPL43, X37, XN37, N3}, {B3, B3, N3, N3}, {B4, B4, N4, N4},
+    {C0, C0, C0, C0}, {NOR34, B7, N7, C1}, {B3, N3, B3, N3},
+    {C0, C1, C1, C0}, {B4, N4, B4, N4}, {C0, C0, C0, C0},
+};
+static const uint8_t igs036Direction[4][8] = {
+    {B3, X37, XN37, N3, B3, X37, XN37, N3},
+    {C0, N7, N7, C0, C0, N7, N7, C0},
+    {B4, X47, XN47, N4, B4, X47, XN47, N4},
+    {B3, N7, B7, C0, C1, N7, B7, C0},
+};
+static const uint32_t igs036Triggers[16][2] = {
+    {0x000101, 0x000001}, {0x000802, 0x000800}, {0x000204, 0x000004}, {0x000408, 0x000408},
+    {0x010010, 0x000010}, {0x020020, 0x000020}, {0x040040, 0x000040}, {0x080080, 0x080080},
+    {0x100100, 0x000100}, {0x200200, 0x200000}, {0x400400, 0x400000}, {0x800801, 0x000001},
+    {0x001004, 0x001000}, {0x002010, 0x002000}, {0x004040, 0x000040}, {0x008100, 0x008100},
+};
+static const uint8_t igs036Swap[16] = {10, 9, 8, 7, 0, 15, 6, 5, 14, 13, 4, 3, 12, 11, 2, 1};
+static const uint8_t igs036Groups[4][4] = {{15, 11, 7, 5}, {14, 9, 3, 2}, {13, 10, 6, 1}, {12, 8, 4, 0}};
+#define IGS036_FIXED 0x1a3a
+
+static int igs036Enabled(uint32_t a, const uint8_t *group)
+{
+    for (int i = 0; i < 4; i++)
+        if (B(a, 8 + group[i]))
+        {
+            uint32_t aux = a ^ (0x1b * B(a, 2));
+            return igs036Condition(igs036Enabling[group[i]][aux & 3], aux);
+        }
+    return 0;
+}
+
+static int igs036Sign(uint32_t a, const uint8_t *group)
+{
+    return igs036Condition(igs036Direction[group[0] & 3][a & 7], a) * 2 - 1;
+}
+
+static int igs036Rotation(uint32_t a)
+{
+    int e0 = igs036Enabled(a, igs036Groups[0]);
+    int rot = e0 * igs036Sign(a, igs036Groups[0]) * 9;
+    for (int g = 1; g < 4; g++)
+        rot += (e0 ^ igs036Enabled(a, igs036Groups[g])) * igs036Sign(a, igs036Groups[g]) * (1 << (g - 1));
+    int s0 = B(a, 0) * 2 - 1;
+    int r2 = 4 * B(a, 0) + B(a, 4) * s0 + 4 * B(a, 3) * s0;
+    r2 *= (B(a, 7) | (B(a, 0) ^ B(a, 1) ^ 1)) * 2 - 1;
+    r2 += 2 * ((B(a, 0) ^ B(a, 1)) & (B(a, 7) ^ 1));
+    return (rot + r2) & 0xf;
+}
+
+static void igs036Decrypt(uint8_t *rom, uint32_t size, const uint8_t *key)
+{
+    for (uint32_t a = 0; a < size / 2; a++)
+    {
+        uint32_t w = rom[a * 2] | rom[a * 2 + 1] << 8, rot = (uint32_t)igs036Rotation(a), out = 0;
+        w = ((w << rot) | (w >> ((16 - rot) & 15))) & 0xffff;
+        for (int k = 0; k < 16; k++)
+            out |= B(w, igs036Swap[k]) << (15 - k);
+        for (int i = 0; i < 16; i++)
+            out ^= ((a & igs036Triggers[i][0]) == igs036Triggers[i][1] ? B(key[a & 0xff], i & 7) : B(IGS036_FIXED, i)) << i;
+        rom[a * 2] = (uint8_t)out;
+        rom[a * 2 + 1] = (uint8_t)(out >> 8);
+    }
+}
+#undef B
+
 static uint32_t romSize = ROM_SIZE;
+static const uint8_t *romKey, *romFpgaMask;
+static uint32_t romOffset;
 static char internalRomPath[PATH_MAX];
 
 static int a36Start(const char *romPath, uint32_t idleFrom, uint32_t idleTo)
@@ -1428,11 +1532,29 @@ static int a36Start(const char *romPath, uint32_t idleFrom, uint32_t idleTo)
     fseek(f, 0, SEEK_END);
     long length = ftell(f);
     fseek(f, 0, SEEK_SET);
-    romSize = length > ROM_SIZE ? (uint32_t)length : ROM_SIZE;
+    romSize = length > ROM_SIZE && !romOffset ? (uint32_t)length : ROM_SIZE;
     b->rom = calloc(1, romSize);
-    if (fread(b->rom, 1, romSize, f) == 0)
-        say("%s is empty", romPath);
+    fseek(f, (long)romOffset, SEEK_SET);
+    if (fread(b->rom, 1, romSize, f) != romSize && romOffset)
+        log_error("IGS A36: %s has no firmware at %#x", romPath, romOffset);
     fclose(f);
+    if (romFpgaMask)
+    {
+        // the FPGA's cipher, as the upload goes through it
+        static pthread_once_t once = PTHREAD_ONCE_INIT;
+        pthread_once(&once, cipherPermInit);
+        for (uint32_t at = 0; at + 16 <= romSize; at += 16)
+        {
+            uint8_t block[16] = {0};
+            for (int i = 0; i < 128; i++)
+                if (b->rom[at + (uint32_t)(i >> 3)] >> (i & 7) & 1)
+                    block[cipherPerm[i] >> 3] |= (uint8_t)(1 << (cipherPerm[i] & 7));
+            for (int i = 0; i < 16; i++)
+                b->rom[at + (uint32_t)i] = block[i] ^ romFpgaMask[i];
+        }
+    }
+    if (romKey)
+        igs036Decrypt(b->rom, romSize, romKey);
     for (int i = 0; i < 2; i++)
 #ifdef _WIN32
         b->bar[i] = VirtualAlloc(NULL, i ? BAR1_SIZE : BAR0_SIZE, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
@@ -2226,6 +2348,9 @@ void igsA36Install(const IgsGame *game, const char *gameDir)
     trace = getenv("IGS_TRACE") ? atoi(getenv("IGS_TRACE")) : 0;
     sd3 = game->fileCrc32 == 0x760014aa;
     snprintf(romPath, sizeof(romPath), "%s/%s", gameDir, game->a36Rom);
+    romKey = game->a36RomKey;
+    romOffset = game->a36RomOffset;
+    romFpgaMask = game->a36RomFpgaMask;
     romIdle[0] = game->a36Idle[0];
     romIdle[1] = game->a36Idle[1];
     romServices = game->a36Services;
