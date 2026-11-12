@@ -30,6 +30,7 @@
 #endif
 #include "globalvr/gvr.h"
 #include "teamplay/teamplay.h"
+#include "freebsd/fbsdWin.h"
 
 #if defined(__linux__)
 #include "input/evdevInput.h"
@@ -86,6 +87,13 @@ void initMain(char *configPath, char *controlsPath)
     // the Lindbergh hardware; their Coastal I/O boards are stood in for at
     // their serial bytes (src/freebsd/fbsdCoastal.c, fbsdCio.c), from the
     // desktop's keys and mouse and the gamepads.
+    if (isFreebsdGame())
+    {
+        printf("\nLinux Loader\nBy the Linux Loader Development Team 2026\n\n");
+        printf("  GAME:        %s\n\n", fbsdWinGameName());
+        desktopStartQuitWatch();
+        return;
+    }
 
     // Raw Thrills games use none of the Lindbergh hardware: the dongle, the
     // RIO I/O board and the sound device are emulated (see rawthrills.c).

@@ -14,6 +14,7 @@
 #include "iniParser.h"
 #include "../mainShared.h"
 #ifdef _WIN32
+#include "../freebsd/fbsdWin.h"
 #endif
 #ifdef __linux__
 #include "../teamplay/teamplayGame.h"
@@ -636,6 +637,7 @@ int initConfig(const char *configFilePath)
 #endif
 #ifdef _WIN32
         // A FreeBSD game, run as such (see freebsd/fbsdWin.h).
+        && !isFreebsdGame()
 #endif
     )
     {
