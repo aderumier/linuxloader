@@ -92,6 +92,14 @@ static const IgsGame games[] = {
         .a27Rom = "roms/speeddriver_eprom.bin",
     },
     {
+        .crc32 = SPEED_DRIVER_2_IGS,
+        .fileCrc32 = 0x8f4020d5,
+        .dataDirs = {"/data", NULL},
+        .frameWidth = 640,
+        .frameHeight = 480,
+        .sd2Rom = "roms/sd2_eprom.bin", // decrypted
+    },
+    {
         // Speed Driver 3 (2010): the A36 board, its firmware in the dump's
         // roms/ (the packager's game/).
         .crc32 = SPEED_DRIVER_3_IGS,
