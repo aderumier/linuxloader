@@ -100,6 +100,18 @@ static const IgsGame games[] = {
         .sd2Rom = "roms/sd2_eprom.bin", // decrypted
     },
     {
+        // Speed Rider (M109): the cabinet runs from bin_linux/ (its Ogre and
+        // plugins there), beside data/ and its save partition (/rewrite).
+        .crc32 = SPEED_RIDER_IGS,
+        .fileCrc32 = 0x2770c27e,
+        .besideDirs = {"/rewrite", NULL},
+        .frameWidth = 848,
+        .frameHeight = 480,
+        .sr1Rom = "../roms/sr_eprom.bin", // decrypted
+        .ogreConfig = "../data/Ogre.cfg",
+        .ogreAutoTextureMatrix = 0x400,
+    },
+    {
         // Speed Driver 3 (2010): the A36 board, its firmware in the dump's
         // roms/ (the packager's game/).
         .crc32 = SPEED_DRIVER_3_IGS,
