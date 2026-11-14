@@ -18,6 +18,7 @@
 #include "rawthrills/rtWinLaunch.h"
 #include "teamplay/teamplayGame.h"
 #include "roxor/roxorGame.h"
+#include "gaelco/gaelcoGame.h"
 #include "igs/igsGame.h"
 #endif
 #endif
