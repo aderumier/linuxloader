@@ -107,6 +107,7 @@ if(CMAKE_SYSTEM_NAME MATCHES "Linux" AND NOT MINGW AND NOT CMAKE_C_COMPILER MATC
         src/loader/cecropia/cecropiaGames.c
         src/loader/igs/igsGames.c
         src/loader/cosmodog/cosmodogGames.c
+        src/loader/gaelco/gaelcoGames.c
         src/loader/hostLinker.c)
 
     set_target_properties(linuxloader_exe PROPERTIES LINK_FLAGS "-m32")
@@ -180,6 +181,7 @@ if(CMAKE_SYSTEM_NAME MATCHES "Linux" AND NOT MINGW AND NOT CMAKE_C_COMPILER MATC
         src/loader/igs/*.c
         src/loader/igs/*.cpp
         src/loader/cosmodog/*.c
+        src/loader/gaelco/*.c
         src/loader/graphics/shaderWork/*.c
         src/glad/src/gl.c)
     # Dear ImGui (MIT), for overlays drawn over a game (Hero of Robots' card binder)
@@ -198,6 +200,9 @@ if(CMAKE_SYSTEM_NAME MATCHES "Linux" AND NOT MINGW AND NOT CMAKE_C_COMPILER MATC
     target_compile_definitions(linuxloader PRIVATE IMGUI_DISABLE_DEMO_WINDOWS IMGUI_DISABLE_DEBUG_TOOLS
         OVERLAY_FONT_PATH=${PROJECT_SOURCE_DIR}/src/fonts/cozette.ttf)
     target_include_directories(linuxloader PRIVATE ${PROJECT_SOURCE_DIR}/src/imgui)
+    # errno@GLIBC_2.0 for the Gaelco games, no other library's errno.
+    target_link_options(linuxloader PRIVATE -Wl,--version-script=${PROJECT_SOURCE_DIR}/src/loader/gaelco/gaelcoErrno.ver)
+    set_property(TARGET linuxloader APPEND PROPERTY LINK_DEPENDS ${PROJECT_SOURCE_DIR}/src/loader/gaelco/gaelcoErrno.ver)
 
     # The 64-bit games (the Raw Thrills g7 dumps, the Unity games), which
     # linuxloader hands to linuxloader64: it starts them with
@@ -272,6 +277,7 @@ elseif(WIN32 OR MINGW OR CMAKE_C_COMPILER MATCHES "mingw")
         src/loader/globalvr/*.c
         src/loader/rawthrills/*.c
         src/loader/namco/*.c
+        src/loader/gaelco/*.c
         src/loader/igs/*.c
         src/loader/freebsd/*.c
         src/loader/freebsd/*.cpp
@@ -298,6 +304,8 @@ elseif(WIN32 OR MINGW OR CMAKE_C_COMPILER MATCHES "mingw")
     )
 
 
+    # glibc's errno for the Gaelco executables: the resolver answers it here.
+    list(FILTER SRC_FILES EXCLUDE REGEX "gaelcoErrno")
     # IGS: every board, and Hero of Robots' card binder, drawn with Dear
     # ImGui (MIT) over the game's frame.
     list(APPEND SRC_FILES
