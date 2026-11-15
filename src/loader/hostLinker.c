@@ -29,6 +29,7 @@
 #include "gaelco/gaelcoGame.h"
 #include "igs/igsGame.h"
 #include "paokai/paokaiGame.h"
+#include "itech/itechGame.h"
 
 static const char *const hostLinkers[] = {
     "/lib/ld-linux.so.2",
@@ -127,13 +128,18 @@ void hostLinkerPrepareCommand(char *command, size_t size, uint32_t fileCrc32)
     const IgsGame *igs = igsGetGameByFileCrc(fileCrc32);
 
     if (!teamplayGetGameByFileCrc(fileCrc32) && !gvrGetGameByFileCrc(fileCrc32) && !roxorGetGameByFileCrc(fileCrc32) &&
-        !gaelcoGetGameByFileCrc(fileCrc32) && !paokaiGetGameByFileCrc(fileCrc32) &&
+        !gaelcoGetGameByFileCrc(fileCrc32) && !paokaiGetGameByFileCrc(fileCrc32) && !itechGetGameByFileCrc(fileCrc32) &&
         !uclibc && !(igs && (igs->a36Rom || igs->sd2Rom || igs->sr1Rom || igs->a27Rom)))
         return;
 
     snprintf(elfPath, sizeof(elfPath), "%s", command);
     if ((space = strrchr(command, ' ')) && strcmp(space, " -t") == 0)
         elfPath[space - command] = '\0';
+    // Any game whose ELF lost its executable mode (a dump copied through a
+    // FAT or NTFS disk: Raw Thrills', Namco's...) runs through the linker
+    // too: the shell refuses it.
+    int lostMode = access(elfPath, X_OK) != 0 && access(elfPath, R_OK) == 0;
+
     // (IGS's uClibc builds too, Percussion Master Kids: their interpreter
     // named in the ELF's first page)
     if (igs && !uclibc)
