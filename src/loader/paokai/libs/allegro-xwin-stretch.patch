@@ -1,0 +1,297 @@
+--- a/src/x/xwin.c
++++ b/src/x/xwin.c
+@@ -31,6 +31,9 @@
+ #include <X11/Xutil.h>
+ #include <X11/cursorfont.h>
+ #include <X11/keysym.h>
++#include <X11/Xatom.h>
++#include <stdint.h>
++#include <stdlib.h>
+ 
+ #ifdef ALLEGRO_XWINDOWS_WITH_SHM
+ #include <sys/ipc.h>
+@@ -282,6 +285,207 @@
+ 
+ 
+ 
++/* Stretch mode (linuxloader; ALLEGRO_WINDOWED=1 for Allegro's own window): the window is made full
++ *  screen by the window manager (_NET_WM_STATE_FULLSCREEN), and the screen's
++ *  XImage is scaled into it (nearest pixel, aspect kept, black bars) at each
++ *  redraw. No mode switch and no compositor: X11 and Xwayland alike.
++ */
++static struct {
++   int checked, on;
++   int ww, wh;                  /* the window's size */
++   int dx, dy, dw, dh;          /* the picture in it */
++   XImage *image;               /* ww x wh */
++   int shm;
++#ifdef ALLEGRO_XWINDOWS_WITH_SHM
++   XShmSegmentInfo shminfo;
++#endif
++   int *xmap;                   /* window column -> screen column */
++} _xwin_stretch;
++
++static int _xwin_stretch_on(void)
++{
++   if (!_xwin_stretch.checked) {
++      char *e = getenv("ALLEGRO_WINDOWED");
++      _xwin_stretch.checked = 1;
++      _xwin_stretch.on = !e || !*e || *e == '0';
++   }
++   return _xwin_stretch.on;
++}
++
++static void _xwin_stretch_free(void)
++{
++   if (!_xwin_stretch.image)
++      return;
++#ifdef ALLEGRO_XWINDOWS_WITH_SHM
++   if (_xwin_stretch.shm) {
++      XShmDetach(_xwin.display, &_xwin_stretch.shminfo);
++      XSync(_xwin.display, False);
++      shmdt(_xwin_stretch.shminfo.shmaddr);
++      shmctl(_xwin_stretch.shminfo.shmid, IPC_RMID, 0);
++      _xwin_stretch.image->data = 0;
++   }
++#endif
++   XDestroyImage(_xwin_stretch.image);
++   _xwin_stretch.image = 0;
++   free(_xwin_stretch.xmap);
++   _xwin_stretch.xmap = 0;
++}
++
++/* The window-sized image, for the window's size and the screen's. */
++static int _xwin_stretch_prepare(void)
++{
++   XImage *image = 0;
++   int ww = _xwin_stretch.ww, wh = _xwin_stretch.wh;
++   int sw = _xwin.screen_width, sh = _xwin.screen_height, i;
++
++   if (!_xwin.ximage || ww <= 0 || wh <= 0 || sw <= 0 || sh <= 0)
++      return -1;
++   if (_xwin_stretch.image && _xwin_stretch.image->width == ww && _xwin_stretch.image->height == wh)
++      return 0;
++   _xwin_stretch_free();
++
++   _xwin_stretch.shm = 0;
++#ifdef ALLEGRO_XWINDOWS_WITH_SHM
++   if (_xwin.use_shm) {
++      image = XShmCreateImage(_xwin.display, _xwin.visual, _xwin.window_depth,
++			      ZPixmap, 0, &_xwin_stretch.shminfo, ww, wh);
++      if (image) {
++	 _xwin_stretch.shminfo.shmid = shmget(IPC_PRIVATE, image->bytes_per_line * image->height,
++					      IPC_CREAT | 0777);
++	 _xwin_stretch.shminfo.shmaddr = (char *)-1;
++	 if (_xwin_stretch.shminfo.shmid != -1)
++	    _xwin_stretch.shminfo.shmaddr = shmat(_xwin_stretch.shminfo.shmid, 0, 0);
++	 if (_xwin_stretch.shminfo.shmaddr != (char *)-1) {
++	    image->data = _xwin_stretch.shminfo.shmaddr;
++	    _xwin_stretch.shminfo.readOnly = True;
++	    if (XShmAttach(_xwin.display, &_xwin_stretch.shminfo)) {
++	       XSync(_xwin.display, False);
++	       shmctl(_xwin_stretch.shminfo.shmid, IPC_RMID, 0);
++	       _xwin_stretch.shm = 1;
++	    }
++	    else
++	       shmdt(_xwin_stretch.shminfo.shmaddr);
++	 }
++	 if (!_xwin_stretch.shm) {
++	    if (_xwin_stretch.shminfo.shmid != -1)
++	       shmctl(_xwin_stretch.shminfo.shmid, IPC_RMID, 0);
++	    image->data = 0;
++	    XDestroyImage(image);
++	    image = 0;
++	 }
++      }
++   }
++#endif
++   if (!image) {
++      image = XCreateImage(_xwin.display, _xwin.visual, _xwin.window_depth,
++			   ZPixmap, 0, 0, ww, wh, 32, 0);
++      if (!image)
++	 return -1;
++      image->data = malloc(image->bytes_per_line * image->height);
++      if (!image->data) {
++	 XDestroyImage(image);
++	 return -1;
++      }
++   }
++   memset(image->data, 0, image->bytes_per_line * image->height);
++   _xwin_stretch.image = image;
++
++   /* Fit, aspect kept.  */
++   _xwin_stretch.dw = ww;
++   _xwin_stretch.dh = (int)((long long)ww * sh / sw);
++   if (_xwin_stretch.dh > wh) {
++      _xwin_stretch.dh = wh;
++      _xwin_stretch.dw = (int)((long long)wh * sw / sh);
++   }
++   _xwin_stretch.dx = (ww - _xwin_stretch.dw) / 2;
++   _xwin_stretch.dy = (wh - _xwin_stretch.dh) / 2;
++   _xwin_stretch.xmap = malloc(sizeof(int) * (_xwin_stretch.dw + 1));
++   if (!_xwin_stretch.xmap) {
++      _xwin_stretch_free();
++      return -1;
++   }
++   for (i = 0; i < _xwin_stretch.dw; i++)
++      _xwin_stretch.xmap[i] = (int)((long long)i * sw / _xwin_stretch.dw);
++   return 1; /* new: the bars to draw too */
++}
++
++static void _xwin_stretch_put(int x, int y, int w, int h)
++{
++   XImage *src = _xwin.ximage, *dst;
++   int sw = _xwin.screen_width, sh = _xwin.screen_height;
++   int x0, x1, y0, y1, yy, xx, bpp, fresh;
++
++   if ((fresh = _xwin_stretch_prepare()) < 0)
++      return;
++   dst = _xwin_stretch.image;
++   if (fresh) {
++      x = 0; y = 0; w = sw; h = sh;
++   }
++   bpp = src->bits_per_pixel / 8;
++   if (bpp < 1 || bpp != dst->bits_per_pixel / 8)
++      return;
++
++   /* The screen rectangle's window rectangle.  */
++   x0 = (int)((long long)x * _xwin_stretch.dw / sw);
++   x1 = (int)(((long long)(x + w) * _xwin_stretch.dw + sw - 1) / sw);
++   y0 = (int)((long long)y * _xwin_stretch.dh / sh);
++   y1 = (int)(((long long)(y + h) * _xwin_stretch.dh + sh - 1) / sh);
++   if (x1 > _xwin_stretch.dw) x1 = _xwin_stretch.dw;
++   if (y1 > _xwin_stretch.dh) y1 = _xwin_stretch.dh;
++
++   for (yy = y0; yy < y1; yy++) {
++      int sy = (int)((long long)yy * sh / _xwin_stretch.dh) + _xwin.scroll_y;
++      unsigned char *s = (unsigned char *)src->data + src->xoffset + sy * src->bytes_per_line
++			 + _xwin.scroll_x * bpp;
++      unsigned char *d = (unsigned char *)dst->data + (yy + _xwin_stretch.dy) * dst->bytes_per_line
++			 + (x0 + _xwin_stretch.dx) * bpp;
++      if (bpp == 4) {
++	 uint32_t *d4 = (uint32_t *)d, *s4 = (uint32_t *)s;
++	 for (xx = x0; xx < x1; xx++)
++	    *d4++ = s4[_xwin_stretch.xmap[xx]];
++      }
++      else if (bpp == 2) {
++	 uint16_t *d2 = (uint16_t *)d, *s2 = (uint16_t *)s;
++	 for (xx = x0; xx < x1; xx++)
++	    *d2++ = s2[_xwin_stretch.xmap[xx]];
++      }
++      else {
++	 for (xx = x0; xx < x1; xx++, d += bpp)
++	    memcpy(d, s + _xwin_stretch.xmap[xx] * bpp, bpp);
++      }
++   }
++
++   if (fresh) {
++      /* The whole window: bars included.  */
++      x0 = -_xwin_stretch.dx; y0 = -_xwin_stretch.dy;
++      x1 = _xwin_stretch.ww - _xwin_stretch.dx; y1 = _xwin_stretch.wh - _xwin_stretch.dy;
++   }
++   if (x1 <= x0 || y1 <= y0)
++      return;
++#ifdef ALLEGRO_XWINDOWS_WITH_SHM
++   if (_xwin_stretch.shm)
++      XShmPutImage(_xwin.display, _xwin.window, _xwin.gc, dst,
++		   x0 + _xwin_stretch.dx, y0 + _xwin_stretch.dy,
++		   x0 + _xwin_stretch.dx, y0 + _xwin_stretch.dy, x1 - x0, y1 - y0, False);
++   else
++#endif
++      XPutImage(_xwin.display, _xwin.window, _xwin.gc, dst,
++		x0 + _xwin_stretch.dx, y0 + _xwin_stretch.dy,
++		x0 + _xwin_stretch.dx, y0 + _xwin_stretch.dy, x1 - x0, y1 - y0);
++}
++
++/* Full screen by the window manager's hint, set before the window is mapped. */
++static void _xwin_stretch_request_fullscreen(void)
++{
++   Atom state = XInternAtom(_xwin.display, "_NET_WM_STATE", False);
++   Atom full = XInternAtom(_xwin.display, "_NET_WM_STATE_FULLSCREEN", False);
++
++   XChangeProperty(_xwin.display, _xwin.window, state, XA_ATOM, 32, PropModeReplace,
++		   (unsigned char *)&full, 1);
++}
++
++
++
+ /* _xwin_safe_copy:
+  *  Copy string, testing for buffer overrun (why isn't it in ANSI C?).
+  */
+@@ -369,6 +573,8 @@
+ 			 | FocusChangeMask | ExposureMask | PropertyChangeMask
+ 			 | ButtonPressMask | ButtonReleaseMask | PointerMotionMask
+ 			 /*| MappingNotifyMask (SubstructureRedirectMask?)*/);
++   if (_xwin_stretch_on())
++      setattr.event_mask |= StructureNotifyMask;
+    _xwin.window = XCreateWindow(_xwin.display, XDefaultRootWindow(_xwin.display),
+ 				0, 0, 320, 200, 0,
+ 				CopyFromParent, InputOutput, CopyFromParent,
+@@ -1169,6 +1375,7 @@
+  */
+ static void _xwin_private_destroy_ximage(void)
+ {
++   _xwin_stretch_free();
+    if (_xwin.ximage != 0) {
+ #ifdef ALLEGRO_XWINDOWS_WITH_SHM
+       if (_xwin.use_shm) {
+@@ -1959,6 +2166,21 @@
+    _xwin.window_width = w;
+    _xwin.window_height = h;
+ 
++   if (_xwin_stretch_on()) {
++      /* The screen's size, full screen: the picture is scaled into it.  */
++      int rw = XDisplayWidth(_xwin.display, _xwin.screen);
++      int rh = XDisplayHeight(_xwin.display, _xwin.screen);
++
++      XUnmapWindow(_xwin.display, _xwin.window);
++      _xwin_stretch_request_fullscreen();
++      XMoveResizeWindow(_xwin.display, _xwin.window, 0, 0, rw, rh);
++      _xwin_stretch.ww = rw;
++      _xwin_stretch.wh = rh;
++      _xwin_stretch_free();
++      XMapWindow(_xwin.display, _xwin.window);
++      return;
++   }
++
+    /* Resize window.  */
+    XUnmapWindow(_xwin.display, _xwin.window);
+    XResizeWindow(_xwin.display, _xwin.window, w, h);
+@@ -2179,9 +2401,25 @@
+ 	 break;
+       case Expose:
+ 	 /* Request to redraw part of the window.  */
++	 if (_xwin_stretch_on()) {
++	    /* Window coordinates: the whole picture.  */
++	    if (event->xexpose.count == 0)
++	       (*_xwin_window_redrawer)(0, 0, _xwin.screen_width, _xwin.screen_height);
++	    break;
++	 }
+ 	 (*_xwin_window_redrawer)(event->xexpose.x, event->xexpose.y,
+ 				     event->xexpose.width, event->xexpose.height);
+ 	 break;
++      case ConfigureNotify:
++	 /* Stretch mode: the window's new size (full screen granted).  */
++	 if (_xwin_stretch_on() && event->xconfigure.window == _xwin.window
++	     && (event->xconfigure.width != _xwin_stretch.ww || event->xconfigure.height != _xwin_stretch.wh)) {
++	    _xwin_stretch.ww = event->xconfigure.width;
++	    _xwin_stretch.wh = event->xconfigure.height;
++	    _xwin_stretch_free();
++	    (*_xwin_window_redrawer)(0, 0, _xwin.screen_width, _xwin.screen_height);
++	 }
++	 break;
+       case MappingNotify:
+ 	 /* Keyboard mapping changed.  */
+ 	 if (event->xmapping.request == MappingKeyboard)
+@@ -2317,6 +2555,11 @@
+    if (h <= 0)
+       return;
+ 
++   if (_xwin.ximage && _xwin_stretch_on()) {
++      _xwin_stretch_put(x, y, w, h);
++      return;
++   }
++
+    if (!_xwin.ximage)
+       XFillRectangle(_xwin.display, _xwin.window, _xwin.gc, x, y, w, h);
+    else {
