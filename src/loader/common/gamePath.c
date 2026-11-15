@@ -1,5 +1,5 @@
 // Cabinet paths of the PC-based arcade systems (Raw Thrills, Namco ES1 and
-// N2, Teamplay, Global VR, Roxor, Cecropia, IGS, Cosmodog, Gaelco, Paokai), mapped to the host by the running game's system:
+// N2, Teamplay, Global VR, Roxor, Cecropia, IGS, Cosmodog, Gaelco, Paokai, IT), mapped to the host by the running game's system:
 // the loader's file interposers (redirections/filesystemShared.c) and the
 // libc path calls below.
 
@@ -27,6 +27,7 @@
 #endif
 #include "../cecropia/cecropia.h"
 #include "../paokai/paokai.h"
+#include "../itech/itech.h"
 #include "../gaelco/gaelco.h"
 #include "../cosmodog/cosmodog.h"
 
@@ -50,6 +51,8 @@ const char *gameRedirectPath(const char *path, char *buf, size_t size)
         return cecropiaRedirectPath(path, buf, size);
     if (isPaokaiGame())
         return paokaiRedirectPath(path, buf, size);
+    if (isItechGame())
+        return itechRedirectPath(path, buf, size);
     if (isCosmodogGame())
         return cosmodogRedirectPath(path, buf, size);
     if (isGaelcoGame())
