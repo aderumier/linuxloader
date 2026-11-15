@@ -22,6 +22,7 @@
 #include "cecropia/cecropia.h"
 #include "igs/igs.h"
 #include "cosmodog/cosmodog.h"
+#include "paokai/paokai.h"
 #include "gaelco/gaelco.h"
 #include "common/desktopInput.h"
 #include "rawthrills/rawthrills.h"
@@ -164,6 +165,22 @@ void initMain(char *configPath, char *controlsPath)
     // the loader's X11 bridge's), none of the Lindbergh hardware, as on
     // Linux: their I/O card and trackball are the loader's (see
     // paokai/paokaiIo.c).
+    if (isPaokaiGame())
+    {
+        printf("\nLinux Loader\nBy the Linux Loader Development Team 2026\n\n");
+        printf("  GAME:        %s\n", getGameName());
+        printf("  GAME ID:     %s\n", getGameId());
+        initJVS();
+        desktopStartQuitWatch();
+        preciseSleeps();
+        if (MH_Initialize() != MH_OK || paokaiInit() != 0 || MH_EnableHook(MH_ALL_HOOKS) != MH_OK)
+        {
+            log_error("Paokai: cannot install the cabinet's hardware");
+            exit(1);
+        }
+        printf("\n");
+        return;
+    }
 
     // Global VR games with their own window (America's Army: its SDL 1.2's,
     // the Windows DLL's), none of the Lindbergh hardware, as on Linux: their
@@ -415,6 +432,33 @@ void initMain(char *configPath, char *controlsPath)
         if (MH_Initialize() != MH_OK || igsInit() != 0 || MH_EnableHook(MH_ALL_HOOKS) != MH_OK)
         {
             log_error("IGS: cannot install the cabinet's hardware");
+            exit(1);
+        }
+        printf("\n");
+        return;
+    }
+
+    // Paokai games (Go Go Strike) keep their own window too (Allegro's X11
+    // one): none of the Lindbergh hardware; their I/O card and trackball are
+    // the loader's, fed from evdev or the desktop (see paokai/paokaiIo.c).
+    if (isPaokaiGame())
+    {
+        printf("\nLinux Loader\nBy the Linux Loader Development Team 2026\n\n");
+        printf("  GAME:        %s\n", getGameName());
+        printf("  GAME ID:     %s\n", getGameId());
+        initJVS();
+        if (getConfig()->inputMode == 2)
+        {
+            if (initEvdevControllers(&controllers) != 0)
+                exit(1);
+            for (int i = 0; i < controllers.count; i++)
+                if (controllers.controller[i].inUse)
+                    printf("  CONTROLLER:  %s\n", controllers.controller[i].name);
+        }
+        desktopStartQuitWatch();
+        if (MH_Initialize() != MH_OK || paokaiInit() != 0 || MH_EnableHook(MH_ALL_HOOKS) != MH_OK)
+        {
+            log_error("Paokai: cannot install the cabinet's hardware");
             exit(1);
         }
         printf("\n");
