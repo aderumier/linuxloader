@@ -12,6 +12,7 @@
 #include "../patching/patchResolution.h"
 #include "sdlCalls.h"
 #include "../gaelco/gaelcoGame.h"
+#include "../byoyoyo/byoyoyoGame.h"
 // #include "glInitFunctions.h"
 
 #define CHECK_GL(msg)                                                                                                                      \
@@ -211,6 +212,11 @@ void blitSetWidthandHeightSize()
     // Skycurser's GameMaker runner draws 320x240 (its window's asked size),
     // whatever the loader's window's: in a larger one (full screen) its
     // picture sat in the corner.
+    else if (byoyoyoGetGame(gId))
+    {
+        blitWidth = 320;
+        blitHeight = 240;
+    }
 #endif
     else if (gId == QUIZ_AXA_SBMS || gId == QUIZ_AXA_SBUR_LIVE || gId == MJ4_SBPN_REVG || gId == MJ4_EVO_SBTA)
     {
