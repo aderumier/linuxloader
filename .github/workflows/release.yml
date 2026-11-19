@@ -1,0 +1,114 @@
+name: 🎮 Release
+
+# A tag push (v*) builds both releases in one job and publishes them as that
+# tag's release: linuxloader-linux.tar.gz (Batocera v43, Linux) and
+# linuxloader-win32.zip (Windows). A manual run only builds them (artifacts,
+# no release). The release is marked Latest: releases/latest/download/<file>
+# always names the newest builds.
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: "Build and Release (Linux, Windows)"
+    # glibc 2.35, below Batocera v43's 2.40 (the Linux build's ceiling)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Version from Tag
+      if: startsWith(github.ref, 'refs/tags/v')
+      run: scripts/set-version.sh "${GITHUB_REF_NAME#v}"
+
+    - name: Cache APT packages
+      uses: actions/cache@v4
+      with:
+        path: /var/cache/apt/archives
+        key: ${{ runner.os }}-apt-${{ hashFiles('**/install-packages.sh') }}
+        restore-keys: |
+          ${{ runner.os }}-apt-
+
+    - name: Install Packages
+      run: scripts/appimage/install-packages.sh
+
+    - name: Build Deps
+      run: scripts/appimage/build-deps.sh
+
+    - name: Compile Build for Linux (Batocera)
+      shell: bash
+      run: |
+        scripts/linux/make-batocera.sh
+        cp linuxloader-batocera.tar.gz linuxloader-linux.tar.gz
+
+    # Arch's mingw-w64-gcc follows upstream GCC, as the desktop toolchain the
+    # port is tested with does (jammy's is GCC 10): the Windows build runs in
+    # an Arch container on the same runner. The workspace is streamed in and
+    # the zip out (no bind mount: under act this job is itself a container).
+    - name: Compile Build for Windows
+      shell: bash
+      run: |
+        set -euo pipefail
+        CID=$(docker run -d archlinux:latest sleep infinity)
+        trap 'docker rm -f "$CID" >/dev/null 2>&1 || true' EXIT
+        docker exec "$CID" mkdir -p /src
+        tar -cf - --exclude=./.git --exclude=./build-batocera --exclude=./linuxloader-batocera \
+            --exclude=./linuxloader-batocera.tar.gz --exclude=./linuxloader-linux.tar.gz \
+            . | docker exec -i "$CID" tar -xf - -C /src
+        docker exec -w /src "$CID" bash -c '
+          set -euo pipefail
+          pacman -Syu --noconfirm --needed cmake make zip mingw-w64-gcc
+          cmake -S . -B build-win32 -DCMAKE_TOOLCHAIN_FILE=mingw32.cmake
+          cmake --build build-win32 --parallel $(nproc)
+          cmake -S . -B build-win64 -DCMAKE_TOOLCHAIN_FILE=mingw64.cmake
+          cmake --build build-win64 --parallel $(nproc)
+          mkdir win-release
+          cp build-win32/linuxloader.exe win-release/
+          cp -r libs/win32/ll-deps win-release/
+          cp build-win64/linuxloader64.exe win-release/
+          cp -r libs/win64/ll-deps64 win-release/
+          # Marvel Contest of Champions, Nerf Arcade, Superbikes 3: their
+          # launchers and plugins, copied into the game folders (README)
+          mkdir win-release/mcoc win-release/nerf win-release/sb3
+          cp build-win64/mcoc2.exe build-win64/mcocwin.dll win-release/mcoc/
+          cp build-win64/Nerf.exe build-win64/nerfwin.dll win-release/nerf/
+          cp build-win32/fnfmega.exe build-win32/sb3win.dll win-release/sb3/
+          cp scripts/windows/setup-wheel.bat win-release/
+          cp README-windows.md win-release/README.md
+          cp scripts/windows/run-*.bat win-release/
+          cp scripts/windows/*-debug.ini win-release/
+          cp -r scripts/windows/examples win-release/
+          cd win-release
+          zip -qr ../linuxloader-win32.zip .
+        '
+        docker cp "$CID:/src/linuxloader-win32.zip" ./linuxloader-win32.zip
+        test -s linuxloader-win32.zip
+
+    - name: Upload artifacts
+      if: "!startsWith(github.ref, 'refs/tags/')"
+      uses: actions/upload-artifact@v4
+      with:
+        name: "release-builds"
+        path: |
+          linuxloader-linux.tar.gz
+          linuxloader-win32.zip
+
+    - name: Create Release
+      if: startsWith(github.ref, 'refs/tags/')
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        gh release create "$GITHUB_REF_NAME" \
+          --repo "$GITHUB_REPOSITORY" \
+          --title "$GITHUB_REF_NAME" \
+          --generate-notes \
+          --latest \
+          linuxloader-linux.tar.gz \
+          linuxloader-win32.zip
