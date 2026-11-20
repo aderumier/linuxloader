@@ -513,6 +513,40 @@ int frameScalePresent(int areaX, int areaY, int windowWidth, int windowHeight, i
     return 1;
 }
 
+void frameScaleBlackSides(int windowWidth, int windowHeight)
+{
+    int width = active ? renderWidth : windowWidth, height = active ? renderHeight : windowHeight;
+    GLint draw, box[4];
+    GLfloat clear[4];
+    GLboolean mask[4], scissor;
+
+    if (boxWidth <= 0.f || width <= 0 || height <= 0 || (long)width * aspectHeight <= (long)height * aspectWidth || !gl())
+        return;
+    int left = (int)(boxLeft * width + 0.5f), right = left + (int)(boxWidth * width + 0.5f);
+    glad_glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
+    glad_glGetIntegerv(GL_SCISSOR_BOX, box);
+    glad_glGetFloatv(GL_COLOR_CLEAR_VALUE, clear);
+    glad_glGetBooleanv(GL_COLOR_WRITEMASK, mask);
+    scissor = glad_glIsEnabled(GL_SCISSOR_TEST);
+    GLuint target = active ? gameFramebuffer : 0;
+    if ((GLuint)draw != target)
+        glad_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, target);
+    glad_glEnable(GL_SCISSOR_TEST);
+    glad_glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glad_glClearColor(0.f, 0.f, 0.f, 1.f);
+    glad_glScissor(0, 0, left, height);
+    glad_glClear(GL_COLOR_BUFFER_BIT);
+    glad_glScissor(right, 0, width - right, height);
+    glad_glClear(GL_COLOR_BUFFER_BIT);
+    if ((GLuint)draw != target)
+        glad_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, (GLuint)draw);
+    glad_glScissor(box[0], box[1], box[2], box[3]);
+    glad_glClearColor(clear[0], clear[1], clear[2], clear[3]);
+    glad_glColorMask(mask[0], mask[1], mask[2], mask[3]);
+    if (!scissor)
+        glad_glDisable(GL_SCISSOR_TEST);
+}
+
 int frameScaleWindowToGame(float *x, float *y)
 {
     float px, py;

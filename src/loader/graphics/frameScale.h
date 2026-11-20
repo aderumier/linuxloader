@@ -50,6 +50,10 @@ void frameScaleSetRotation(int quarterTurns);
 // are moved to the middle of the window at that shape.
 void frameScaleSetAspect(int width, int height);
 
+// Before the swap: the sides of the window beside that shape painted black
+// (a game clears them with its picture's own colour, or draws over them).
+void frameScaleBlackSides(int windowWidth, int windowHeight);
+
 // Games drawing several screens in one frame (Speed Driver's two seats side
 // by side): only x, y, width x height of the frame (from its bottom left) is
 // shown in the window. Scaling is on from the first swap the window is not
