@@ -299,6 +299,7 @@ static void frameBegin(int width, int height)
         return;
     int area[4] = {0, 0, width, height};
     drawableArea(&width, &height, area);
+    frameScaleBlackSides(width, height);
     if (rtCurrentGame()->frameDraw && area[2] > 0 && area[3] > 0)
         rtCurrentGame()->frameDraw(area[0], area[1], area[2], area[3]);
     if (width <= 0 || height <= 0 ||
@@ -448,6 +449,34 @@ void rtSdlGlSwapWindow(void (*real)(void *), void *window)
 #define GLUT_WINDOW_WIDTH 102
 #define GLUT_WINDOW_HEIGHT 103
 
+#ifdef _WIN32
+// The loader's glut bridge has no reshape callback, where these games set
+// the full-window viewport their 4:3 shape is taken from (frameAspect): GL's
+// first one, all of the window, stayed and stretched them. Set here, when
+// the window is made and at each change of its size.
+static void boxWindow(void)
+{
+    static void(__attribute__((cdecl)) * setViewport)(int, int, int, int);
+    static int lastWidth, lastHeight;
+    const RtGame *game = rtCurrentGame();
+    int width = 0, height = 0, area[4];
+
+    // (an override: the game's own file fits its picture, rtTt.c)
+    if (!game || !game->frameAspect[0] || game->override || !getConfig()->keepAspectRatio || !loadGl() ||
+        !drawableArea(&width, &height, area) || width <= 0 || height <= 0 ||
+        (width == lastWidth && height == lastHeight))
+        return;
+    if (!setViewport)
+        *(void **)&setViewport = frameScaleWrapper("glViewport");
+    if (!setViewport)
+        return;
+    lastWidth = width;
+    lastHeight = height;
+    setViewport(0, 0, width, height);
+    log_info("Raw Thrills: %d:%d picture in the %dx%d window", game->frameAspect[0], game->frameAspect[1], width, height);
+}
+#endif
+
 // Bound in place of the game's glutSwapBuffers import (see rtDump.c): the
 // loader's own glutSwapBuffers is its Lindbergh glut bridge.
 void rtGlutSwapBuffers(void)
@@ -459,6 +488,7 @@ void rtGlutSwapBuffers(void)
     glutGet = bridgeGlutGet;
     frameBegin(glutGet(GLUT_WINDOW_WIDTH), glutGet(GLUT_WINDOW_HEIGHT));
     bridgeGlutSwapBuffers();
+    boxWindow();
 #else
     static void (*real)(void);
     if (!real)
@@ -620,19 +650,19 @@ typedef struct
 static int (*setModeOrig)(int mode);
 static int (*windowOpenOrig)(int width, int height, int fullscreen);
 
-// The shape the game is drawn at (frameAspect), unless [Display]
-// KEEP_ASPECT_RATIO 0 stretches it: NULL then, and for the other games.
-static const uint8_t *g3Aspect;
-
-// The mode is the screen's size, or the game's shape at the screen's height.
+// The mode is the screen's size, or the game's shape (frameAspect) at the
+// screen's height: also with [Display] KEEP_ASPECT_RATIO 0, its viewport then
+// stretching it to the window (in a wide mode the game cuts its picture's top
+// and bottom).
 static int setMode(int mode)
 {
     int ret = setModeOrig(mode);
     RtModeEntry *entry = *(RtModeEntry **)(uintptr_t)videoGame->modePointer;
     int width = getConfig()->width, height = getConfig()->height;
+    const uint8_t *aspect = videoGame->frameAspect;
 
-    if (g3Aspect && height > 0 && width * g3Aspect[1] > height * g3Aspect[0])
-        width = (height * g3Aspect[0] / g3Aspect[1]) & ~1;
+    if (aspect[0] && height > 0 && width * aspect[1] > height * aspect[0])
+        width = (height * aspect[0] / aspect[1]) & ~1;
     if (ret >= 0 && entry && width > 0 && height > 0)
     {
         entry->width = width;
@@ -651,6 +681,7 @@ static int windowOpen(int width, int height, int fullscreen)
     {
 #ifdef _WIN32
         bridgeGlutFullScreen();
+        boxWindow();
 #else
         static void (*glutFullScreen)(void);
         if (!glutFullScreen)
@@ -667,10 +698,7 @@ static void installG3Video(const RtGame *game)
     videoGame = game;
     // It follows its window: its viewports keep its shape (frameScale.h).
     if (game->frameAspect[0] && getConfig()->keepAspectRatio)
-    {
-        g3Aspect = game->frameAspect;
-        frameScaleSetAspect(g3Aspect[0], g3Aspect[1]);
-    }
+        frameScaleSetAspect(game->frameAspect[0], game->frameAspect[1]);
     if (game->setModeSymbol)
     {
         setModeOrig = rtTrampoline(game->setModeSymbol, game->setModePrologue);
@@ -727,6 +755,16 @@ static int enterGameMode(void)
     const GameData *data = getGameData(getConfig()->crc32);
     int w = getConfig()->width, h = getConfig()->height;
 
+    // A 4:3 game (frameAspect: Big Buck Hunter Pro, Safari, SpongeBob
+    // Bowling): its full window viewports at that shape, in the middle of
+    // the window (frameScale.h), and the light gun border around that
+    // picture, as the guns aim at it. (Target: Terror Gold fits its picture
+    // itself: its override, rtTt.c.)
+    if (rtCurrentGame()->frameAspect[0] && !rtCurrentGame()->override && getConfig()->keepAspectRatio)
+    {
+        frameScaleSetAspect(rtCurrentGame()->frameAspect[0], rtCurrentGame()->frameAspect[1]);
+        frameScaleSetBoxBorder(1);
+    }
 #ifdef _WIN32
     // The game's glut is the loader's bridge (see graphics/glutBridge.c).
     if (w > 0 && h > 0)
@@ -734,6 +772,7 @@ static int enterGameMode(void)
     int window = bridgeGlutCreateWindow(data ? data->gameTitle : "Raw Thrills");
     if (getConfig()->fullscreen)
         bridgeGlutFullScreen();
+    boxWindow();
     return window;
 #else
     void (*initWindowSize)(int, int) = dlsym(RTLD_NEXT, "glutInitWindowSize");
@@ -742,15 +781,6 @@ static int enterGameMode(void)
 
     if (!createWindow)
         return 0;
-    // A 4:3 JAMMA gun game (frameAspect: Big Buck Hunter Pro, Safari): its
-    // full window viewports at that shape, in the middle of the window
-    // (frameScale.h), and the light gun border around that picture, as the
-    // guns aim at it. (Target: Terror Gold fits its picture itself.)
-    if (rtCurrentGame()->frameAspect[0] && rtCurrentGame()->jammaGunCount && getConfig()->keepAspectRatio)
-    {
-        frameScaleSetAspect(rtCurrentGame()->frameAspect[0], rtCurrentGame()->frameAspect[1]);
-        frameScaleSetBoxBorder(1);
-    }
     if (initWindowSize && w > 0 && h > 0)
         initWindowSize(w, h);
     int window = createWindow(data ? data->gameTitle : "Raw Thrills");
