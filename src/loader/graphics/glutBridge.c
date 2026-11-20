@@ -27,6 +27,9 @@
 #ifdef __linux__
 #include "../teamplay/teamplay.h"
 #endif
+#ifdef _WIN32
+#include "../rawthrills/rawthrills.h"
+#endif
 
 extern uint32_t gId;
 extern int gGrp;
@@ -93,6 +96,11 @@ void bridgeGlutMainLoopEvent(void)
 void bridgeGlutSwapBuffers(void)
 {
     EmulatorConfig *config = getConfig();
+#ifdef _WIN32
+    const int rawThrills = isRawThrillsGame();
+#else
+    const int rawThrills = 0;
+#endif
 
     if (gGrp == GROUP_OUTRUN || gGrp == GROUP_OUTRUN_TEST)
         pollEvents();
@@ -107,7 +115,9 @@ void bridgeGlutSwapBuffers(void)
 
     blitStretch();
 
-    if (config->borderEnabled && gId != GHOST_SQUAD_EVOLUTION_SBNJ)
+    // (the Raw Thrills games' is already in their frame, around their picture:
+    // rtFrame.c)
+    if (config->borderEnabled && gId != GHOST_SQUAD_EVOLUTION_SBNJ && !rawThrills)
         drawGameBorder(drawableW, drawableH, config->whiteBorderPercentage, config->blackBorderPercentage);
 
     overlayInit();
