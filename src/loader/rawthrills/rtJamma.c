@@ -600,9 +600,11 @@ int rtJammaPosition(JVSIO *io, int xChannel, int yChannel, float *x, float *y)
         return 1;
     }
 #endif
-    // The desktop pointer aims at the window; the evdev guns at the light
-    // gun border, around the picture when the frame scaling puts it there.
-    if (!(io == &desktop ? frameScaleWindowToGame(&px, &py) : frameScaleGunToGame(&px, &py)))
+    // The desktop pointer aims at the window, as the guns do without a light
+    // gun border (GUN4IR, a mouse); with one, they aim at it, around the
+    // picture when the frame scaling puts it there.
+    if (!(io == &desktop || !getConfig()->borderEnabled ? frameScaleWindowToGame(&px, &py)
+                                                        : frameScaleGunToGame(&px, &py)))
         return 0;
     *x = px;
     *y = py;
