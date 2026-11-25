@@ -57,6 +57,7 @@ jobs:
         cp scripts/windows/setup-wheel.bat win-release/
         cp README-windows.md win-release/README.md
         cp scripts/windows/run-*.bat win-release/
+        cp scripts/windows/*-debug.ini win-release/
         cp -r scripts/windows/examples win-release/
         cd win-release
         zip -r ../linuxloader-win32.zip .
