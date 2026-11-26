@@ -45,6 +45,8 @@ typedef struct
     int fishCoins[4];
     double fishCoinUntil[2]; // MuziBox's, PM3's coin
     unsigned robotsCoins; // Hero of Robots: coins still to pulse
+    int robotsCoinPhase;
+    uint16_t robotsHeld;  // Hero of Robots: the keys pressed since the board's last answer  // (the I/O board's answers left in this pulse: high, then low)
     unsigned csCoins[3]; // Crazy Shoot: each station's coins still to pulse
     double csCoinUntil[3];
     int fishCoinPending[4], fishCoinPhase[4]; // coins to give, a coin's input packets left (8..5 closed, 4..1 open)
