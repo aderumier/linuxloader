@@ -20,8 +20,8 @@ enum
     IGS_BINDER_BACK = 1 << 5,   // blue / Z / B: close, the hand kept
     IGS_BINDER_TAB = 1 << 6,    // lever / X / X (west): the next tab
     IGS_BINDER_SCAN = 1 << 7,   // Return / Start: the hand to the scanner, close
-    IGS_BINDER_CLEAR = 1 << 8,  // Backspace / Y (north): empty the hand
-    IGS_BINDER_TOGGLE = 1 << 9, // Tab / LB: open, close
+    IGS_BINDER_CLEAR = 1 << 8,  // Backspace / LB: empty the hand
+    IGS_BINDER_TOGGLE = 1 << 9, // Tab / Y (north): open, close
 };
 
 // The game's card table (media/localization/Card/QRCardRes.csv, from the
