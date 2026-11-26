@@ -301,8 +301,8 @@ static int opByte(IgsStm32 *s, uint8_t byte)
     return 0;
 }
 
-// Hero of Robots' I/O board (fish 7): the firmware relays the game's 12-byte
-// packets to it, after a 0x29 of its own (0x29, the lamps, their sum:
+// Hero of Robots' I/O board (fish 7): the firmware sends it the game's lamps
+// in 12-byte frames (0x29, the lamps, their sum:
 // IOBoard::MakeSendDataChecksum)
 // and its answers back (12 bytes: a header 0x2a, the keys, the others 0,
 // their sum: IOBoard::CheckRecvDataChecksum, GetKeyInData). The firmware
@@ -342,25 +342,35 @@ static int crazyShootByte(IgsStm32 *s, uint8_t byte)
     return 0;
 }
 
-// byte 3 << 8 (robotsSample's bits).
+// byte 3 << 8 (robotsSample's bits). The firmware's frames, 12 bytes: 0x29,
+// the ten lamp bytes, their sum with the 0x29 (found by it: a frame whose
+// sum is wrong was a lamp byte taken for its start, the next 0x29 tried).
 static int robotsByte(IgsStm32 *s, uint8_t byte)
 {
     uint8_t *rx = s->rx;
 
-    if (s->txCount < 2 && byte != 0x29)
+    if (s->txCount == 0 && byte != 0x29)
+        return 0;
+    s->opTx[s->txCount++] = byte;
+    if (s->txCount < 12)
+        return 0;
+    uint8_t sum = 0;
+    for (int i = 0; i < 11; i++)
+        sum += s->opTx[i];
+    if (sum != s->opTx[11])
     {
-        s->txCount = 0;
+        int k = 1;
+        while (k < 12 && s->opTx[k] != 0x29)
+            k++;
+        memmove(s->opTx, s->opTx + k, (size_t)(12 - k));
+        s->txCount = 12 - k;
         return 0;
     }
-    if (s->txCount < sizeof(s->opTx))
-        s->opTx[s->txCount] = byte;
-    if (++s->txCount < 13)
-        return 0;
     s->txCount = 0;
     if (s->trace >= 3)
-        printf("%s: I/O board packet %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x\n", s->name,
-               s->opTx[1], s->opTx[2], s->opTx[3], s->opTx[4], s->opTx[5], s->opTx[6], s->opTx[7], s->opTx[8],
-               s->opTx[9], s->opTx[10], s->opTx[11], s->opTx[12]);
+        printf("%s: I/O board lamps %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x\n", s->name, s->opTx[1],
+               s->opTx[2], s->opTx[3], s->opTx[4], s->opTx[5], s->opTx[6], s->opTx[7], s->opTx[8], s->opTx[9],
+               s->opTx[10]);
     uint8_t inputs[25];
     memcpy(inputs, s->inputs, sizeof(inputs));
     igsDebugBits(inputs, 16);
@@ -368,9 +378,27 @@ static int robotsByte(IgsStm32 *s, uint8_t byte)
     rx[0] = 0x2a;
     // (active high; the firmware also counts pulses of its own on byte 1
     // bits 0 to 2 and byte 2 bit 1, 0x100026f8, the game none of them)
+    // (a press since the last answer too: a tap between two questions)
+    inputs[0] |= (uint8_t)s->robotsHeld;
+    inputs[1] |= (uint8_t)(s->robotsHeld >> 8);
+    s->robotsHeld = 0;
     rx[1] = inputs[0] & 15;
     rx[2] = inputs[0] >> 4;
     rx[3] = inputs[1];
+    // a coin: byte 3 bit 5 in two answers, then clear in two (counted in
+    // answers, not time: the firmware asks a few times a second only, a
+    // timed pulse was missed between two questions on Windows)
+    if (!s->robotsCoinPhase && s->robotsCoins)
+    {
+        s->robotsCoins--;
+        s->robotsCoinPhase = 4;
+    }
+    if (s->robotsCoinPhase)
+    {
+        if (s->robotsCoinPhase > 2)
+            rx[3] |= 1u << 5;
+        s->robotsCoinPhase--;
+    }
     for (int i = 0; i < 11; i++)
         rx[11] += rx[i];
     s->rxCount = 12;
@@ -1283,7 +1311,6 @@ static void robotsSample(IgsStm32 *s)
     static int keysSet;
     JVSIO *io = getConfig()->inputMode == 2 ? getJVSIO() : desktopKeyboardState();
     uint32_t bits = 0;
-    struct timespec ts;
 
     if (!keysSet)
     {
@@ -1301,7 +1328,6 @@ static void robotsSample(IgsStm32 *s)
             bits |= 2u << shift;
         if ((player & (BUTTON_3 | BUTTON_LEFT | BUTTON_RIGHT)) ||
             desktopPlayerGamepadButton(p, SDL_GAMEPAD_BUTTON_WEST) ||
-            desktopPlayerGamepadButton(p, SDL_GAMEPAD_BUTTON_NORTH) ||
             desktopPlayerGamepadButton(p, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) ||
             desktopPlayerGamepadAxis(p, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 16000)
             bits |= 4u << shift;
@@ -1324,9 +1350,10 @@ static void robotsSample(IgsStm32 *s)
             binder |= IGS_BINDER_TAB;
         if ((player & BUTTON_START) || desktopPlayerGamepadButton(p, SDL_GAMEPAD_BUTTON_START))
             binder |= IGS_BINDER_SCAN;
-        if (desktopPlayerGamepadButton(p, SDL_GAMEPAD_BUTTON_NORTH))
-            binder |= IGS_BINDER_CLEAR;
+        // (Y the binder's, not the lever's)
         if (desktopPlayerGamepadButton(p, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER))
+            binder |= IGS_BINDER_CLEAR;
+        if (desktopPlayerGamepadButton(p, SDL_GAMEPAD_BUTTON_NORTH))
             binder |= IGS_BINDER_TOGGLE;
     }
     if (extra & 1) binder |= IGS_BINDER_TOGGLE;
@@ -1343,25 +1370,17 @@ static void robotsSample(IgsStm32 *s)
         bits |= 1u << 11;
     if (player & BUTTON_SERVICE)
         bits |= 1u << 12;
-    // each coin a 100 ms pulse, 100 ms apart
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    double now = ts.tv_sec + ts.tv_nsec / 1e9;
+    // the coins: pulsed by robotsByte, one per its answers
     for (int c = 0; c < 2; c++)
     {
         if (s->fishCoins[c] >= 0 && io->state.coinCount[c] != s->fishCoins[c])
             s->robotsCoins += (unsigned)(io->state.coinCount[c] - s->fishCoins[c]) & 0xff;
         s->fishCoins[c] = io->state.coinCount[c];
     }
-    if (now >= s->fishCoinUntil[0] + 0.1 && s->robotsCoins)
-    {
-        s->robotsCoins--;
-        s->fishCoinUntil[0] = now + 0.1;
-    }
-    if (now < s->fishCoinUntil[0])
-        bits |= 1u << 13;
     memset(s->inputs, 0, sizeof(s->inputs));
     s->inputs[0] = (uint8_t)bits;
     s->inputs[1] = (uint8_t)(bits >> 8);
+    s->robotsHeld |= (uint16_t)bits; // (until robotsByte's next answer)
 }
 
 // Crazy Shoot: three stations, each three cannons (shoot 1 to 3) and a coin
