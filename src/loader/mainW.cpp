@@ -158,6 +158,13 @@ int main(int argc, char *argv[], char *envp[])
 {
     // No log unless [System] DEBUG_MSGS is set.
     logSetMinLevel(LOG_OFF);
+    // A redirected stdout is block-buffered on Windows: LL_UNBUFFERED keeps
+    // the log's tail when the game crashes or is killed.
+    if (getenv("LL_UNBUFFERED"))
+    {
+        setvbuf(stdout, NULL, _IONBF, 0);
+        setvbuf(stderr, NULL, _IONBF, 0);
+    }
 
     char command[MAX_PATH_LENGTH] = {0};
     char originalDir[MAX_PATH_LENGTH] = {0};
