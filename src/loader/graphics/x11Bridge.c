@@ -976,8 +976,22 @@ int bridge_XEatData(Display *dpy, int n, int *read_all)
     return 0;
 }
 
-void bridge_XGetRequest(Display *dpy, int *request, void *request_ptr)
+// Xlib's request buffer: the extension wrappers (Pac-Man Chomp Mania's
+// static libXinerama, the extensions all being "present", see
+// bridgeXextFindDisplay) fill the request it returns, then _XReply answers.
+// A zeroed scratch request with its type and length, as Xlib makes it.
+void *bridge_XGetRequest(Display *dpy, unsigned char type, size_t len)
 {
+    static __thread unsigned char request[4096];
+    (void)dpy;
+    if (len < 4)
+        len = 4;
+    if (len > sizeof(request))
+        len = sizeof(request);
+    memset(request, 0, len);
+    request[0] = type;
+    *(unsigned short *)(request + 2) = (unsigned short)(len >> 2);
+    return request;
 }
 
 int bridge_XSend(Display *dpy, char *request, int extra, int async)
