@@ -20,7 +20,11 @@
 // button is Start); else the
 // gamepad's right stick, L2 and R2 (left, right), or a stick on ANALOGUE_3.
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
 #include <stdint.h>
+#include <string.h>
 #include <time.h>
 
 #include <SDL3/SDL_gamepad.h>
@@ -205,6 +209,21 @@ static int rioAnalogRead(int *move, int *tilt, int *c, int *d)
 
 void rtTbInstall(const RtGame *game)
 {
+#ifdef _WIN32
+    // Its PhysX scene simulates in a thread of its own
+    // (NX_SF_SIMULATE_SEPARATE_THREAD, scene flags 0x44): on Windows the
+    // scene then refuses its actors (createActor returns NULL, the game
+    // crashed on its ground plane). The scene simulates in the game's
+    // thread instead: "movl $0x44,-0x178(%ebp)" -> 0x40.
+    uint8_t *flags = (uint8_t *)0x0817c046;
+    static const uint8_t expected[] = {0xc7, 0x85, 0x88, 0xfe, 0xff, 0xff, 0x44};
+    DWORD old;
+    if (!memcmp(flags - 6, expected, sizeof(expected)) &&
+        VirtualProtect((void *)0x0817c000, 0x1000, PAGE_EXECUTE_READWRITE, &old))
+        *flags = 0x40;
+    else
+        log_warn("Tippin' Bloks: PhysX scene flags not found");
+#endif
     (void)game;
 #ifdef __linux__
     moveMapped = getConfig()->inputMode == 2 && evdevAxisController(&controllers, "ANALOGUE_1");
