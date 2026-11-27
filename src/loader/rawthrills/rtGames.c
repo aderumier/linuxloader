@@ -1994,6 +1994,17 @@ static const RtGame rtGames[] = {
         .rioSwitches = pmRioSwitches,
         .rioDesktopKeys = 1,
         .stubs = gaStubs,
+#ifdef _WIN32
+        // Its static SDL 1.2 drives X11 itself, extensions included (Xlib's
+        // request internals): on Windows sdl12-compat takes all of it, at
+        // the native functions the envelope's table names (the game does not
+        // call its exports).
+        .replacedLib = "libSDL-1.2.so.0",
+        .replacedLibPrefix = "SDL_",
+        .exportCells = 0x0836f3f0,
+        .exportTargets = 0x08372d8c,
+        .exportCount = 2949,
+#endif
         // "push %ebp; mov %esp,%ebp; sub $0x48,%esp"
         .orthoSymbol = "OGL_resize_window_ortho",
         .orthoPrologue = 6,

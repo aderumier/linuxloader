@@ -214,10 +214,50 @@ static void *glFront(const char *name)
 // points are stdcall: they get the loader's pure-GL passthroughs (the
 // __cdecl front onto glad, see glHooks.cpp), and for the rest the generic
 // fronts above. Never a raw entry point.
+// The game's blend state, as its own GL calls set it (see
+// sdl12GlSwapBuffers): GL_BLEND on, and its function.
+static int gameBlend = -1;
+static unsigned gameBlendSrc = 1, gameBlendDst = 0;
+static void (*glEnableReal)(unsigned), (*glDisableReal)(unsigned), (*glBlendFuncReal)(unsigned, unsigned);
+
+static void gameGlEnable(unsigned cap)
+{
+    if (cap == 0x0be2) // GL_BLEND
+        gameBlend = 1;
+    glEnableReal(cap);
+}
+
+static void gameGlDisable(unsigned cap)
+{
+    if (cap == 0x0be2)
+        gameBlend = 0;
+    glDisableReal(cap);
+}
+
+static void gameGlBlendFunc(unsigned src, unsigned dst)
+{
+    gameBlendSrc = src;
+    gameBlendDst = dst;
+    glBlendFuncReal(src, dst);
+}
+
 static void *rtGlImport(const char *name)
 {
     void *p = GLHooks_RealGlProc(name);
     return p ? p : glFront(name);
+}
+
+// The game's imports: its blend calls are tracked on the way.
+static void *rtGameGlImport(const char *name)
+{
+    void *p = rtGlImport(name);
+    if (!strcmp(name, "glEnable"))
+        return *(void **)&glEnableReal = p, (void *)gameGlEnable;
+    if (!strcmp(name, "glDisable"))
+        return *(void **)&glDisableReal = p, (void *)gameGlDisable;
+    if (!strcmp(name, "glBlendFunc"))
+        return *(void **)&glBlendFuncReal = p, (void *)gameGlBlendFunc;
+    return p;
 }
 
 // The GL names of glXGetProcAddress, as the imports get them (the loader's
@@ -281,7 +321,7 @@ static void *resolveImport(const char *name, const char *version)
     // loader's own bridges (graphicsBridge), which the resolver finds.
     if (name[0] == 'g' && name[1] == 'l' && name[2] != 'X' && !(name[2] == 'u' && name[3] == 't') &&
         strcmp(name, "glShaderSource"))
-        return rtGlImport(name);
+        return rtGameGlImport(name);
     return bridgeResolveSymbol(name);
 }
 
@@ -316,7 +356,7 @@ static void rebindImportsWindows(void)
             *slots[i] = (uint32_t)(uintptr_t)rtGlxGetProcAddress;
         // glX and glut stay the loader's bridges, as for a dump's imports.
         else if (isGlName(name) && strcmp(name, "glShaderSource"))
-            *slots[i] = (uint32_t)(uintptr_t)((next = rtOverride(name)) ? next : rtGlImport(name));
+            *slots[i] = (uint32_t)(uintptr_t)((next = rtOverride(name)) ? next : rtGameGlImport(name));
         else
         {
             next = rtOverride(name);
@@ -592,6 +632,27 @@ static void sdlGlSwapWindow(void *window)
     rtSdlGlSwapWindow(sdlGlSwapWindowReal, window);
 }
 
+// SDL 1.2's swap (Pac-Man Chomp Mania), through the same frame hook.
+static void (*sdl12GlSwapBuffersReal)(void);
+
+static void sdl12GlSwapCall(void *unused)
+{
+    (void)unused;
+    sdl12GlSwapBuffersReal();
+}
+
+static void sdl12GlSwapBuffers(void)
+{
+    rtSdlGlSwapWindow(sdl12GlSwapCall, NULL);
+    // GL_BLEND is found off after the game's start (it enables it once,
+    // then drew its transparent texels opaque) and the frame hook's present
+    // changes it: the game's own blend state is put back after each frame.
+    if (gameBlend >= 0 && glEnableReal && glDisableReal)
+        (gameBlend ? glEnableReal : glDisableReal)(0x0be2);
+    if (glBlendFuncReal)
+        glBlendFuncReal(gameBlendSrc, gameBlendDst);
+}
+
 // Number of dynamic symbols, from DT_HASH (nchain) or DT_GNU_HASH.
 static uint32_t dynSymCount(const rtElf32_Dyn *dyn)
 {
@@ -618,7 +679,10 @@ int rtReplaceLib(const RtGame *game)
 
     if (!game->replacedLib)
         return 0;
-    if (!strstr(game->replacedLib, "SDL2"))
+    // SDL 2 or SDL 1.2: their Windows stand-ins in ll-deps (sdl12-compat).
+    const char *dll = strstr(game->replacedLib, "SDL2") ? "SDL2.dll"
+                      : strstr(game->replacedLib, "SDL-1.2") ? "SDL.dll" : NULL;
+    if (!dll)
     {
         log_error("Raw Thrills: %s replacement not ported, the game may not start", game->replacedLib);
         return -1;
@@ -626,11 +690,11 @@ int rtReplaceLib(const RtGame *game)
     // The descriptor carries the Linux name; the Windows stand-in in ll-deps.
     if (!GetModuleFileNameA(NULL, exePath, MAX_PATH) || !(strchr(exePath, '\\')))
     {
-        log_error("Raw Thrills: cannot find the SDL2 stand-in");
+        log_error("Raw Thrills: cannot find the SDL stand-in");
         return -1;
     }
     *strrchr(exePath, '\\') = 0;
-    snprintf(libPath, sizeof(libPath), "%s\\ll-deps\\SDL2.dll", exePath);
+    snprintf(libPath, sizeof(libPath), "%s\\ll-deps\\%s", exePath, dll);
     if (!(lib = LoadLibraryA(libPath)))
     {
         log_error("Raw Thrills: cannot load %s", libPath);
@@ -682,6 +746,15 @@ int rtReplaceLib(const RtGame *game)
             sdlGlSwapWindowReal = target;
             target = (void *)sdlGlSwapWindow;
         }
+        // SDL 1.2's: the swap gets the frame hook, and the GL entry points
+        // the cdecl fronts onto the ICD (as glXGetProcAddress's).
+        else if (!strcmp(name, "SDL_GL_SwapBuffers"))
+        {
+            sdl12GlSwapBuffersReal = target;
+            target = (void *)sdl12GlSwapBuffers;
+        }
+        else if (!strcmp(name, "SDL_GL_GetProcAddress"))
+            target = (void *)rtGlxGetProcAddress;
         rtDetourAddress(sym->st_value, target);
         // Protected exports can be wrapper cells while the game calls the
         // native implementation directly (World's Largest Pac-Man, Space
@@ -690,6 +763,15 @@ int rtReplaceLib(const RtGame *game)
         void *native = lookup(name);
         if (native && (uint32_t)(uintptr_t)native != sym->st_value)
             rtDetourAddress((uint32_t)(uintptr_t)native, target);
+        // Or the envelope's own table of the cells' targets.
+        uint32_t cell = sym->st_value - game->exportCells;
+        if (game->exportTargets && sym->st_value >= game->exportCells && cell % 5 == 0 &&
+            cell / 5 < game->exportCount)
+        {
+            uint32_t to = ((const uint32_t *)(uintptr_t)game->exportTargets)[cell / 5];
+            if (to != sym->st_value && rtAddrInImage(to) && (!native || to != (uint32_t)(uintptr_t)native))
+                rtDetourAddress(to, target);
+        }
         replaced++;
     }
     log_info("Raw Thrills: %d %s functions sent to %s (%d not found)", replaced, game->replacedLibPrefix,
