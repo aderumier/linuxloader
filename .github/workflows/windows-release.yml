@@ -57,6 +57,9 @@ jobs:
         # Marvel Contest of Champions: copied into its game folder (README)
         mkdir win-release/mcoc
         cp build-win64/mcoc2.exe build-win64/mcocwin.dll win-release/mcoc/
+        # Superbikes 3: its launcher and plugins, in place of the dump's fnfmega.exe (README)
+        mkdir win-release/sb3
+        cp build-win32/fnfmega.exe build-win32/sb3win.dll win-release/sb3/
         cp scripts/windows/setup-wheel.bat win-release/
         cp README-windows.md win-release/README.md
         cp scripts/windows/run-*.bat win-release/
