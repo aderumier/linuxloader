@@ -17,11 +17,12 @@
 #include <sys/soundcard.h>
 #else
 // The Linux soundcard definitions the games were built against.
+// (fields in <sys/soundcard.h>'s order: the game reads them by offset)
 typedef struct
 {
+    int fragments;
     int fragstotal;
     int fragsize;
-    int fragments;
     int bytes;
 } audio_buf_info;
 typedef struct
@@ -166,8 +167,14 @@ static int dspStart(void)
     return 0;
 }
 
+// OSS takes any byte count, SDL whole sample frames: a write's partial
+// frame is kept for the next one (Target: Terror Gold writes 3 bytes).
+static uint8_t partialFrame[8];
+static int partialBytes;
+
 static void dspStop(void)
 {
+    partialBytes = 0;
     if (dspStream)
     {
         sdl3.DestroyAudioStream(dspStream);
@@ -311,10 +318,33 @@ ssize_t ossDspWrite(const void *buf, size_t count)
 {
     if (dspStart() != 0)
         return (ssize_t)count;
+    const uint8_t *data = buf;
+    size_t left = count;
+    int frame = SDL_AUDIO_FRAMESIZE(dspSpec);
+    if (frame <= 0 || frame > (int)sizeof(partialFrame))
+        frame = 1;
     while (queuedBytes() > bufferSize())
         sdl3.Delay(1);
-    if (!sdl3.PutAudioStreamData(dspStream, buf, (int)count))
+    if (partialBytes)
+    {
+        int take = frame - partialBytes;
+        if ((size_t)take > left)
+            take = (int)left;
+        memcpy(partialFrame + partialBytes, data, take);
+        partialBytes += take;
+        data += take;
+        left -= take;
+        if (partialBytes < frame)
+            return (ssize_t)count;
+        partialBytes = 0;
+        if (!sdl3.PutAudioStreamData(dspStream, partialFrame, frame))
+            return -1;
+    }
+    size_t whole = left - left % frame;
+    if (whole && !sdl3.PutAudioStreamData(dspStream, data, (int)whole))
         return -1;
+    partialBytes = (int)(left - whole);
+    memcpy(partialFrame, data + whole, partialBytes);
     writtenBytes += (long long)count;
     return (ssize_t)count;
 }
@@ -333,6 +363,7 @@ int ossDspIoctl(unsigned long request, void *arg)
     {
     case SNDCTL_DSP_RESET:
     case SNDCTL_DSP_SYNC:
+        partialBytes = 0;
         if (dspStream)
             sdl3.ClearAudioStream(dspStream);
         writtenBytes = reportedBytes = 0;
