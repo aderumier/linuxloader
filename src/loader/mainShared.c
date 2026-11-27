@@ -6,14 +6,9 @@
 #endif
 #undef __x86_64__
 
-#ifdef __linux__
-#include "rawthrills/rtGame.h"
+#if defined(__linux__) || defined(_WIN32)
 #include "namco/namcoEs1Game.h"
 #include "namco/namcoN2.h"
-#include "hostLinker.h"
-#include "globalvr/gvrGame.h"
-#include "itech/itechGame.h"
-#if defined(__linux__) || defined(_WIN32)
 #include "namco/namcoN2Game.h"
 #include "rawthrills/rtGame.h"
 #include "rawthrills/rtWinLaunch.h"
@@ -22,6 +17,14 @@
 #include "gaelco/gaelcoGame.h"
 #include "igs/igsGame.h"
 #endif
+#ifdef __linux__
+#include "hostLinker.h"
+#include "globalvr/gvrGame.h"
+#include "itech/itechGame.h"
+#include "cecropia/cecropiaGame.h"
+#include "cosmodog/cosmodogGame.h"
+#include "paokai/paokaiGame.h"
+#include "byoyoyo/byoyoyoGame.h"
 #endif
 #include <ctype.h>
 #include <libgen.h>
@@ -38,6 +41,7 @@
 #include "config/configIni.h"
 #include "input/evdevInput.h"
 #include "input/controlIniGen.h"
+#include "input/wheelSetup.h"
 #include "input/sdlInput.h"
 #include "log/log.h"
 #include "mainShared.h"
@@ -92,12 +96,15 @@ char *games[] = {"a.elf",
                  "n_gun_station_rel_opt_es1", // Namco ES1 (Gundam: Senjo no Kizuna)
                  "main",           // Namco N2 (Wangan Midnight Maximum Tune 3)
                  "WMN4r",          // Namco ES1 (Wangan Midnight Maximum Tune 4)
+                 "WMN5r",          // Namco ES1 (Wangan Midnight Maximum Tune 5DX+)
                  "hlds_amd",       // Namco N2 (Counter Strike NEO, GoldSrc HLDS)
                  "med_pball",      // Teamplay (Crossfire Maximum Paintball)
                  "pt2s_g11",       // Teamplay (Police Trainer 2)
                  "trek",           // Teamplay (Star Trek: Voyager)
                  "armyops-bin",    // Global VR (America's Army)
                  "tuxracer",       // Roxor (Tux Racer)
+                 "tr",             // FreeBSD (Temple Run)
+                 "seawolf",        // FreeBSD (Sea Wolf: The Next Mission)
                  "decaf_Linux",    // Cecropia (The Act)
                  "GoldCaptain",    // IGS (Gold Captain)
                  "sship",          // IGS (Pirate Revenge)
@@ -217,12 +224,15 @@ uint32_t cleanElfCRC32[] = {
     0x509A97C4, // Namco N2  | WMMT3DX+ main (W3P100-1-NA-DAT0-B02)
     0x66136EE9, // Namco ES1 | Tank! Tank! Tank! n_tank_release (rev 1.03.14)
     0xF251B573, // Namco ES1 | Wangan Midnight Maximum Tune 4 WMN4r (rev 1.10.18)
+    0x3F5AB62B, // Namco ES1 | Wangan Midnight Maximum Tune 5DX+ WMN5r (export 2.20.02)
     0x84777366, // Namco ES1 | Gundam: Senjo no Kizuna n_gun_station_rel_opt_es1 (REV3.57.07)
     0xC2AFF8D4, // Teamplay  | Crossfire Maximum Paintball med_pball
     0xDF39B8C7, // Teamplay  | Star Trek: Voyager trek (src-e4)
     0x210F3077, // Global VR | Puck Off game (v0710240921)
     0x1492D7CD, // Global VR | America's Army armyops-bin (1.0.1.082)
     0x4DF577F6, // Roxor     | Tux Racer tuxracer (4.1 ARCADE)
+    0xDA1D3457, // FreeBSD   | Temple Run tr (1.8.3-R)
+    0x82854F05, // FreeBSD   | Sea Wolf: The Next Mission seawolf
     0xE98156F6, // Cecropia  | The Act decaf_Linux (release009g)
     0xD05B6728, // IGS       | Gold Captain GoldCaptain (E2000 v1 e65, libcasmcard by name)
     0x16F1257A, // IGS       | Pirate Revenge sship (M-101CN, libcasmcard by name)
@@ -341,6 +351,18 @@ int lookupCrcTable(uint32_t crc)
         if (cleanElfCRC32[x] == crc)
             return 1;
     }
+    // The other systems' games: their tables list the dumps they support.
+#if defined(__linux__) || defined(_WIN32)
+    if (rtGetGameByFileCrc(crc) || namcoEs1GetGameByFileCrc(crc) || namcoN2GetGameByFileCrc(crc) ||
+        teamplayGetGameByFileCrc(crc) || roxorGetGameByFileCrc(crc) || gaelcoGetGameByFileCrc(crc) ||
+        igsGetGameByFileCrc(crc))
+        return 1;
+#endif
+#ifdef __linux__
+    if (gvrGetGameByFileCrc(crc) || itechGetGameByFileCrc(crc) || cecropiaGetGameByFileCrc(crc) ||
+        cosmodogGetGameByFileCrc(crc) || paokaiGetGameByFileCrc(crc) || byoyoyoGetGameByFileCrc(crc))
+        return 1;
+#endif
     return 0;
 }
 
@@ -422,7 +444,7 @@ static const char *findGameElf(void)
         found++;
     }
 
-#ifdef __linux__
+#if defined(__linux__) || defined(_WIN32)
     for (int i = 0; found > 1 && games[i] && strcmp(games[i], "END") != 0; i++)
     {
         uint32_t crc;
@@ -446,6 +468,10 @@ void isCleanElf(char *command)
     char elfName[256];
     strncpy(elfName, command, length);
     elfName[length] = '\0';
+    // A program run with its arguments (a Teamplay sound
+    // daemon, "stvsnd /data/stv/arom/"): the file is the first word.
+    if (!fileExists(elfName) && strchr(elfName, ' '))
+        *strchr(elfName, ' ') = '\0';
 
     if (dirExists(elfName))
     {
@@ -457,6 +483,7 @@ void isCleanElf(char *command)
         return;
 
     elfCrc = elfCrc ^ 0xFFFFFFFF;
+    log_info("ELF file CRC32: %08x", elfCrc);
     if (!lookupCrcTable(elfCrc))
     {
         printf("\033[1;31m");
@@ -551,6 +578,7 @@ void printUsage(char *programName)
     printf("  --list-controllers | -l  Lists available controllers and inputs for EVDEV.\n");
 #endif
     printf("  --list-guids       | -lg Lists available SDL controllers GUIDs.\n");
+    printf("  --setup-wheel            Finds a wheel's axes and force direction, for all the games.\n");
     printf("  --version          | -v  Displays the version of the loader and team's names\n");
     printf("  --help             | -h  Displays this usage text\n");
     printf("  --config           | -c  Specifies configuration ini file path\n");
@@ -886,6 +914,12 @@ int parseArgs(int argc, char *argv[], char *command, char *originalDir, char *ga
     if (argc > 1 && (strcmp(argv[1], "--list-guids") == 0 || strcmp(argv[1], "-lg") == 0))
     {
         listSdlControllers();
+        return PARSE_ARGS_HELP;
+    }
+
+    if (argc > 1 && strcmp(argv[1], "--setup-wheel") == 0)
+    {
+        wheelSetupRun();
         return PARSE_ARGS_HELP;
     }
 
@@ -1256,12 +1290,27 @@ int parseArgs(int argc, char *argv[], char *command, char *originalDir, char *ga
             return EXIT_FAILURE;
         }
 
+#ifdef _WIN32
+        // A game on its own Unity Windows launcher: started from here, with
+        // the same settings file.
+        int launched = rtWinLauncherHandoff(passedGamePath, resolvedConfigPath);
+        if (launched >= 0)
+            return launched;
+#endif
+
         chdir(passedGamePath);
 
         if (commandOnlyElf)
         {
             strncpy(gameELF, forcedGamePath, MAX_PATH_LENGTH);
-            if (!fileExists(gameELF))
+            // A program with its arguments ("stvsnd /data/stv/arom/", a
+            // Teamplay sound daemon): the file is the first word.
+            char programOnly[MAX_PATH_LENGTH];
+            snprintf(programOnly, sizeof(programOnly), "%s", gameELF);
+            char *space = strchr(programOnly, ' ');
+            if (space)
+                *space = '\0';
+            if (!fileExists(programOnly))
             {
                 log_fatal("Program '%s' not found in %s\n", gameELF, passedGamePath);
                 return EXIT_FAILURE;
@@ -1363,6 +1412,20 @@ int parseArgs(int argc, char *argv[], char *command, char *originalDir, char *ga
     {
         strcat(command, " ");
         strcat(command, igs->arguments);
+    }
+#else
+    // The game runs in the loader's process (mainW.cpp splits the path at
+    // its first space): the cabinet's command line goes to its argv.
+    namcoEs1PrepareCommand(gameELF, MAX_PATH_LENGTH, elfCrc);
+    namcoN2PrepareCommand(gameELF, MAX_PATH_LENGTH, elfCrc);
+    // The IGS games' (Speed Driver 3's firmware script sizes).
+    {
+        const IgsGame *igs = igsGetGameByFileCrc(elfCrc);
+        if (igs && igs->arguments && strlen(gameELF) + strlen(igs->arguments) + 2 <= MAX_PATH_LENGTH)
+        {
+            strcat(gameELF, " ");
+            strcat(gameELF, igs->arguments);
+        }
     }
 #endif
 
