@@ -45,6 +45,8 @@ extern "C"
     snd_pcm_sframes_t shared_snd_pcm_writei(snd_pcm_t *pcm, const void *buffer, unsigned long size);
     int shared_snd_pcm_avail_update(snd_pcm_t *pcm);
     int shared_snd_pcm_state(snd_pcm_t *pcm);
+    const char *shared_snd_pcm_name(snd_pcm_t *pcm);
+    const char *shared_snd_pcm_state_name(int state);
     int shared_snd_pcm_format_width(int format);
     const char *shared_snd_strerror(int errnum);
 
