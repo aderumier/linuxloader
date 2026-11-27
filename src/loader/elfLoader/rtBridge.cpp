@@ -1298,7 +1298,9 @@ namespace RtBridge
 
     // ------------------------------------------------------------------
     // NxCooking: the library's own entry, its functions come from the
-    // cabinet's libNxCooking.so the loader loads as a native ELF.
+    // cabinet's libNxCooking.so the loader loads as a native ELF. Only when
+    // no library exports it: Tippin' Bloks' libPhysXLoader.so.1 does (its
+    // cooking library, used from a static constructor).
 
     int bridgeNxGetCookingLib(void)
     {
@@ -2532,7 +2534,7 @@ namespace RtBridge
         MAP_FALLBACK("theora_encode_tables", bridgeTheoraEncodeTables);
         MAP_FALLBACK("theora_clear", bridgeTheoraClear);
 
-        MAP("NxGetCookingLib", bridgeNxGetCookingLib);
+        MAP_FALLBACK("NxGetCookingLib", bridgeNxGetCookingLib);
     }
 } // namespace RtBridge
 
