@@ -38,6 +38,17 @@ linuxloader\
   run-tc.bat        games\Tokyo Cop\
   run-rr.bat        games\Ring Riders\ (the whole disk)
   run-gctr.bat      games\Gaelco Championship Tuning Race\ (the whole disk)
+  run-ttg.bat       games\Target - Terror Gold\
+  run-wof.bat       games\Wheel of Fortune\
+  run-dond.bat      games\Deal or No Deal\
+  run-donddlx.bat   games\Deal or No Deal Deluxe\
+  run-dondlxuk.bat  games\Deal or No Deal Deluxe UK\
+  run-galaga.bat    games\Galaga Assault\
+  run-pmcm.bat      games\Pac-Man Chomp Mania\
+  run-wlpm.bat      games\World's Largest Pac-Man\
+  run-pinkpanther.bat games\Pink Panther Jewel Heist\
+  run-tippin.bat    games\Tippin Bloks\
+  run-bbhpro.bat    games\Big Buck Hunter Pro\
   run-sb3.bat       games\Super Bikes 3\ (with sb3\fnfmega.exe, sb3win.dll)
   examples\linuxloader.ini, jp.ini
 ```
