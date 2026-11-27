@@ -237,6 +237,12 @@ void SymbolResolver::InitSearchPaths(const std::string &libraryPathParam, const 
             m_LibrarySearchPaths.push_back(phLibDir);
             log_info("Added library search path (Primeval Hunt lib dir): %s", phLibDir.c_str());
 
+            // The Raw Thrills g3 games' Ogg libraries (Deal or No Deal,
+            // full version names: see the search below).
+            std::string oggLibDir = gameDir.substr(0, lastSlash) + "\\ogglibs";
+            m_LibrarySearchPaths.push_back(oggLibDir);
+            log_info("Added library search path (ogglibs dir): %s", oggLibDir.c_str());
+
         }
     }
     log_info("Initialized %zu library search paths", m_LibrarySearchPaths.size());
@@ -354,6 +360,27 @@ void SymbolResolver::LoadNeededLibrary(const std::string &linuxName)
             break;
         }
         testFile.close();
+    }
+
+    // A soname's file under its full version (libogg.so.0 as
+    // libogg.so.0.5.2), as ld.so's symlink would name it.
+    for (size_t i = 0; !found && i < m_LibrarySearchPaths.size(); i++)
+    {
+        WIN32_FIND_DATAA data;
+        std::string pattern = m_LibrarySearchPaths[i] + "\\" + targetName + ".*";
+        HANDLE h = FindFirstFileA(pattern.c_str(), &data);
+        if (h == INVALID_HANDLE_VALUE)
+            continue;
+        do
+        {
+            if (!(data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+            {
+                found = true;
+                fullPath = m_LibrarySearchPaths[i] + "\\" + data.cFileName;
+                log_info("Found library %s as %s", targetName.c_str(), fullPath.c_str());
+            }
+        } while (!found && FindNextFileA(h, &data));
+        FindClose(h);
     }
 
     if (!found)
