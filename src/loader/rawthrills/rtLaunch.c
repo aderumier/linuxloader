@@ -640,6 +640,7 @@ int rtPrepareElfCopy(const char *elfPath, char *out, size_t outSize, uint32_t fi
     {
         int patched;
         if (mkdirs(dir) != 0 || readFile(elfPath, &data, &len) != 0 ||
+            unwrapRockey(data, len, game) != 0 ||
             (patched = patchUndefinedSymbols(data, len)) < 0 || writeFile(copy, data, len) != 0)
         {
             log_error("Raw Thrills: cannot prepare a patched copy of %s in %s", elfPath, dir);
