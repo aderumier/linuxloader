@@ -8,6 +8,10 @@
 // camera (sb3Plugins.c), the cabinet's /pm, cabinet type 1.
 #include <string.h>
 #include <sys/stat.h>
+#ifdef _WIN32
+#include <direct.h>
+#define mkdir(path, mode) _mkdir(path)
+#endif
 #include "sb3.h"
 
 // Superbikes 3's cabinet: START2 is its brake switch, VIEW1 the view
