@@ -718,6 +718,19 @@ namespace RtBridge
         return r;
     }
 
+    // The guest's va_list is the i386 one, a pointer into its stack: MinGW's.
+    int bridgeVswprintf(uint32_t *s, size_t n, const uint32_t *fmt, va_list args)
+    {
+        return wide32Vsnprintf(s, n, fmt, args);
+    }
+
+    int bridgeVswprintfChk(uint32_t *s, size_t n, int flag, size_t destlen, const uint32_t *fmt, va_list args)
+    {
+        (void)flag;
+        (void)destlen;
+        return wide32Vsnprintf(s, n, fmt, args);
+    }
+
     int bridgeSwscanf(const uint32_t *s, const uint32_t *fmt, ...)
     {
         va_list args;
@@ -2455,6 +2468,8 @@ namespace RtBridge
         MAP("stpcpy", bridgeStpcpy);
         MAP("strtoull", bridgeStrtoull);
         MAP("swprintf", bridgeSwprintf);
+        MAP("vswprintf", bridgeVswprintf);
+        MAP("__vswprintf_chk", bridgeVswprintfChk);
         MAP("swscanf", bridgeSwscanf);
         MAP("syscall", bridgeSyscall);
         MAP("sysinfo", bridgeSysinfo);
