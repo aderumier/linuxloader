@@ -133,6 +133,30 @@ typedef struct
     uint8_t *data;
 } RtfsFile;
 
+// The file and its data are the game's to free (RTFS_LZWfclose): its
+// allocator's (on Windows the elfLoader's _aligned_malloc, see
+// MemoryManager::customMalloc), not the loader's CRT heap.
+static void *guestCalloc(size_t size)
+{
+#ifdef _WIN32
+    void *p = _aligned_malloc(size ? size : 1, 16);
+#else
+    void *p = malloc(size ? size : 1);
+#endif
+    if (p)
+        memset(p, 0, size ? size : 1);
+    return p;
+}
+
+static void guestFree(void *p)
+{
+#ifdef _WIN32
+    _aligned_free(p);
+#else
+    free(p);
+#endif
+}
+
 static RtfsFile *rtfsLzwFopen(const char *name, const char *mode)
 {
     char path[512];
@@ -149,14 +173,14 @@ static RtfsFile *rtfsLzwFopen(const char *name, const char *mode)
     fseek(f, 0, SEEK_END);
     size = ftell(f);
     fseek(f, 0, SEEK_SET);
-    file = calloc(1, sizeof(*file));
+    file = guestCalloc(sizeof(*file));
     if (file && size >= 0)
-        file->data = malloc(size ? size : 1);
+        file->data = guestCalloc(size);
     if (!file || !file->data || fread(file->data, 1, size, f) != (size_t)size)
     {
         if (file)
-            free(file->data);
-        free(file);
+            guestFree(file->data);
+        guestFree(file);
         fclose(f);
         return NULL;
     }
@@ -437,8 +461,21 @@ static void reshape(int width, int height)
 // then put back at the end of it, which on a bigger window left the picture
 // in its bottom left corner. Those are the window's picture, moved by as
 // much of it; the others are left as they are.
+static void installReshape(void);
+
 static void gameViewport(int x, int y, int width, int height)
 {
+#ifdef _WIN32
+    // The game's glutSetCursor is the bridge's own on Windows (the glut
+    // imports do not go through rtTtOverride): the reshape is installed at
+    // the first viewport instead.
+    static int installed;
+    if (!installed)
+    {
+        installed = 1;
+        installReshape();
+    }
+#endif
     int w = glutGetReal ? glutGetReal(GLUT_WINDOW_WIDTH) : 0, h = glutGetReal ? glutGetReal(GLUT_WINDOW_HEIGHT) : 0;
     const RtGame *game = rtCurrentGame();
 
