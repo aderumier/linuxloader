@@ -192,6 +192,11 @@ typedef struct RtGame
     // the system's copy instead (NULL: none).
     const char *replacedLib;
     const char *replacedLibPrefix;
+    // The envelope's protected exports: 5-byte cells from exportCells on,
+    // each resolved through exportTargets[(cell - exportCells) / 5] to the
+    // native function the game itself calls (Pac-Man Chomp Mania): a
+    // replaced function is detoured there too (0: none).
+    uint32_t exportCells, exportTargets, exportCount;
     // The game's .bss, captured with its runtime state (the envelope's own
     // data follows it): cleared, except what ld.so copies in (R_386_COPY).
     uint32_t bssStart, bssEnd;
