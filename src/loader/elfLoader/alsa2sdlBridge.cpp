@@ -43,6 +43,8 @@ namespace Alsa2SdlBridge
         MAP("snd_pcm_writei", shared_snd_pcm_writei);
         MAP("snd_pcm_avail_update", shared_snd_pcm_avail_update);
         MAP("snd_pcm_state", shared_snd_pcm_state);
+        MAP("snd_pcm_state_name", shared_snd_pcm_state_name);
+        MAP("snd_pcm_name", shared_snd_pcm_name);
         MAP("snd_pcm_format_width", shared_snd_pcm_format_width);
         MAP("snd_strerror", shared_snd_strerror);
 
