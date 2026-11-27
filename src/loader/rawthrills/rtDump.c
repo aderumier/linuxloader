@@ -362,7 +362,10 @@ static void rebindImportsWindows(void)
             next = rtOverride(name);
             if (!next)
                 next = rtWrapper(name);
-            if (!next || bypassPreloaded(name))
+            // GL names went above: "gl" here is glut's (bypassPreloaded
+            // took glutSwapBuffers, glutReshapeFunc, glutSetCursor for GL
+            // and left them to the bridge, the frame hooks unbound).
+            if (!next || (name[0] == 'X' && name[1] >= 'A' && name[1] <= 'Z'))
                 continue;
             *slots[i] = (uint32_t)(uintptr_t)next;
         }
