@@ -38,6 +38,7 @@ linuxloader\
   run-tc.bat        games\Tokyo Cop\
   run-rr.bat        games\Ring Riders\ (the whole disk)
   run-gctr.bat      games\Gaelco Championship Tuning Race\ (the whole disk)
+  run-sb3.bat       games\Super Bikes 3\ (with sb3\fnfmega.exe, sb3win.dll)
   examples\linuxloader.ini, jp.ini
 ```
 
@@ -248,6 +249,26 @@ XInput pads 1 and 2: the left stick or the D-pad, X light, Y medium, B heavy,
 A special, Start, Back a coin; pad 1's shoulders the volume. No webcam yet:
 on the scan screen, the stick left/right picks a champion and down opens the
 card binder. Esc or Alt+F4 quits.
+
+## Superbikes 3
+
+Its dump has Unity's 32-bit Windows player (2018.4.3f1) with a JConfig/BepInEx
+setup; the loader runs it with its own launcher and the cabinet's plugins
+instead. Copy this release's `sb3\fnfmega.exe` and `sb3\sb3win.dll` into the
+game's folder, over its `fnfmega.exe` (keep a copy if you want JConfig back);
+`winhttp.dll` (BepInEx) can stay, it is turned off.
+
+`run-sb3.bat` uses `linuxloader.ini` (`[Display]` `WIDTH`, `HEIGHT`,
+`FULLSCREEN`); the log is `sb3win.log` in the game's folder, Unity's in
+`%USERPROFILE%\AppData\LocalLow\Unknown Vendor\Unknown Unity Application`.
+The game draws with OpenGL.
+
+Keys: 5 coin, Enter or S start, the arrows ride (left/right lean, up the
+throttle, down the brake), V view, T music, F2 test, F1 service, Page Up/Down
+the volume. A wheel set up with `setup-wheel.bat` steers, throttles and brakes,
+with force feedback; else gamepad 1: the left stick or D-pad leans, RT
+throttles, LT brakes, Start or A starts, Back a coin, B view, Y music, the
+shoulders the volume. Esc or Alt+F4 quits.
 
 ## More
 

@@ -391,6 +391,40 @@ elseif(WIN32 OR MINGW OR CMAKE_C_COMPILER MATCHES "mingw")
         minhook xdiff -Wl,-Bstatic SDL3 SDL3_ttf SDL3_image FAudio freetype harfbuzz winpthread stdc++ gcc gcc_eh -Wl,-Bdynamic gdi32 winmm ole32 ws2_32 psapi usp10 rpcrt4 setupapi version imm32 hid delayimp iphlpapi
     )
 
+    # Superbikes 3 on the dump's Unity Windows player (32-bit,
+    # rawthrills/sb3/win): fnfmega.exe, the launcher in place of the dump's,
+    # and sb3win.dll, the cabinet's plugins (the Linux ones) and the hooks.
+    add_library(sb3win SHARED
+        src/loader/rawthrills/sb3/win/sb3Win.c
+        src/loader/rawthrills/sb3/win/sb3WinInput.c
+        src/loader/rawthrills/sb3/sb3.c
+        src/loader/rawthrills/sb3/sb3Mono.c
+        src/loader/rawthrills/sb3/sb3Plugins.c
+        src/loader/rawthrills/unity/unityRio.c
+        src/loader/rawthrills/unity/unityRio2.c
+        src/loader/rawthrills/unity/unityMono.c
+        src/loader/input/evdevFfb.c
+        src/loader/input/wheelSetup.c
+        src/loader/config/iniParser.c
+        src/minhook/src/buffer.c
+        src/minhook/src/hook.c
+        src/minhook/src/trampoline.c
+        src/minhook/src/hde/hde32.c)
+    set_target_properties(sb3win PROPERTIES PREFIX "" OUTPUT_NAME "sb3win")
+    target_compile_definitions(sb3win PRIVATE _WIN32_WINNT=0x0A00 WINVER=0x0A00)
+    target_include_directories(sb3win PRIVATE ${PROJECT_SOURCE_DIR}/src/minhook/include)
+    target_compile_options(sb3win PRIVATE -O2 -Wall -Wno-unused-parameter -Wno-unused-function -Wno-format-truncation)
+    # Every plugin entry point exported (Mono looks them up by name), the C
+    # runtime and winpthreads linked in.
+    target_link_options(sb3win PRIVATE -s -static -Wl,--export-all-symbols)
+    target_link_directories(sb3win PRIVATE "libs/win32")
+    target_link_libraries(sb3win -Wl,-Bstatic SDL3 -Wl,-Bdynamic gdi32 user32 shell32 ole32 oleaut32 uuid
+        setupapi hid imm32 version winmm cfgmgr32 advapi32)
+
+    add_executable(fnfmega WIN32 src/loader/rawthrills/sb3/win/sb3Launcher.c)
+    target_compile_options(fnfmega PRIVATE -O2 -Wall -municode)
+    target_link_options(fnfmega PRIVATE -s -static -municode)
+
 else()
     message(WARNING "Unknown platform, doing nothing. Please use Linux or MinGW.")
 endif()
