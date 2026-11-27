@@ -186,7 +186,7 @@ extern "C" {
     void bridgeXESetEventToWire(Display *dpy, void *event, void *xEvent);
     void bridgeXESetWireToEvent(Display *dpy, void *event, void *wire);
     int bridge_XEatData(Display *dpy, int n, int *read_all);
-    void bridge_XGetRequest(Display *dpy, int *request, void *request_ptr);
+    void *bridge_XGetRequest(Display *dpy, unsigned char type, size_t len);
     int bridge_XSend(Display *dpy, char *request, int extra, int async);
     int bridge_XRead(Display *dpy, char *buf, int len);
     int bridge_XReadPad(Display *dpy, char *buf, int len, int padlen);
