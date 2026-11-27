@@ -180,6 +180,10 @@ namespace FileSystemBridge
     size_t bridgeWritev(int fd, const struct iovec *iov, int iovcnt);
     ssize_t bridgeReadv(int fd, const struct iovec *iov, int iovcnt);
     int bridgeDup(int fd);
+    // POSIX AIO (librt), done at once: glibc's i386 struct aiocb.
+    int bridgeAioRead(void *aiocb);
+    int bridgeAioError(const void *aiocb);
+    int bridgeAioSuspend(const void *const list[], int count, const void *timeout);
     extern "C" int bridgeFsync(int fd);
     extern "C" int bridgeFdatasync(int fd);
     extern "C" void bridgeSync(void);
