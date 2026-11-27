@@ -143,9 +143,20 @@ int PthreadEmu::pthreadSetSpecific(uint32_t key, const void* value) {
     
     EnterCriticalSection(&s_tls_lock);
     
+    // A key this process never created: a memory dump's (World's Largest
+    // Pac-Man's SDL keeps the key its original process made, 1, and never
+    // creates it again; glibc takes it, and the game's error path for a
+    // failed set recursed into itself). It is created here, in place;
+    // pthread_key_create skips it from then on.
     if (!s_tls_keys[key].in_use) {
-        LeaveCriticalSection(&s_tls_lock);
-        return LINUX_EINVAL;
+        DWORD created = TlsAlloc();
+        if (created == TLS_OUT_OF_INDEXES) {
+            LeaveCriticalSection(&s_tls_lock);
+            return LINUX_EINVAL;
+        }
+        s_tls_keys[key].win_tls_index = created;
+        s_tls_keys[key].destructor = NULL;
+        s_tls_keys[key].in_use = true;
     }
     
     DWORD win_index = s_tls_keys[key].win_tls_index;
