@@ -67,10 +67,10 @@ LONG CALLBACK myVectoredHandler(PEXCEPTION_POINTERS ExceptionInfo)
                 }
             }
             // Deal or No Deal's parallel port panel: in %dx,%al / out %al,%dx
-            // (a privileged instruction) on 0x378..0x37a. Two bytes.
+            // (a privileged instruction) on 0x378..0x37a. One byte.
             else if ((pint[0] == 0xEC || pint[0] == 0xEE) &&
                      rtDondPortIo(pint[0] == 0xEC, (uint16_t)(ctx->Edx & 0xFFFF), (uint32_t *)&ctx->Eax)) {
-                ctx->Eip += 2;
+                ctx->Eip += 1;
                 return EXCEPTION_CONTINUE_EXECUTION;
             }
         }
@@ -177,6 +177,9 @@ int main(int argc, char *argv[], char *envp[])
         return EXIT_SUCCESS;
     if (debugMessagesEnabled(configPath))
         logSetMinLevel(LOG_DEBUG);
+    // LL_TRACE: every bridged call the log traces (debugging).
+    if (getenv("LL_TRACE"))
+        logSetMinLevel(LOG_TRACE);
 
     char elfPath[MAX_PATH_LENGTH];
     char elfArgs[MAX_PATH_LENGTH] = "";
