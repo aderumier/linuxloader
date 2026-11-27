@@ -73,6 +73,12 @@ namespace FileSystemBridge
         MAP("writev", bridgeWritev);
         MAP("readv", bridgeReadv);
         MAP("dup", bridgeDup);
+        MAP("aio_read", bridgeAioRead);
+        MAP("aio_read64", bridgeAioRead);
+        MAP("aio_error", bridgeAioError);
+        MAP("aio_error64", bridgeAioError);
+        MAP("aio_suspend", bridgeAioSuspend);
+        MAP("aio_suspend64", bridgeAioSuspend);
 
         // file IO
         MAP("fsync", bridgeFsync);
@@ -227,6 +233,40 @@ namespace FileSystemBridge
                 break; // EOF
         }
         return total_read;
+    }
+
+    // glibc's i386 struct aiocb, the fields used: aio_fildes at 0, aio_buf
+    // at 12, aio_nbytes at 16, __error_code at 96, __return_value at 100,
+    // aio_offset at 104 (aio_read64's 64-bit one there too). Target: Terror
+    // Gold streams its files with aio_read then polls aio_error (EINPROGRESS
+    // 115, else done): the read is made at once.
+    int bridgeAioRead(void *aiocb)
+    {
+        uint8_t *cb = (uint8_t *)aiocb;
+        int fd = *(int *)(cb + 0);
+        void *buf = *(void **)(cb + 12);
+        size_t nbytes = *(size_t *)(cb + 16);
+        int64_t offset = *(int32_t *)(cb + 104);
+        int result = -1, error = 0;
+
+        if (_lseeki64(fd, offset, SEEK_SET) < 0 || (result = _read(fd, buf, (unsigned)nbytes)) < 0)
+            error = errno ? errno : 5; // EIO
+        *(int *)(cb + 96) = error;
+        *(int *)(cb + 100) = result;
+        return 0;
+    }
+
+    int bridgeAioError(const void *aiocb)
+    {
+        return *(const int *)((const uint8_t *)aiocb + 96);
+    }
+
+    int bridgeAioSuspend(const void *const list[], int count, const void *timeout)
+    {
+        (void)list;
+        (void)count;
+        (void)timeout;
+        return 0;
     }
 
     int bridgeDup(int fd)
