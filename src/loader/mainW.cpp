@@ -73,6 +73,23 @@ LONG CALLBACK myVectoredHandler(PEXCEPTION_POINTERS ExceptionInfo)
                 ctx->Eip += 1;
                 return EXCEPTION_CONTINUE_EXECUTION;
             }
+            // Any other port, as on Linux: writes dropped, reads all ones
+            // (Deal or No Deal writes 0x78 to port 0xff at boot, its
+            // dond_outp arguments swapped).
+            else if (exceptionCode == EXCEPTION_PRIV_INSTRUCTION) {
+                switch (pint[0]) {
+                case 0xEE: case 0xEF: // out %al/%eax,(%dx)
+                    ctx->Eip += 1;
+                    return EXCEPTION_CONTINUE_EXECUTION;
+                case 0xE6: case 0xE7: // out %al/%eax,$imm
+                    ctx->Eip += 2;
+                    return EXCEPTION_CONTINUE_EXECUTION;
+                case 0xEC: // in (%dx),%al
+                    ctx->Eax |= 0xff;
+                    ctx->Eip += 1;
+                    return EXCEPTION_CONTINUE_EXECUTION;
+                }
+            }
         }
     }
 
