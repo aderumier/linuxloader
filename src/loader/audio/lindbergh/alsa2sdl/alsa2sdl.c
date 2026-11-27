@@ -448,6 +448,20 @@ int shared_snd_pcm_state(snd_pcm_t *pcm)
     return SND_PCM_STATE_OPEN;
 }
 
+// The device's name (one device: "default") and a state's (alsa-lib's).
+const char *shared_snd_pcm_name(snd_pcm_t *pcm)
+{
+    (void)pcm;
+    return "default";
+}
+
+const char *shared_snd_pcm_state_name(int state)
+{
+    static const char *const names[] = {"OPEN", "SETUP", "PREPARED", "RUNNING", "XRUN",
+                                        "DRAINING", "PAUSED", "SUSPENDED", "DISCONNECTED"};
+    return state >= 0 && state < (int)(sizeof(names) / sizeof(names[0])) ? names[state] : NULL;
+}
+
 int shared_snd_pcm_format_width(int format)
 {
     switch (format)
