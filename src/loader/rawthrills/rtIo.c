@@ -344,6 +344,17 @@ static void gamepadDriving(JVSIO *io)
         io->state.inputSwitch[PLAYER_1] |= BUTTON_3;
 }
 
+// ioPad: the left stick's left and right as the d-pad's (the buttons are
+// desktopInput's). Not up and down: Pink Panther's are its volume buttons.
+static void gamepadStick(JVSIO *io)
+{
+    int x = desktopGamepadAxis(SDL_GAMEPAD_AXIS_LEFTX);
+    if (x < -16000)
+        io->state.inputSwitch[PLAYER_1] |= BUTTON_LEFT;
+    else if (x > 16000)
+        io->state.inputSwitch[PLAYER_1] |= BUTTON_RIGHT;
+}
+
 // Runs as one of the engine's I/O backends, once per frame inside InputLoop.
 static int ioLoopHook(int dt)
 {
@@ -355,6 +366,8 @@ static int ioLoopHook(int dt)
     int rawRange = gamepad ? 2 : currentGame->ioRawRange;
     if (gamepad)
         gamepadDriving(io);
+    else if (ioFromDesktop && currentGame->ioPad)
+        gamepadStick(io);
     // With evdev input, the desktop keys of ioDesktop games still work (the
     // operator's test and service keys on a gun-only setup).
     int desktopToo = !ioFromDesktop && currentGame->ioDesktop;
@@ -613,7 +626,7 @@ static void installEvdevInput(const RtGame *game)
 #else
     gunsFromIo = evdevInput;
 #endif
-    if (ioFromDesktop && game->ioGamepad)
+    if (ioFromDesktop && (game->ioGamepad || game->ioPad))
         desktopGamepadEnable();
     if (game->irGunActiveSymbol &&
         (rtDetour(game->irGunActiveSymbol, irGunActive) != 0 || rtDetour(game->irGunRawSymbols[0], irGunRaw) != 0 ||
