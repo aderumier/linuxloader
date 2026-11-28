@@ -663,6 +663,25 @@ static int desktopKeyState(const RtIoInput *in)
     return coinPulseState(&pulses[in->player], desktop->state.coinCount[in->player]);
 }
 
+// The first gamepad's left stick as player 1's joystick (rioDesktopKeys
+// games, from the desktop).
+static int padStickState(const RtIoInput *in)
+{
+    int x, y;
+    if (in->type != RT_IO_SWITCH || in->player != PLAYER_1)
+        return 0;
+    x = desktopGamepadAxis(SDL_GAMEPAD_AXIS_LEFTX);
+    y = desktopGamepadAxis(SDL_GAMEPAD_AXIS_LEFTY);
+    switch (in->source)
+    {
+    case BUTTON_LEFT: return x < -16000;
+    case BUTTON_RIGHT: return x > 16000;
+    case BUTTON_UP: return y < -16000;
+    case BUTTON_DOWN: return y > 16000;
+    }
+    return 0;
+}
+
 static int rioSwState(int sw)
 {
     int evdev = getConfig()->inputMode == 2;
@@ -673,7 +692,8 @@ static int rioSwState(int sw)
         return 0;
     for (const RtIoInput *in = currentGame->rioSwitches; in->type != RT_IO_END; in++)
         if (in->io == sw)
-            held |= rtIoSwitchState(in, io) | (evdev && currentGame->rioDesktopKeys && desktopKeyState(in));
+            held |= rtIoSwitchState(in, io) | (evdev && currentGame->rioDesktopKeys && desktopKeyState(in)) |
+                    (!evdev && currentGame->rioDesktopKeys && padStickState(in));
     if (held != rioHeld[sw] && (held || currentGame->rioTransitionCounts))
         rioCount[sw]++;
     rioHeld[sw] = held;
@@ -873,6 +893,12 @@ static void installRioInput(const RtGame *game)
     for (const RtIoInput *in = game->rioAnalogs; in && in->type != RT_IO_END; in++)
         if (in->type == RT_IO_PAD_AXIS && getConfig()->inputMode != 2)
             desktopGamepadEnable();
+#ifdef _WIN32
+    // Windows has no evdev: the desktop keys' games get the first gamepad
+    // too (desktopInput.c's map, the left stick as the d-pad: rioSwState).
+    if (game->rioDesktopKeys && getConfig()->inputMode != 2)
+        desktopGamepadEnable();
+#endif
     if (!game->rioEventSymbol || !game->ioLoopSymbol)
         return;
     *(void **)&rioEvent = rtSymbol(game->rioEventSymbol);
