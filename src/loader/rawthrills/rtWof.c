@@ -14,6 +14,8 @@
 #include <time.h>
 #ifndef _WIN32
 #include <unistd.h>
+#else
+#include <SDL3/SDL_gamepad.h>
 #endif
 
 #include "rawthrills.h"
@@ -52,8 +54,9 @@ static int dongleMemRead(void *handle, int offset, int length, void *buffer)
 // and works the spin's speed out from them. It turns from the left and right
 // arrows (P1 LEFT/RIGHT with evdev input, a pad's d-pad), slowly and
 // steadily, to move through the menus; from the mouse's horizontal moves
-// (analogue channel 1) and, with evdev input, from a stick on analogue
-// channel 3, as fast as it is pushed: those spin the wheel. The input is
+// (analogue channel 1), the Windows desktop gamepad's left stick, or, with
+// evdev input, a stick on analogue channel 3, as fast as it is pushed:
+// those spin the wheel. The input is
 // read on the game's main thread each frame (RIO_SampleInput, as the switches
 // are: the desktop keyboard's X connection is not shared between threads),
 // and handed to the spinner thread's reads through a counter.
@@ -95,15 +98,27 @@ static int sampleInput(void)
               ((io->state.inputSwitch[PLAYER_1] & BUTTON_LEFT) != 0);
     carry += dir * SPINNER_KEY_SPEED * dt;
 
+    float stick = 0.f;
+#ifdef _WIN32
+    // The spinner reads desktopInputState directly, so the RIO switch
+    // mapping cannot supply its analog movement. Keep the mouse on ADC1.
+    if (getConfig()->inputMode != 2)
+    {
+        int axis = desktopGamepadAxis(SDL_GAMEPAD_AXIS_LEFTX);
+        stick = axis / (axis < 0 ? 32768.f : 32767.f);
+    }
+    else
+#endif
     if (stickMapped && io->analogueMax > 0)
     {
         float half = io->analogueMax / 2.0f;
-        float d = (io->state.analogueChannel[ANALOGUE_3] - half) / half;
-        if (d > SPINNER_STICK_DEADZONE || d < -SPINNER_STICK_DEADZONE)
-        {
-            d = (d - (d > 0 ? SPINNER_STICK_DEADZONE : -SPINNER_STICK_DEADZONE)) / (1 - SPINNER_STICK_DEADZONE);
-            carry += (d > 1 ? 1 : d < -1 ? -1 : d) * SPINNER_STICK_MAX * dt;
-        }
+        stick = (io->state.analogueChannel[ANALOGUE_3] - half) / half;
+    }
+    if (stick > SPINNER_STICK_DEADZONE || stick < -SPINNER_STICK_DEADZONE)
+    {
+        stick = (stick - (stick > 0 ? SPINNER_STICK_DEADZONE : -SPINNER_STICK_DEADZONE)) /
+                (1 - SPINNER_STICK_DEADZONE);
+        carry += (stick > 1 ? 1 : stick < -1 ? -1 : stick) * SPINNER_STICK_MAX * dt;
     }
 
     int x = io->state.analogueChannel[ANALOGUE_1];

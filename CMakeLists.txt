@@ -423,7 +423,9 @@ elseif(WIN32 OR MINGW OR CMAKE_C_COMPILER MATCHES "mingw")
 
     add_executable(fnfmega WIN32 src/loader/rawthrills/sb3/win/sb3Launcher.c)
     target_compile_options(fnfmega PRIVATE -O2 -Wall -municode)
-    target_link_options(fnfmega PRIVATE -s -static -municode)
+    # Unity's 32-bit player needs the 4 GB address space on 64-bit Windows:
+    # track loading exhausts 2 GB even when the machine has free RAM.
+    target_link_options(fnfmega PRIVATE -s -static -municode -Wl,--large-address-aware)
 
 else()
     message(WARNING "Unknown platform, doing nothing. Please use Linux or MinGW.")
