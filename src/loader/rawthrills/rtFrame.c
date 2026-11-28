@@ -97,12 +97,24 @@ static int drawableArea(int *width, int *height, int area[4])
         if (hSdl)
             getWMInfo = (int (*)(void *, void *))GetProcAddress(hSdl, "SDL_GetWMInfo");
     }
-    if (!getWMInfo)
-        return 0;
     info.major = 1;
     info.minor = 2;
     info.patch = 0;
-    if (getWMInfo(&info, &info) != 1 || !info.window)
+    info.window = NULL;
+    if (getWMInfo && getWMInfo(&info, &info) != 1)
+        info.window = NULL;
+    // Else (an SDL 2 game, an SDL 1.2 sent to SDL.dll by rtDump.c's
+    // replacement, which the bridge does not list): the window of the GL
+    // context being drawn. Without a size the frame hook drew no bezel.
+    if (!info.window)
+    {
+        static HDC(WINAPI * currentDc)(void);
+        if (!currentDc)
+            *(void **)&currentDc = (void *)GetProcAddress(rtGlDll(), "wglGetCurrentDC");
+        HDC dc = currentDc ? currentDc() : NULL;
+        info.window = dc ? WindowFromDC(dc) : NULL;
+    }
+    if (!info.window)
         return 0;
     RECT rect;
     if (!GetClientRect(info.window, &rect))
