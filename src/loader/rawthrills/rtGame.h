@@ -260,6 +260,10 @@ typedef struct RtGame
     // On Windows, which has no evdev: feed ioInputs from the desktop keys and
     // the first SDL gamepad (a driving game: see rtIo.c), not the mouse.
     int ioGamepad;
+    // A gamepad on ioInputs, from the desktop too (not a driving game's: its
+    // buttons, the d-pad or the left stick as the joystick, see
+    // desktopInput.c's gamepadSwitches): Pink Panther.
+    int ioPad;
     // IR tracked guns (the cmgr camera manager): without the camera the
     // guns are inactive, and the tracking backend flags their slots
     // offscreen every frame. Answered from the loader's gun input instead
