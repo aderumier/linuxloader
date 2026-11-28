@@ -247,10 +247,22 @@ static void *rtGlImport(const char *name)
     return p ? p : glFront(name);
 }
 
+static unsigned (*dbgGetErrorReal)(void); // TEMP
+static unsigned dbgGetError(void)
+{
+    unsigned e = dbgGetErrorReal();
+    static int n;
+    if (e && n++ < 40)
+        fprintf(stderr, "GLERR %x\n", e);
+    return e;
+}
+
 // The game's imports: its blend calls are tracked on the way.
 static void *rtGameGlImport(const char *name)
 {
     void *p = rtGlImport(name);
+    if (getenv("LL_GLERR") && !strcmp(name, "glGetError"))
+        return *(void **)&dbgGetErrorReal = p, (void *)dbgGetError;
     if (!strcmp(name, "glEnable"))
         return *(void **)&glEnableReal = p, (void *)gameGlEnable;
     if (!strcmp(name, "glDisable"))
@@ -630,9 +642,23 @@ static void *sdlCreateWindow(const char *title, int x, int y, int w, int h, uint
 // And its swap gets the frame hook (window scaling, gun border).
 static void (*sdlGlSwapWindowReal)(void *);
 
+// GL_BLEND is found off after a game's start (Pac-Man Chomp Mania enables
+// it once, then drew its transparent texels opaque; Galaga Assault's and
+// World's Largest Pac-Man's text came out as white boxes) and the frame
+// hook's present changes it: the game's own blend state, tracked from its
+// GL imports, is put back after each frame.
+static void restoreGameBlend(void)
+{
+    if (gameBlend >= 0 && glEnableReal && glDisableReal)
+        (gameBlend ? glEnableReal : glDisableReal)(0x0be2);
+    if (glBlendFuncReal)
+        glBlendFuncReal(gameBlendSrc, gameBlendDst);
+}
+
 static void sdlGlSwapWindow(void *window)
 {
     rtSdlGlSwapWindow(sdlGlSwapWindowReal, window);
+    restoreGameBlend();
 }
 
 // SDL 1.2's swap (Pac-Man Chomp Mania), through the same frame hook.
@@ -647,13 +673,7 @@ static void sdl12GlSwapCall(void *unused)
 static void sdl12GlSwapBuffers(void)
 {
     rtSdlGlSwapWindow(sdl12GlSwapCall, NULL);
-    // GL_BLEND is found off after the game's start (it enables it once,
-    // then drew its transparent texels opaque) and the frame hook's present
-    // changes it: the game's own blend state is put back after each frame.
-    if (gameBlend >= 0 && glEnableReal && glDisableReal)
-        (gameBlend ? glEnableReal : glDisableReal)(0x0be2);
-    if (glBlendFuncReal)
-        glBlendFuncReal(gameBlendSrc, gameBlendDst);
+    restoreGameBlend();
 }
 
 // Number of dynamic symbols, from DT_HASH (nchain) or DT_GNU_HASH.
