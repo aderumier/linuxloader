@@ -281,6 +281,14 @@ with force feedback; else gamepad 1: the left stick or D-pad leans, RT
 throttles, LT brakes, Start or A starts, Back a coin, B view, Y music, the
 shoulders the volume. Esc or Alt+F4 quits.
 
+Wheel of Fortune: the gamepad's left stick spins the wheel (further means
+faster), D-pad left/right moves through menus, A or Start presses the cabinet's
+push button, and Back adds a coin. D-pad up/down controls volume.
+
+Deal or No Deal (all three versions): Back adds a coin, Start starts, the
+left stick moves the case-selection crosshair, A picks a case, X is Deal,
+B is No Deal, and Y is Double Deal. D-pad up/down controls volume.
+
 ## More
 
 See [docs/guide-windows.md](docs/guide-windows.md) for the other options and
