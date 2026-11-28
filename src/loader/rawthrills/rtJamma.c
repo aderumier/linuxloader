@@ -361,13 +361,14 @@ static void pollDesktopInput(void)
 {
     // The board's switches, from the QWERTY physical keys (the letter
     // virtual keys are the uppercase ASCII values).
-    desktopSwitch(PLAYER_1, BUTTON_START, HELD('1') || HELD('I'));
+    desktopSwitch(PLAYER_1, BUTTON_START, HELD('1') || HELD('I') || desktopGamepadButton(SDL_GAMEPAD_BUTTON_START));
     desktopSwitch(PLAYER_2, BUTTON_START, HELD('2') || HELD('O'));
-    desktopSwitch(PLAYER_1, BUTTON_SERVICE, HELD('P') || HELD(VK_F1));
-    desktopSwitch(SYSTEM, BUTTON_TEST, HELD(VK_F2));
-    desktopSwitch(PLAYER_1, BUTTON_UP, HELD(VK_UP));
-    desktopSwitch(PLAYER_1, BUTTON_DOWN, HELD(VK_DOWN));
-    desktopCoinHeld[0] = HELD('5') || HELD('U');
+    desktopSwitch(PLAYER_1, BUTTON_SERVICE, HELD('P') || HELD(VK_F1) ||
+                                         desktopGamepadButton(SDL_GAMEPAD_BUTTON_LEFT_STICK));
+    desktopSwitch(SYSTEM, BUTTON_TEST, HELD(VK_F2) || desktopGamepadButton(SDL_GAMEPAD_BUTTON_RIGHT_STICK));
+    desktopSwitch(PLAYER_1, BUTTON_UP, HELD(VK_UP) || desktopGamepadButton(SDL_GAMEPAD_BUTTON_DPAD_UP));
+    desktopSwitch(PLAYER_1, BUTTON_DOWN, HELD(VK_DOWN) || desktopGamepadButton(SDL_GAMEPAD_BUTTON_DPAD_DOWN));
+    desktopCoinHeld[0] = HELD('5') || HELD('U') || desktopGamepadButton(SDL_GAMEPAD_BUTTON_BACK);
     desktopCoinHeld[1] = HELD('6');
     // A game's own desktop keys (Deal or No Deal's panel): Enter, space, d,
     // n and b.
@@ -796,6 +797,12 @@ void rtInstallJamma(const RtGame *game)
     evdevInput = getConfig()->inputMode == 2;
     if (game->jammaTrackballX)
         desktopGamepadEnable();
+#ifdef _WIN32
+    // Deal or No Deal's panel reads the stick and face buttons itself;
+    // its board still needs Start, coins and the operator switches.
+    if (game->lptPanel && !evdevInput)
+        desktopGamepadEnable();
+#endif
     if (game->jammaGunCount)
         *(void **)&postEvent = rtSymbol(game->postEventSymbol);
     jammaPollOrig = rtTrampoline(game->jammaPollSymbol, game->jammaPollPrologue);

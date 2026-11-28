@@ -214,7 +214,9 @@ static uint32_t padButtons(void)
         {SDL_GAMEPAD_BUTTON_NORTH, DOND_DOUBLE_DEAL_BUTTON},
         {SDL_GAMEPAD_BUTTON_START, BUTTON_START},
     };
+#ifndef _WIN32
     static uint32_t last;
+#endif
     uint32_t held = 0;
 
     if (getConfig()->inputMode == 2)
@@ -222,10 +224,13 @@ static uint32_t padButtons(void)
     for (size_t i = 0; i < sizeof(map) / sizeof(map[0]); i++)
         if (desktopGamepadButton(map[i].button))
             held |= map[i].bit;
-    // Start is the board's switch, read before this (next poll's).
+    // Windows polls Start together with its keyboard state in rtJamma.c.
+    // The GLUT callback path on Linux needs this board switch update.
+#ifndef _WIN32
     if ((held ^ last) & BUTTON_START)
         rtJammaDesktopSwitch(PLAYER_1, BUTTON_START, (held & BUTTON_START) != 0);
     last = held;
+#endif
     return held & ~BUTTON_START;
 }
 
