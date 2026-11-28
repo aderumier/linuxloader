@@ -6,7 +6,10 @@
 #include <stdint.h>
 #include <string.h>
 
-#ifndef _WIN32
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#else
 #include <dlfcn.h>
 #endif
 
@@ -26,7 +29,6 @@ static int (*pollEventReal)(void *event);
 static void *softwareSurface, *surfaceWindow;
 static int surfaceWidth, surfaceHeight;
 
-#ifndef _WIN32
 // WLP has keyboard shortcuts that conflict with desktop cabinet controls.
 // Its own SDL keyboard API is blocked; desktopInputState() reads the keys
 // independently and continues to provide the cabinet mappings.
@@ -80,7 +82,6 @@ static void *getWindowSurface(void *window)
     }
     return softwareSurface;
 }
-#endif
 
 void rtWlpInstall(const RtGame *game)
 {
@@ -91,11 +92,13 @@ void rtWlpInstall(const RtGame *game)
     desktopGamepadEnableTwoPlayers();
     desktopKeyboardEnableTwoPlayers();
 #ifdef _WIN32
-    // The SDL 2 detours are not ported: its keyboard shortcuts stay.
-    (void)game;
-    log_warn("World's Largest Pac-Man: native keyboard events not blocked on Windows");
+    // Its SDL 2 is the loader's SDL2.dll (rtDump.c's replacement, already
+    // made): the same detours, at the native functions the game calls.
+    HMODULE lib = GetModuleHandleA("SDL2.dll");
+#define dlsym(h, n) ((void *)GetProcAddress((h), (n)))
 #else
     void *lib = dlopen(game->replacedLib, RTLD_NOW | RTLD_LOCAL);
+#endif
     if (!lib)
         return;
     getWindowSurfaceReal = dlsym(lib, "SDL_GetWindowSurface");
@@ -121,5 +124,7 @@ void rtWlpInstall(const RtGame *game)
         log_warn("World's Largest Pac-Man: cannot block native keyboard events");
     if (getWindowSurfaceReal && getWindowFlagsReal && getWindowSizeReal && createRGBSurfaceReal && freeSurfaceReal)
         rtDetour("SDL_GetWindowSurface", getWindowSurface);
+#ifdef _WIN32
+#undef dlsym
 #endif
 }
