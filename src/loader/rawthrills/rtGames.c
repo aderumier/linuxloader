@@ -1862,6 +1862,11 @@ static const RtGame rtGames[] = {
         .rotateFlag = 0x085a4f74,
         .monitorSize = 0x083313e8,
         .rioSwitches = gaRioSwitches,
+#ifdef _WIN32
+        // Windows has no evdev: the desktop keys and the first gamepad on
+        // its RIO switches (as Pac-Man Chomp Mania's).
+        .rioDesktopKeys = 1,
+#endif
         .stubs = gaStubs,
         // "push %ebp; mov %esp,%ebp; sub $0x58,%esp"
         .orthoSymbol = "set_ortho",
