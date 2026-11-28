@@ -2174,6 +2174,7 @@ static const RtGame rtGames[] = {
         .ioLoopPrologue = 6,
         .ioInputs = ppIoInputs,
         .ioDesktop = 1,
+        .ioPad = 1,
     },
     {
         .crc32 = ALIENS_ARMAGEDDON_RT,
