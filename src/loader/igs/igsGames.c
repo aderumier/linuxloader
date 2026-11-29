@@ -193,6 +193,25 @@ static const IgsGame games[] = {
         .songCharts = 0x083a1500,
     },
     {
+        // Percussion Master Plus (2006): as Percussion Master 2.
+        .crc32 = PERCUSSION_MASTER_PLUS_IGS,
+        .fileCrc32 = 0x851fa679,
+        // its SDL 1.2 linked in (its symbols exported, the calls its own):
+        // SDL_SetVideoMode, full screen at the screen's size, scaled
+        .setVideoMode = 0x08110820,
+        .frameWidth = 640,
+        .frameHeight = 480,
+        .a27Rom = "roms/pmplus_eprom.bin", // encrypted
+        .a27Crypt = {{0, 7, 10, 0xf3}, {0, 3, 14, 0xc0}, {0, 4, 5, 0x0c}, {1, 6, 9, 0xf7}, {0, 1, 2, 0x00}, {2, 13, 17, 0xfd}, {11, 12, 16, 0xef}, {0, 5, 11, 0xc0}},
+        .a27XorUpload = 0x1b4,
+        // (none dumped: Rock Fever 4's, the game's own xor table in it)
+        .a27InternalRom = "roms/pmplus_internal_rom.bin",
+        .a36PlxOpen = 0x0814f300,
+        .a36PlxBarMap = 0x0814f740,
+        .a36PlxDone = {0x0814ecf0, 0x0814ee00, 0x0814f460, 0x0814fce0},
+        .a36PlxDoorbell = 0x0808ef25,
+    },
+    {
         .crc32 = SPEED_DRIVER_2_IGS,
         .fileCrc32 = 0x8f4020d5,
         .dataDirs = {"/data", NULL},
