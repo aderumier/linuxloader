@@ -241,6 +241,8 @@ static volatile LONG rawMouseButtons[RAW_GUN_MICE];                     // DESKT
 static int rawGunPinned[RAW_GUN_PLAYERS] = {-1, -1};                    // by device name
 static int rawGunsByName;
 static volatile LONG rawGunsActive; // the listener is registered
+static volatile LONG rawLastMover = -1; // the mouse that moved last
+static int rawAimAbsolute[RAW_GUN_PLAYERS]; // this poll's aim is an absolute gun's
 static volatile LONG rawStartHeld[RAW_GUN_PLAYERS], rawStartPressed[RAW_GUN_PLAYERS];
 
 // LL_RAWGUN_TRACE: each report of each mouse to rawguns-trace.txt in the
@@ -327,10 +329,14 @@ static void rawGunInput(HRAWINPUT handle)
     }
     if (ri.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE)
     {
+        if (!rawMouseAbsolute[m] || rawMouseX[m] != ri.data.mouse.lLastX || rawMouseY[m] != ri.data.mouse.lLastY)
+            rawLastMover = m;
         rawMouseX[m] = ri.data.mouse.lLastX;
         rawMouseY[m] = ri.data.mouse.lLastY;
         rawMouseAbsolute[m] = 1;
     }
+    else if (ri.data.mouse.lLastX || ri.data.mouse.lLastY)
+        rawLastMover = m;
     static const struct
     {
         USHORT down, up;
@@ -534,11 +540,7 @@ static int rawGunOnScreen(int m, HWND window, int w, int h, float *px, float *py
 
 int desktopRawGunAbsolute(int player)
 {
-    int m;
-
-    if (!rawGunsActive || player < 0 || player >= RAW_GUN_PLAYERS || (m = rawGunMouse(player)) < 0)
-        return 0;
-    return rawMouseAbsolute[m] != 0;
+    return player >= 0 && player < RAW_GUN_PLAYERS && rawAimAbsolute[player];
 }
 
 // Both guns' aims and buttons, once both are known: player 1's on
@@ -578,6 +580,7 @@ static int rawGunsState(JVSIO *io, HWND window, int w, int h)
         {
             io->state.analogueChannel[ANALOGUE_1 + 2 * p] = 1 + (int)(px * (DESKTOP_ANALOGUE_MAX - 2));
             io->state.analogueChannel[ANALOGUE_2 + 2 * p] = 1 + (int)(py * (DESKTOP_ANALOGUE_MAX - 2));
+            rawAimAbsolute[p] = rawMouseAbsolute[mouse[p]] != 0;
         }
     }
     return 1;
@@ -597,6 +600,7 @@ static void desktopPointer(JVSIO *io)
     io->state.analogueChannel[ANALOGUE_3] = io->state.analogueChannel[ANALOGUE_4] = 0;
     pointerButtons = 0;
     pointerWindowWidth = pointerWindowHeight = 0;
+    rawAimAbsolute[0] = rawAimAbsolute[1] = 0;
     if (getConfig()->enableRawGuns)
         startRawGuns();
     window = GetForegroundWindow();
@@ -640,6 +644,10 @@ static void desktopPointer(JVSIO *io)
         return;
     io->state.analogueChannel[ANALOGUE_1] = 1 + (int)(px * (DESKTOP_ANALOGUE_MAX - 2));
     io->state.analogueChannel[ANALOGUE_2] = 1 + (int)(py * (DESKTOP_ANALOGUE_MAX - 2));
+    // One gun: the cursor is a light gun's when an absolute mouse moved it
+    // last, a mouse's otherwise.
+    LONG mover = rawLastMover;
+    rawAimAbsolute[0] = rawGunsActive && mover >= 0 && rawMouseAbsolute[mover];
 }
 
 // The loader's own SDL 3, statically linked (the game's SDL 1.2 is a
