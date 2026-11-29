@@ -303,13 +303,20 @@ B is No Deal, and Y is Double Deal. D-pad up/down controls volume.
 Copy this release's `nerf\Nerf.exe` and `nerf\nerfwin.dll` into the game
 folder, replacing its launcher. Keep the dump's Unity 2018.2.21f1 Windows
 `UnityPlayer.dll`, `MonoBleedingEdge\`, and `Nerf_Data\`. Start with
-`run-nerf.bat`; the loader log is `nerfwin.log` in the game folder.
+`run-nerf.bat`: `linuxloader.exe` sees the launcher in the game folder and
+starts it with the same settings file (Marvel's `mcoc2.exe` and Super Bikes
+3's `fnfmega.exe` start the same way). Its log is `nerfwin.log` in the game
+folder.
 
 The mouse aims player 1; left fires and right presses the shoulder button.
-5/6 add coins, 1/2 start, F2 opens test, F1 is service, and Page Up/Down
-controls volume. The first two gamepads move their aim with the left stick,
-A or RT fires, B presses the shoulder button, Start starts, and Back adds a
-coin. Esc or Alt+F4 exits. Nerf uses a 1920x1080 canvas for its aim and shots.
+With `[Input] ENABLE_RAW_GUNS=1` two light guns aim and fire for players 1
+and 2, chosen as for the other games (`PLAYER_1_GUN`, `PLAYER_2_GUN`), and
+`[Display] BORDER_ENABLED=1` draws the white border the Sinden guns track.
+Each player's fire also starts or joins them. 5/6 add coins, 1/2 start, F2
+opens test, F1 is service, and Page Up/Down controls volume. The first two
+gamepads move their aim with the left stick, A or RT fires, B presses the
+shoulder button, Start starts, and Back adds a coin. Esc or Alt+F4 exits.
+Nerf uses a 1920x1080 canvas for its aim and shots.
 
 ## MotoGP
 
@@ -327,7 +334,9 @@ the test menu. The numeric keypad is the cabinet's keypad.
 Aliens Armageddon, Ghostbusters Arcade, and Terminator Salvation use
 `run-aa.bat`, `run-gb.bat`, and `run-t4.bat`. Keep the complete dump, including
 its `hasp\` answers and game data. Mouse aims P1, left fires, right reloads
-or pumps, 5/6 add coins, and 1/2 start. F1 is service and F2 opens test.
+or pumps, 5/6 add coins, and 1/2 start. In Aliens Armageddon and Terminator
+Salvation each gun's trigger also starts or joins its player. F1 is service
+and F2 opens test.
 
 `run-dj.bat` starts Doodle Jump: the left/right arrows, mouse X, or gamepad
 left stick move the bar. 5 or Back adds a coin; 1, Space, A, or Start starts.
