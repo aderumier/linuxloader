@@ -138,7 +138,14 @@ PthreadMutexInternal* PthreadMapper::GetOrCreateMutex(void* linux_mutex) {
     PthreadMutexInternal* mutex = new PthreadMutexInternal;
     InitializeCriticalSection(&mutex->cs);
     InitializeConditionVariable(&mutex->available);
-    mutex->type = LINUX_PTHREAD_MUTEX_DEFAULT;
+    // A mutex first seen here was initialised statically: its kind is
+    // glibc's __kind (i386: __lock, __count, __owner, __kind), as
+    // PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP sets it (libstdc++'s static
+    // mutex, held over nested static initialisations: MotoGP).
+    int kind = ((const volatile int *)linux_mutex)[3];
+    mutex->type = kind == LINUX_PTHREAD_MUTEX_RECURSIVE || kind == LINUX_PTHREAD_MUTEX_ERRORCHECK
+                      ? kind
+                      : LINUX_PTHREAD_MUTEX_DEFAULT;
     mutex->owner_thread = 0;
     mutex->lock_count = 0;
     mutex->initialized = MUTEX_INIT_MAGIC;
