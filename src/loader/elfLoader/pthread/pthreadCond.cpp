@@ -112,6 +112,18 @@ int PthreadEmu::pthreadCondWait(void* cond, void* mutex) {
     
     if (!c || !m) return LINUX_EINVAL;
     
+    // Normal mutexes are gates protected by m->cs, rather than a held
+    // critical section. Serialize signal/broadcast with release-and-wait
+    // so a signal cannot be lost after releasing the caller's mutex.
+    if (m->type == LINUX_PTHREAD_MUTEX_NORMAL) {
+        EnterCriticalSection(&c->wait_guard);
+        pthreadMutexUnlock(mutex);
+        BOOL result = SleepConditionVariableCS(&c->cv, &c->wait_guard, INFINITE);
+        LeaveCriticalSection(&c->wait_guard);
+        pthreadMutexLock(mutex);
+        return result ? 0 : LINUX_EINVAL;
+    }
+
     // Save and clear lock state for recursive mutexes
     int saved_count = m->lock_count;
     // DWORD saved_owner = m->owner_thread;
@@ -140,6 +152,16 @@ int PthreadEmu::pthreadCondTimedwait(void* cond, void* mutex,
     
     DWORD timeout_ms = TimespecToMilliseconds(abstime);
     
+    if (m->type == LINUX_PTHREAD_MUTEX_NORMAL) {
+        EnterCriticalSection(&c->wait_guard);
+        pthreadMutexUnlock(mutex);
+        BOOL result = SleepConditionVariableCS(&c->cv, &c->wait_guard, timeout_ms);
+        DWORD error = result ? 0 : GetLastError();
+        LeaveCriticalSection(&c->wait_guard);
+        pthreadMutexLock(mutex);
+        return result ? 0 : error == ERROR_TIMEOUT ? LINUX_ETIMEDOUT : LINUX_EINVAL;
+    }
+
     // Save and clear lock state for recursive mutexes
     int saved_count = m->lock_count;
     // DWORD saved_owner = m->owner_thread;
@@ -170,7 +192,9 @@ int PthreadEmu::pthreadCondSignal(void* cond) {
     PthreadCondInternal* c = PthreadMapper::GetOrCreateCond(cond);
     if (!c) return LINUX_EINVAL;
     
+    EnterCriticalSection(&c->wait_guard);
     WakeConditionVariable(&c->cv);
+    LeaveCriticalSection(&c->wait_guard);
     return 0;
 }
 
@@ -180,6 +204,8 @@ int PthreadEmu::pthreadCondBroadcast(void* cond) {
     PthreadCondInternal* c = PthreadMapper::GetOrCreateCond(cond);
     if (!c) return LINUX_EINVAL;
     
+    EnterCriticalSection(&c->wait_guard);
     WakeAllConditionVariable(&c->cv);
+    LeaveCriticalSection(&c->wait_guard);
     return 0;
 }

@@ -1,24 +1,12 @@
-// Superbikes 3 on Windows: the dump's own Unity Windows player (2018.4.3f1,
-// Mono, 32-bit: UnityPlayer.dll, MonoBleedingEdge\), from the game's folder,
-// with the cabinet's plugins (see docs/superbikes3.md):
+// Raw Thrills Unity Windows runtime shared by Nerf Arcade (64-bit Unity
+// 2018.2.21f1) and Superbikes 3 (32-bit Unity 2018.4.3f1). Each uses its
+// dump's Windows player, this library as the cabinet plugins, and the
+// matching UnityGame module and Windows input backend.
 //
-//   fnfmega.exe   the launcher (sb3Launcher.c), in place of the dump's
-//                 (whose own loads JVSEmuSB3.dll): sb3WinMain below
-//   sb3win.dll    this library: the plugins and the hooks
-//
-// Before Unity starts, Mono is loaded and hooked: the game's plugins (rio,
-// RIO2, UnityNatives, the HASP library, wheel, WebCamCV) are mapped to this
-// library, one state for them all as linuxloader64.so is on Linux: the
-// Raw Thrills Unity base's RIO1 and RIO2 (unity/unityRio.c, unityRio2.c),
-// Mono's helpers (unityMono.c), the game's module (sb3/sb3.c, sb3Mono.c,
-// sb3Plugins.c); the dongle and the rest of libUnityNatives here (as
-// unityRt.c's), the input in sb3WinInput.c, the handlebar's motor through
-// input/evdevFfb.c's SDL haptics. BepInEx's doorstop (winhttp.dll in the
-// dump) is kept out: it brings the dump's JConfig plugin.
-//
-// The cabinet's paths the game uses (/pm, its udev rule) are mapped in the
-// kernel32 file calls Mono makes; the cabinet's commands it runs
-// (Process.Start) succeed as no-ops, reboot ends the game.
+// unityLauncher.c loads nerfwin.dll or sb3win.dll before UnityMain. Mono's
+// plugin maps, cabinet paths, locale and commands are hooked here. Nerf
+// uses Unity audio; Superbikes also remaps FMOD's Linux output selection.
+// The dump's BepInEx/Doorstop plugins stay disabled.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <stdarg.h>
@@ -29,11 +17,22 @@
 #include <string.h>
 #include <wchar.h>
 #include "MinHook.h"
-#include "../sb3.h"
+#include "../unity.h"
 #include "../../../config/iniParser.h"
 
+#ifdef UNITY_WIN_NERF
+extern const UnityGame nerfGame;
+const UnityGame *unityGame = &nerfGame;
+#define WIN_PLUGIN "nerfwin.dll"
+#define WIN_LOG "nerfwin.log"
+#define WIN_ENTRY nerfWinMain
+#else
 extern const UnityGame sb3Game;
 const UnityGame *unityGame = &sb3Game;
+#define WIN_PLUGIN "sb3win.dll"
+#define WIN_LOG "sb3win.log"
+#define WIN_ENTRY sb3WinMain
+#endif
 void *unityMonoHandle;
 static IniConfig *ini;
 // The loader's --controls (wheelSetup.c): none, controls.ini in the game's
@@ -89,7 +88,7 @@ const char *unityCabinetFile(const char *path)
     return NULL;
 }
 
-int sb3WinFocused(void)
+int unityWinFocused(void)
 {
     DWORD pid = 0;
     HWND w = GetForegroundWindow();
@@ -102,7 +101,7 @@ int sb3WinFocused(void)
 #define MONO_DLL "MonoBleedingEdge\\EmbedRuntime\\mono-2.0-bdwgc.dll"
 
 static const char *const plugins[] = {"rio", "librio", "RIO2", "libRIO2", "UnityNatives", "libUnityNatives",
-                                      "hasp_linux_23557", "libhasp_linux_23557", "wheel", "libwheel",
+                                      "hasp_linux_23557", "libhasp_linux_23557", "hasp_linux_23714", "libhasp_linux_23714", "wheel", "libwheel",
                                       "WebCamCV", "libWebCamCV"};
 
 static void (*dllmapInsert)(void *, const char *, const char *, const char *, const char *);
@@ -117,7 +116,7 @@ static void *jitInitVersion(const char *domain, const char *version)
     // The Linux build's libc calls (Sys_Linux): its system().
     dllmapInsert(NULL, "libc", "system", selfPath, "sb3LibcSystem");
     dllmapInsert(NULL, "libc", NULL, selfPath, NULL);
-    unityLog("Mono %s up: the game's plugins are sb3win.dll's\n", version ? version : "");
+    unityLog("Mono %s up: the game's plugins are %s\n", version ? version : "", WIN_PLUGIN);
     return d;
 }
 
@@ -522,7 +521,7 @@ static DWORD WINAPI quitWatch(void *arg)
     for (;;)
     {
         Sleep(50);
-        if (sb3WinFocused() && ((GetAsyncKeyState(VK_ESCAPE) & 0x8000) ||
+        if (unityWinFocused() && ((GetAsyncKeyState(VK_ESCAPE) & 0x8000) ||
                                 ((GetAsyncKeyState(VK_F4) & 0x8000) && (GetAsyncKeyState(VK_MENU) & 0x8000))))
         {
             unityLog("quit from the keyboard\n");
@@ -537,7 +536,7 @@ typedef int(WINAPI *UnityMainFn)(HINSTANCE, HINSTANCE, LPWSTR, int);
 
 // The launcher's entry: args are its command line after the program's name
 // ("-c <settings.ini>" first, the rest handed to Unity).
-EXPORT int sb3WinMain(HINSTANCE instance, const wchar_t *args, int show)
+EXPORT int WIN_ENTRY(HINSTANCE instance, const wchar_t *args, int show)
 {
     wchar_t unityArgs[4096], extra[512];
     char iniPath[MAX_PATH] = "", logPath[MAX_PATH], *slash;
@@ -549,7 +548,7 @@ EXPORT int sb3WinMain(HINSTANCE instance, const wchar_t *args, int show)
     GetModuleFileNameA(NULL, gameDir, sizeof(gameDir));
     if ((slash = strrchr(gameDir, '\\')))
         *slash = 0;
-    GetModuleFileNameA(GetModuleHandleA("sb3win.dll"), selfPath, sizeof(selfPath));
+    GetModuleFileNameA(GetModuleHandleA(WIN_PLUGIN), selfPath, sizeof(selfPath));
     SetCurrentDirectoryA(gameDir);
 
     while (*rest == L' ')
@@ -574,10 +573,10 @@ EXPORT int sb3WinMain(HINSTANCE instance, const wchar_t *args, int show)
         snprintf(iniPath, sizeof(iniPath), "%s\\linuxloader.ini", gameDir);
     ini = iniLoad(iniPath);
 
-    snprintf(logPath, sizeof(logPath), "%s\\sb3win.log", gameDir);
+    snprintf(logPath, sizeof(logPath), "%s\\%s", gameDir, WIN_LOG);
     freopen(logPath, "w", stderr);
     setvbuf(stderr, NULL, _IONBF, 0);
-    unityLog("Superbikes 3 on Windows, settings %s%s\n", iniPath, ini ? "" : " (none)");
+    unityLog("%s on Windows, settings %s%s\n", unityGame->name, iniPath, ini ? "" : " (none)");
 
     CreateDirectoryA("LocalData", NULL);
     CreateDirectoryA("LocalData\\system", NULL);
@@ -596,11 +595,13 @@ EXPORT int sb3WinMain(HINSTANCE instance, const wchar_t *args, int show)
     SetEnvironmentVariableW(L"DOORSTOP_DISABLE", L"TRUE");
     if (MH_Initialize() || !hookMono())
     {
-        MessageBoxA(NULL, "Unity's Windows Mono (MonoBleedingEdge) is missing beside fnfmega.exe.", "Superbikes 3",
+        MessageBoxA(NULL, "Unity's Windows Mono (MonoBleedingEdge) is missing beside the launcher.", unityGame->name,
                     MB_ICONERROR);
         return 1;
     }
+#ifndef UNITY_WIN_NERF
     hookFmod();
+#endif
     hookLocale();
     hookPaths();
     hookProcesses();
@@ -610,6 +611,11 @@ EXPORT int sb3WinMain(HINSTANCE instance, const wchar_t *args, int show)
     // Unity's command line: OpenGL Core at [Display]'s size.
     w = unityIniInt("Display", "WIDTH", 0);
     h = unityIniInt("Display", "HEIGHT", 0);
+#ifdef UNITY_WIN_NERF
+    // Nerf's reticle and shot ray assume the cabinet's 1920x1080 canvas.
+    w = 1920;
+    h = 1080;
+#endif
     fs = unityIniInt("Display", "FULLSCREEN", 0) != 0;
     if (w <= 0 || h <= 0)
     {
@@ -626,7 +632,7 @@ EXPORT int sb3WinMain(HINSTANCE instance, const wchar_t *args, int show)
         !(unityMain = (UnityMainFn)(void *)GetProcAddress(player, "UnityMain")))
     {
         unityLog("cannot load UnityPlayer.dll (error %lu)\n", GetLastError());
-        MessageBoxA(NULL, "UnityPlayer.dll is missing beside fnfmega.exe.", "Superbikes 3", MB_ICONERROR);
+        MessageBoxA(NULL, "UnityPlayer.dll is missing beside the launcher.", unityGame->name, MB_ICONERROR);
         return 1;
     }
     unityLog("Unity: %ls\n", unityArgs);
