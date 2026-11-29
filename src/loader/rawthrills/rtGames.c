@@ -1366,6 +1366,23 @@ static const RtSymbol mgpSymbols[] = {
     {"ParseCommandLineArgs", 0x08090980},
     // Linked-in SDL 1.2, called by io_sdl's create_window (0x83d9903).
     {"SDL_SetVideoMode", 0x08403e80},
+    // The rest of its entry points, sent to SDL.dll on Windows (staticSdl):
+    // The Walking Dead's SDL build, each one at the same distance from
+    // SDL_SetVideoMode and the same bytes with the addresses masked.
+    {"SDL_Init", 0x083f6840},
+    {"SDL_WasInit", 0x083f6930},
+    {"SDL_Quit", 0x083f6950},
+    {"SDL_GetError", 0x083f6cf0},
+    {"SDL_PollEvent", 0x083fbb40},
+    {"SDL_EnableKeyRepeat", 0x083fc310},
+    {"SDL_ShowCursor", 0x083ffaf0},
+    {"SDL_FreeSurface", 0x08401910},
+    {"SDL_GetVideoSurface", 0x08402130},
+    {"SDL_GetVideoInfo", 0x08402150},
+    {"SDL_GL_SetAttribute", 0x08402e10},
+    {"SDL_GL_SwapBuffers", 0x08403000},
+    {"SDL_WM_SetCaption", 0x08403590},
+    {"SDL_GetWMInfo", 0x08405140},
     // The io layer, Angry Birds' functions.
     {"io_new_data_present", 0x083d4d11},
     {"io_input_analog_update", 0x083d4d90},
@@ -2180,6 +2197,13 @@ static const RtGame rtGames[] = {
         .threadStackSize = 8 << 20,
         .rootPath = "/pm",
         .stubs = bbhdStubs,
+        // SDL 1.2 is linked in, and its X11 driver has no Windows answer.
+        // "push %esi; push %ebx; sub $0x14,%esp" (SDL_Init), "mov 0x4(%esp),
+        // %edx; mov $0xffff,%eax", "sub $0x1c,%esp; movl $0xffff,(%esp)"
+        // (SDL_Quit), "sub $0x1c,%esp; movl $0x400,0x4(%esp)" (SDL_GetError),
+        // "push %ebx; sub $0x18,%esp; mov 0x20(%esp),%ebx" (SDL_FreeSurface).
+        .staticSdl = 1,
+        .staticSdlPrologues = {5, 9, 10, 11, 8},
         .resolution = 0x093c9280,
         .aspect = 0x093c9290,
         .fullscreenFlag = 0x093c929c,
@@ -2199,6 +2223,10 @@ static const RtGame rtGames[] = {
         // with its own centre: the range is set every frame.
         .ioRawRange = 2,
         .ioDesktop = 1,
+        // Outside evdev mode (Windows): the first SDL gamepad's left stick
+        // leans, its right and left triggers are the throttle and brake (or
+        // a wheel's steering and pedals); the arrows override while held.
+        .ioGamepad = 1,
     },
     {
         .crc32 = SPACE_INVADERS_FRENZY_RT,
