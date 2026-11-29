@@ -10,6 +10,7 @@
 #include "namco/namcoEs1Game.h"
 #include "namco/namcoN2.h"
 #include "rawthrills/rtGame.h"
+#include "rawthrills/rtWinLaunch.h"
 #endif
 #ifdef __linux__
 #include "hostLinker.h"
@@ -1278,6 +1279,14 @@ int parseArgs(int argc, char *argv[], char *command, char *originalDir, char *ga
             log_fatal("Directory does not exist: %s\n", passedGamePath);
             return EXIT_FAILURE;
         }
+
+#ifdef _WIN32
+        // A game on its own Unity Windows launcher: started from here, with
+        // the same settings file.
+        int launched = rtWinLauncherHandoff(passedGamePath, resolvedConfigPath);
+        if (launched >= 0)
+            return launched;
+#endif
 
         chdir(passedGamePath);
 
