@@ -89,6 +89,8 @@
 #define A27_ANSWER_LIMIT ((uint64_t)A27_CLOCK * 2)
 
 #define ROM_SIZE 0x400000
+// (the part an encrypted ROM has encrypted: what the board maps at 0x08000000)
+#define CRYPT_SIZE 0x80000
 #define INTERNAL_RAM_SIZE 0x10000
 #define EXTERNAL_RAM_SIZE 0x100000
 #define SHARED_RAM_SIZE 0x20000
@@ -105,6 +107,7 @@ typedef struct
     Arm7 cpu;
     uint8_t *rom;
     uint8_t internalRom[0x4000];
+    uint8_t xorTable[0x100]; // (uploaded by the internal ROM)
     uint8_t internalRam[INTERNAL_RAM_SIZE];
     uint8_t externalRam[EXTERNAL_RAM_SIZE];
     uint8_t sharedRam[SHARED_RAM_SIZE];
@@ -210,6 +213,8 @@ __attribute__((force_align_arg_pointer)) static void gameWarning(void)
     warningActive = 0;
 }
 static char internalRomPath[PATH_MAX];
+static const uint8_t (*romCrypt)[4];
+static uint32_t xorUpload;
 static const char *debugAnalog;
 static int trace;
 
@@ -709,6 +714,20 @@ static void boardWrite(Arm7 *cpu, uint32_t address, uint32_t value, int size)
         return;
     }
 
+    if (address >= 0x50000000 && address < 0x50000400)
+    {
+        // the internal ROM's XOR table upload (a byte a word): into the
+        // encrypted ROM's high bytes, each word pair of its index
+        uint32_t index = (address - 0x50000000) >> 2;
+        uint8_t change = (uint8_t)(b->xorTable[index] ^ value);
+        b->xorTable[index] = (uint8_t)value;
+        for (uint32_t at = index * 4; romCrypt && change && at < CRYPT_SIZE; at += 0x400)
+        {
+            b->rom[at + 1] ^= change;
+            b->rom[at + 3] ^= change;
+        }
+        return;
+    }
     (void)size;
     switch (address)
     {
@@ -880,6 +899,18 @@ static int a27Start(const char *romPath)
     }
     if (f)
         fclose(f);
+    // An encrypted ROM's address part (its table's comes with the upload)
+    for (uint32_t i = 0; romCrypt && i < CRYPT_SIZE / 2; i++)
+    {
+        uint16_t flip = 0;
+        for (int bit = 0; bit < 8; bit++)
+        {
+            const uint8_t *c = romCrypt[bit];
+            int n = (int)((i >> c[0] & 1) | (i >> c[1] & 1) << 1 | (i >> c[2] & 1) << 2);
+            flip |= (uint16_t)((c[3] >> n & 1) << bit);
+        }
+        b->rom[i * 2] ^= (uint8_t)flip;
+    }
     // (the ROM's words patched: Percussion Master Kids' internal ROM
     // services pointed at Rock Fever 4's internal ROM's)
     for (const uint32_t *p = romPatches; p && p[0]; p += 2)
@@ -944,8 +975,19 @@ static int a27Start(const char *romPath)
 
     // The internal ROM's part: the stacks (the external RAM's end, past what
     // the firmware uses), IRQs on, the external ROM's main in system mode.
+    if (romCrypt && xorUpload)
+    {
+        // the internal ROM's table upload alone, returning to a loop (b .)
+        // at the internal RAM's end
+        uint32_t loop = 0xeafffffe, at = INTERNAL_RAM_SIZE - 4;
+        memcpy(b->internalRam + at, &loop, 4);
+        arm7Reset(&b->cpu, xorUpload, 0xd3);
+        b->cpu.r[14] = 0x10000000 + at;
+        arm7Run(&b->cpu, b->cpu.cycles + 100000);
+        memset(b->internalRam + at, 0, 4);
+    }
     memcpy(&table, b->rom + 0xc, 4);
-    if ((table >> 24) == 0x08)
+    if ((table >> 24) == 0x08 && (!romCrypt || xorUpload))
     {
         uint32_t entry;
         memcpy(&entry, b->rom + (table - 0x08000000) + 8, 4);
@@ -2016,6 +2058,11 @@ void igsA27Install(const IgsGame *game, const char *gameDir)
     comPortHeader = (const uint32_t *)(uintptr_t)game->a27ComPort[0];
     comPortReplyRc4 = (const uint32_t *)(uintptr_t)game->a27ComPort[1];
     romPatches = game->a27RomPatches[0] ? game->a27RomPatches : NULL;
+    romCrypt = NULL;
+    xorUpload = game->a27XorUpload;
+    for (int i = 0; i < 8; i++)
+        if (game->a27Crypt[i][3])
+            romCrypt = game->a27Crypt;
     if (game->a27Warning &&
         MH_CreateHook((void *)(uintptr_t)game->a27Warning, (void *)gameWarning, (void **)&realWarning) != MH_OK)
         log_error("IGS A27: cannot hook the warning screen");
