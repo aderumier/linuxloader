@@ -49,6 +49,12 @@ linuxloader\
   run-pinkpanther.bat games\Pink Panther Jewel Heist\
   run-tippin.bat    games\Tippin Bloks\
   run-bbhpro.bat    games\Big Buck Hunter Pro\
+  run-aa.bat        games\Aliens Armageddon\
+  run-dj.bat        games\Doodle Jump\
+  run-gb.bat        games\Ghostbusters Arcade\
+  run-sbb.bat       games\SpongeBob SquarePants Bikini Bottom Bowling\
+  run-t4.bat        games\Terminator Salvation\
+  run-nerf.bat      games\Nerf Arcade\ (with nerf\Nerf.exe, nerfwin.dll)
   run-sb3.bat       games\Super Bikes 3\ (with sb3\fnfmega.exe, sb3win.dll)
   examples\linuxloader.ini, jp.ini
 ```
@@ -118,6 +124,8 @@ BLACK_BORDER_PERCENTAGE = 0
 
 - The guns must be in **mouse mode with absolute positioning** (GUN4IR, Sinden).
   For Sinden, `Lightgun.exe` must be running.
+- Set each gun's Start button to keyboard `1` (P1) or `2` (P2). With raw
+  guns enabled, short Start taps are retained until the next input poll.
 - Without `PLAYER_n_GUN`, the guns are the first two mice that report absolute
   positions, sorted by device name, so each gun keeps its player from one start
   to the next. A desktop mouse or touchpad is ignored. A gun counts once it has
@@ -288,6 +296,33 @@ push button, and Back adds a coin. D-pad up/down controls volume.
 Deal or No Deal (all three versions): Back adds a coin, Start starts, the
 left stick moves the case-selection crosshair, A picks a case, X is Deal,
 B is No Deal, and Y is Double Deal. D-pad up/down controls volume.
+
+## Nerf Arcade
+
+Copy this release's `nerf\Nerf.exe` and `nerf\nerfwin.dll` into the game
+folder, replacing its launcher. Keep the dump's Unity 2018.2.21f1 Windows
+`UnityPlayer.dll`, `MonoBleedingEdge\`, and `Nerf_Data\`. Start with
+`run-nerf.bat`; the loader log is `nerfwin.log` in the game folder.
+
+The mouse aims player 1; left fires and right presses the shoulder button.
+5/6 add coins, 1/2 start, F2 opens test, F1 is service, and Page Up/Down
+controls volume. The first two gamepads move their aim with the left stick,
+A or RT fires, B presses the shoulder button, Start starts, and Back adds a
+coin. Esc or Alt+F4 exits. Nerf uses a 1920x1080 canvas for its aim and shots.
+
+## More Raw Thrills games
+
+Aliens Armageddon, Ghostbusters Arcade, and Terminator Salvation use
+`run-aa.bat`, `run-gb.bat`, and `run-t4.bat`. Keep the complete dump, including
+its `hasp\` answers and game data. Mouse aims P1, left fires, right reloads
+or pumps, 5/6 add coins, and 1/2 start. F1 is service and F2 opens test.
+
+`run-dj.bat` starts Doodle Jump: the left/right arrows, mouse X, or gamepad
+left stick move the bar. 5 or Back adds a coin; 1, Space, A, or Start starts.
+Keep both executables if supplied: the loader selects the supported `game`.
+
+`run-sbb.bat` starts SpongeBob Bowling: move the mouse or gamepad left stick
+to roll the trackball, 5 or Back adds a coin, and 1 or Start starts.
 
 ## More
 
