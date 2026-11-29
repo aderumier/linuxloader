@@ -564,13 +564,17 @@ static const RtIoInput jammaSwitches[] = {
 // the pump's press and release (events 0x12 and 0x13, as the board's pump
 // switch), 3 and 4 the grenade's (0x14, 0x15). So BUTTON_3 is the grenade
 // here, not a shot off the screen.
+// Each gun's trigger is its player's Start too, as well as firing (the
+// board's switches are or-ed): a player starts or joins with the gun alone.
 static const RtIoInput t4Switches[] = {
     {RT_IO_SWITCH, PLAYER_1, T4_GUN0_TRIGGER, BUTTON_1},
     {RT_IO_SWITCH, PLAYER_1, T4_GUN0_RELOAD, BUTTON_2},
     {RT_IO_SWITCH, PLAYER_2, T4_GUN1_TRIGGER, BUTTON_1},
     {RT_IO_SWITCH, PLAYER_2, T4_GUN1_RELOAD, BUTTON_2},
     {RT_IO_SWITCH, PLAYER_1, T4_START0, BUTTON_START},
+    {RT_IO_SWITCH, PLAYER_1, T4_START0, BUTTON_1},
     {RT_IO_SWITCH, PLAYER_2, T4_START1, BUTTON_START},
+    {RT_IO_SWITCH, PLAYER_2, T4_START1, BUTTON_1},
     {RT_IO_SWITCH, PLAYER_1, T4_SERVICE, BUTTON_SERVICE},
     {RT_IO_SWITCH, PLAYER_2, T4_SERVICE, BUTTON_SERVICE},
     {RT_IO_SWITCH, SYSTEM, T4_TEST, BUTTON_TEST},
