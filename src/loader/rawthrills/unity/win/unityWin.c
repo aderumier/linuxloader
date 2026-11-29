@@ -22,6 +22,7 @@
 #ifdef UNITY_WIN_NERF
 #include <glad/gl.h>
 #include "../../../graphics/borderFrame.h"
+#include "../../../common/sindenGuns.h"
 #endif
 
 #ifdef UNITY_WIN_NERF
@@ -578,7 +579,16 @@ static void hookBorder(void)
     const char *v;
     HMODULE gdi;
     void *swap;
-    border.enabled = unityIniInt("Display", "BORDER_ENABLED", 0);
+    // AUTO, or not set: only when a Sinden gun is plugged.
+    v = unityIniValue("Display", "BORDER_ENABLED");
+    if (!v || !_stricmp(v, "auto"))
+    {
+        int guns = sindenGunsPlugged();
+        border.enabled = guns > 0;
+        unityLog("BORDER_ENABLED = AUTO: %d Sinden gun mouse(s) plugged\n", guns);
+    }
+    else
+        border.enabled = unityIniInt("Display", "BORDER_ENABLED", 0);
     border.white = ((v = unityIniValue("Display", "WHITE_BORDER_PERCENTAGE")) ? strtof(v, NULL) : 2.f) / 100.f;
     border.black = ((v = unityIniValue("Display", "BLACK_BORDER_PERCENTAGE")) ? strtof(v, NULL) : 0.f) / 100.f;
     if (!border.enabled)
