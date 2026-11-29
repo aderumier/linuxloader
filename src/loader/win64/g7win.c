@@ -1,6 +1,7 @@
 // The g7 games' runtime on Windows (see ../rawthrills/g7/g7.h, whose
 // descriptors it shares): the dump's import table, the dongle, the cabinet's
 // /pm paths, and each game's switches from the keyboard and XInput pads.
+#include "../common/sindenGuns.h"
 #include <windows.h>
 #include <bcrypt.h>
 #include <stdio.h>
@@ -257,7 +258,17 @@ static void loadConfig(void)
         g7Config.height = GetSystemMetrics(SM_CYSCREEN);
     }
     g7Config.keepAspectRatio = lxIniInt("Display", "KEEP_ASPECT_RATIO", g7Config.keepAspectRatio);
-    g7Config.borderEnabled = lxIniInt("Display", "BORDER_ENABLED", 0);
+    // AUTO, or not set: on in Halo (the light gun game) when a Sinden is plugged.
+    v = lxIniValue("Display", "BORDER_ENABLED");
+    if (!v || !*v || !_stricmp(v, "auto"))
+    {
+        int guns = game && !strcmp(game->envPrefix, "HALO") ? sindenGunsPlugged() : 0;
+        g7Config.borderEnabled = guns > 0;
+        if (guns)
+            g7Log("gun border on: %d Sinden gun mouse(s) plugged (BORDER_ENABLED = AUTO)\n", guns);
+    }
+    else
+        g7Config.borderEnabled = lxIniInt("Display", "BORDER_ENABLED", 0);
     g7Config.volume = lxIniInt("Sound", "VOLUME", 0);
     if ((v = lxIniValue("Display", "WHITE_BORDER_PERCENTAGE")))
         g7Config.whiteBorder = (float)atof(v) / 100.f;
