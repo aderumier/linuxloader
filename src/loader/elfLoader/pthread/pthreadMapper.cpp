@@ -66,6 +66,7 @@ void PthreadMapper::Shutdown() {
     // Cleanup conds
     for (auto& pair : s_cond_map) {
         if (pair.second) {
+            DeleteCriticalSection(&pair.second->wait_guard);
             delete pair.second;
         }
     }
@@ -136,6 +137,7 @@ PthreadMutexInternal* PthreadMapper::GetOrCreateMutex(void* linux_mutex) {
     // Create new mutex
     PthreadMutexInternal* mutex = new PthreadMutexInternal;
     InitializeCriticalSection(&mutex->cs);
+    InitializeConditionVariable(&mutex->available);
     mutex->type = LINUX_PTHREAD_MUTEX_DEFAULT;
     mutex->owner_thread = 0;
     mutex->lock_count = 0;
@@ -196,6 +198,7 @@ PthreadCondInternal* PthreadMapper::GetOrCreateCond(void* linux_cond) {
     
     PthreadCondInternal* cond = new PthreadCondInternal;
     InitializeConditionVariable(&cond->cv);
+    InitializeCriticalSection(&cond->wait_guard);
     cond->clock_id = 0;  // CLOCK_REALTIME
     cond->initialized = COND_INIT_MAGIC;
     
@@ -224,6 +227,7 @@ void PthreadMapper::DestroyCond(void* linux_cond) {
     auto it = s_cond_map.find(linux_cond);
     if (it != s_cond_map.end()) {
         if (it->second) {
+            DeleteCriticalSection(&it->second->wait_guard);
             it->second->initialized = 0;
             delete it->second;
         }
@@ -469,6 +473,12 @@ void PthreadMapper::DestroyThread(uint32_t linux_tid) {
         s_thread_map.erase(it);
     }
     
+    ReleaseSRWLockExclusive(&s_lock);
+}
+
+void PthreadMapper::BindCurrentThread(uint32_t linux_tid) {
+    AcquireSRWLockExclusive(&s_lock);
+    s_wintid_to_linuxtid[GetCurrentThreadId()] = linux_tid;
     ReleaseSRWLockExclusive(&s_lock);
 }
 

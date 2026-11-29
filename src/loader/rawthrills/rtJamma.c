@@ -80,6 +80,7 @@ typedef struct
 
 static const RtGame *jammaGame;
 static int (*postEvent)(int event, const void *data);
+static void (*gunPositionSize)(int *width, int *height);
 static int (*jammaPollOrig)(void);
 static int (*jammaOpOrig)(int op, int a, int b, int c, int d, int e);
 
@@ -330,6 +331,21 @@ static void mouse(int button, int state, int x, int y)
 // motion only inside it (buttons still work).
 static void pollDesktopPointer(void)
 {
+    if (jammaGame->jammaGunCount)
+    {
+        // Share the per-device raw input reader with the SDL games. The
+        // Windows cursor alone merges both guns into player 1.
+        JVSIO *io = desktopInputState();
+        for (int p = 0; p < 2; p++)
+        {
+            int mask = BUTTON_1 | BUTTON_2 | BUTTON_3 | BUTTON_START;
+            desktop.state.inputSwitch[PLAYER_1 + p] &= ~mask;
+            desktop.state.inputSwitch[PLAYER_1 + p] |= io->state.inputSwitch[PLAYER_1 + p] & mask;
+            desktop.state.analogueChannel[ANALOGUE_1 + 2 * p] = io->state.analogueChannel[ANALOGUE_1 + 2 * p];
+            desktop.state.analogueChannel[ANALOGUE_2 + 2 * p] = io->state.analogueChannel[ANALOGUE_2 + 2 * p];
+        }
+        return;
+    }
     HWND hwnd = GetForegroundWindow();
     RECT rc;
     POINT topLeft, pt;
@@ -361,8 +377,11 @@ static void pollDesktopInput(void)
 {
     // The board's switches, from the QWERTY physical keys (the letter
     // virtual keys are the uppercase ASCII values).
-    desktopSwitch(PLAYER_1, BUTTON_START, HELD('1') || HELD('I') || desktopGamepadButton(SDL_GAMEPAD_BUTTON_START));
-    desktopSwitch(PLAYER_2, BUTTON_START, HELD('2') || HELD('O'));
+    if (!jammaGame->jammaGunCount)
+    {
+        desktopSwitch(PLAYER_1, BUTTON_START, HELD('1') || HELD('I') || desktopGamepadButton(SDL_GAMEPAD_BUTTON_START));
+        desktopSwitch(PLAYER_2, BUTTON_START, HELD('2') || HELD('O'));
+    }
     desktopSwitch(PLAYER_1, BUTTON_SERVICE, HELD('P') || HELD(VK_F1) ||
                                          desktopGamepadButton(SDL_GAMEPAD_BUTTON_LEFT_STICK));
     desktopSwitch(SYSTEM, BUTTON_TEST, HELD(VK_F2) || desktopGamepadButton(SDL_GAMEPAD_BUTTON_RIGHT_STICK));
@@ -572,6 +591,15 @@ int rtJammaPosition(JVSIO *io, int xChannel, int yChannel, float *x, float *y)
     // picture, when that does not fill it (frameAspect): off it, off screen.
     px = (float)ax / (max + 1);
     py = (float)ay / (max + 1);
+#ifdef _WIN32
+    // desktopInputState already maps both Windows guns into the picture.
+    if (io == &desktop && jammaGame->jammaGunCount)
+    {
+        *x = px;
+        *y = py;
+        return 1;
+    }
+#endif
     // The desktop pointer aims at the window; the evdev guns at the light
     // gun border, around the picture when the frame scaling puts it there.
     if (!(io == &desktop ? frameScaleWindowToGame(&px, &py) : frameScaleGunToGame(&px, &py)))
@@ -637,8 +665,11 @@ static void updateGun(int g, JVSIO *io)
         GunPosition pos = {.id = g, .x = -1, .y = -1, .extra = {1, 1}};
         if (aimValid[g])
         {
-            pos.x = (int)(x * jammaGame->gunWidth);
-            pos.y = (int)(y * jammaGame->gunHeight);
+            int width = jammaGame->gunWidth, height = jammaGame->gunHeight;
+            if (gunPositionSize)
+                gunPositionSize(&width, &height);
+            pos.x = (int)(x * width);
+            pos.y = (int)(y * height);
             if (gunCalibration[g].mode == GUN_CALIBRATED_MODE)
             {
                 pos.x = (int)(gunCalibration[g].scale[0] * pos.x + gunCalibration[g].offset[0]);
@@ -805,6 +836,8 @@ void rtInstallJamma(const RtGame *game)
 #endif
     if (game->jammaGunCount)
         *(void **)&postEvent = rtSymbol(game->postEventSymbol);
+    if (game->gunPositionSizeSymbol)
+        *(void **)&gunPositionSize = rtSymbol(game->gunPositionSizeSymbol);
     jammaPollOrig = rtTrampoline(game->jammaPollSymbol, game->jammaPollPrologue);
     jammaOpOrig = rtTrampoline(game->jammaOpSymbol, game->jammaOpPrologue);
     if ((game->jammaGunCount && !postEvent) || !jammaPollOrig || !jammaOpOrig || rtDetour(game->jammaOpSymbol, jammaOp) != 0 ||

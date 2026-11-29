@@ -11,9 +11,18 @@ The cabinet runs a **Linux** Unity 2018.2.21f1 build: the game's code is Mono
 Linux ELFs (`Nerf_Data/Plugins/x86_64`). The dumps that circulate had their
 player swapped for Unity's Windows one (`Nerf.exe`, `UnityPlayer.dll`,
 `MonoBleedingEdge/EmbedRuntime`), plus a BepInEx plugin (DemulShooter's)
-patching the cabinet's I/O out for Windows. None of that is used here: the
-game runs under Unity's own Linux player of its version, with the dump's
-`Nerf_Data`.
+patching the cabinet's I/O out for Windows. The Linux loader uses Unity's
+own Linux player of its version, with the dump's `Nerf_Data`.
+
+### Windows
+
+The Windows build reuses the dump's matching 64-bit `UnityPlayer.dll` and
+`MonoBleedingEdge`. Replace `Nerf.exe` with the release's launcher and add
+`nerfwin.dll` beside it, then use `run-nerf.bat`. The shared runtime in
+`rawthrills/unity/win` maps the cabinet plugins to the existing RIO and
+calibration code and disables the dump's Doorstop plugin. It keeps the
+1920x1080 aim canvas. Mouse P1 and two SDL gamepads are supported; physical
+light guns have not been verified. See [Windows setup and controls](../README-windows.md#nerf-arcade).
 
 The plugins the game drives the cabinet through:
 
