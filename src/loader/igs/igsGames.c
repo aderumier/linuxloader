@@ -166,6 +166,30 @@ static const IgsGame games[] = {
         .a27Rom = "roms/sd1-yueluo.bin",
     },
     {
+        // Percussion Master 2 (2003): the A27 board, its external ROM in
+        // firmware/ (its first 512 KiB decrypted beforehand, as Rock Fever
+        // 4's dump ships it; the charts above are plain).
+        .crc32 = PERCUSSION_MASTER_2_IGS,
+        .fileCrc32 = 0xb5496bc9,
+        // its static SDL 1.2's SDL_SetVideoMode: full screen at the
+        // screen's size, the picture scaled (no mode switch)
+        .setVideoMode = 0x08101e70,
+        .frameWidth = 640,
+        .frameHeight = 480,
+        .a27Rom = "firmware/erom.bin.dec",
+        // (none dumped: Rock Fever 4's, the game's own xor table in it)
+        .a27InternalRom = "firmware/irom-pm2.bin",
+        // its PLX SDK (PlxPciDeviceOpen, PlxPciBarMap, chip type, interrupt,
+        // close, register read) and doorbell
+        .a36PlxOpen = 0x081419c0,
+        .a36PlxBarMap = 0x08141e00,
+        .a36PlxDone = {0x081413b0, 0x081414c0, 0x08141b20, 0x081423a0},
+        .a36PlxDoorbell = 0x08083700,
+        // about 30 of its 48 songs' music is missing from the dumps around
+        .songList = 0x0809c650,
+        .songCharts = 0x083a1500,
+    },
+    {
         .crc32 = SPEED_DRIVER_2_IGS,
         .fileCrc32 = 0x2593d7f6,
         .dataDirs = {"/data", NULL},
