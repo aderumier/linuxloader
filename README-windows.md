@@ -115,8 +115,10 @@ ENABLE_RAW_GUNS = 1
 ;PLAYER_2_GUN = VID_16C0&PID_0F39
 
 [Display]
-; the white border Sinden guns track (default 0)
-BORDER_ENABLED = 1
+; the white border Sinden guns track: AUTO (the default, also when the line
+; is missing) draws it in the light gun games only, when a Sinden gun is
+; plugged in at game start; 1 always, 0 never
+BORDER_ENABLED = AUTO
 ; its thickness, in % of the screen (default 2)
 WHITE_BORDER_PERCENTAGE = 2
 ; a black edge around it (default 0)
@@ -311,7 +313,8 @@ folder.
 The mouse aims player 1; left fires and right presses the shoulder button.
 With `[Input] ENABLE_RAW_GUNS=1` two light guns aim and fire for players 1
 and 2, chosen as for the other games (`PLAYER_1_GUN`, `PLAYER_2_GUN`), and
-`[Display] BORDER_ENABLED=1` draws the white border the Sinden guns track.
+the white border the Sinden guns track is drawn when one is plugged in
+(`[Display] BORDER_ENABLED`, AUTO by default).
 Each player's fire also starts or joins them. 5/6 add coins, 1/2 start, F2
 opens test, F1 is service, and Page Up/Down controls volume. The first two
 gamepads move their aim with the left stick, A or RT fires, B presses the
