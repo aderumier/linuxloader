@@ -567,6 +567,38 @@ namespace RtBridge
         return 1; // an EAI_-like failure
     }
 
+    // Its error, as the games log it (EAI_-like, see bridgeGetAddrInfo).
+    const char *bridgeGaiStrerror(int error)
+    {
+        (void)error;
+        return "Name or service not known";
+    }
+
+    // No network interfaces by name for the games (MotoGP's link code).
+    unsigned int bridgeIfNametoindex(const char *name)
+    {
+        (void)name;
+        return 0;
+    }
+
+    char *bridgeIfIndextoname(unsigned int index, char *name)
+    {
+        (void)index;
+        (void)name;
+        return NULL;
+    }
+
+    long bridgeRecvmsg(int fd, void *msg, int flags)
+    {
+        (void)fd;
+        (void)msg;
+        (void)flags;
+        return -1;
+    }
+
+    // struct in6_addr in6addr_any: 16 zero bytes.
+    static unsigned char rtIn6addrAny[16];
+
     int bridgeGetGid(void)
     {
         return 0;
@@ -2445,6 +2477,11 @@ namespace RtBridge
         MAP("fwprintf", bridgeFwprintf);
         MAP("freeaddrinfo", bridgeFreeAddrInfo);
         MAP("getaddrinfo", bridgeGetAddrInfo);
+        MAP("gai_strerror", bridgeGaiStrerror);
+        MAP("if_nametoindex", bridgeIfNametoindex);
+        MAP("if_indextoname", bridgeIfIndextoname);
+        MAP("recvmsg", bridgeRecvmsg);
+        MAP("in6addr_any", rtIn6addrAny);
         MAP("getgid", bridgeGetGid);
         MAP("getlogin_r", bridgeGetloginR);
         MAP("getmntent", bridgeGetmntent);

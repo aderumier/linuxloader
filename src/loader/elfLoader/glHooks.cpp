@@ -2289,6 +2289,132 @@ extern "C" int __attribute__((cdecl)) wrap_gluBuild2DMipmapCube(const void *data
     return gluFns.build2DMipmapCube ? gluFns.build2DMipmapCube(data, format, internalformat, width, height, border) : 0;
 }
 
+// MotoGP (g6 engine): the GL 3 functions it imports, which no GL context
+// answers yet when its imports are bound.
+extern "C" GLboolean __attribute__((cdecl)) wrap_glAreTexturesResident(GLsizei n, const GLuint * textures, GLboolean * residences)
+{
+    return glad_glAreTexturesResident ? glad_glAreTexturesResident(n, textures, residences) : 0;
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glBindAttribLocation(GLuint program, GLuint index, const GLchar * name)
+{
+    if (glad_glBindAttribLocation)
+        glad_glBindAttribLocation(program, index, name);
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glBindBufferBase(GLenum target, GLuint index, GLuint buffer)
+{
+    if (glad_glBindBufferBase)
+        glad_glBindBufferBase(target, index, buffer);
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glBindFragDataLocation(GLuint program, GLuint color, const GLchar * name)
+{
+    if (glad_glBindFragDataLocation)
+        glad_glBindFragDataLocation(program, color, name);
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glBlitFramebuffer(GLint srcX0, GLint srcY0, GLint srcX1, GLint srcY1, GLint dstX0, GLint dstY0, GLint dstX1, GLint dstY1, GLbitfield mask, GLenum filter)
+{
+    if (glad_glBlitFramebuffer)
+        glad_glBlitFramebuffer(srcX0, srcY0, srcX1, srcY1, dstX0, dstY0, dstX1, dstY1, mask, filter);
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glDrawElementsInstanced(GLenum mode, GLsizei count, GLenum type, const void * indices, GLsizei instancecount)
+{
+    if (glad_glDrawElementsInstanced)
+        glad_glDrawElementsInstanced(mode, count, type, indices, instancecount);
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glGenerateMipmap(GLenum target)
+{
+    if (glad_glGenerateMipmap)
+        glad_glGenerateMipmap(target);
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glGetActiveAttrib(GLuint program, GLuint index, GLsizei bufSize, GLsizei * length, GLint * size, GLenum * type, GLchar * name)
+{
+    if (glad_glGetActiveAttrib)
+        glad_glGetActiveAttrib(program, index, bufSize, length, size, type, name);
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glGetActiveUniformBlockiv(GLuint program, GLuint uniformBlockIndex, GLenum pname, GLint * params)
+{
+    if (glad_glGetActiveUniformBlockiv)
+        glad_glGetActiveUniformBlockiv(program, uniformBlockIndex, pname, params);
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glGetActiveUniformBlockName(GLuint program, GLuint uniformBlockIndex, GLsizei bufSize, GLsizei * length, GLchar * uniformBlockName)
+{
+    if (glad_glGetActiveUniformBlockName)
+        glad_glGetActiveUniformBlockName(program, uniformBlockIndex, bufSize, length, uniformBlockName);
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glGetActiveUniformName(GLuint program, GLuint uniformIndex, GLsizei bufSize, GLsizei * length, GLchar * uniformName)
+{
+    if (glad_glGetActiveUniformName)
+        glad_glGetActiveUniformName(program, uniformIndex, bufSize, length, uniformName);
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glGetActiveUniformsiv(GLuint program, GLsizei uniformCount, const GLuint * uniformIndices, GLenum pname, GLint * params)
+{
+    if (glad_glGetActiveUniformsiv)
+        glad_glGetActiveUniformsiv(program, uniformCount, uniformIndices, pname, params);
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glGetRenderbufferParameteriv(GLenum target, GLenum pname, GLint * params)
+{
+    if (glad_glGetRenderbufferParameteriv)
+        glad_glGetRenderbufferParameteriv(target, pname, params);
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glGetShaderSource(GLuint shader, GLsizei bufSize, GLsizei * length, GLchar * source)
+{
+    if (glad_glGetShaderSource)
+        glad_glGetShaderSource(shader, bufSize, length, source);
+}
+
+extern "C" GLuint __attribute__((cdecl)) wrap_glGetUniformBlockIndex(GLuint program, const GLchar * uniformBlockName)
+{
+    return glad_glGetUniformBlockIndex ? glad_glGetUniformBlockIndex(program, uniformBlockName) : 0;
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glRenderbufferStorageMultisample(GLenum target, GLsizei samples, GLenum internalformat, GLsizei width, GLsizei height)
+{
+    if (glad_glRenderbufferStorageMultisample)
+        glad_glRenderbufferStorageMultisample(target, samples, internalformat, width, height);
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glTexImage3D(GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height, GLsizei depth, GLint border, GLenum format, GLenum type, const void * pixels)
+{
+    if (glad_glTexImage3D)
+        glad_glTexImage3D(target, level, internalformat, width, height, depth, border, format, type, pixels);
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glUniformBlockBinding(GLuint program, GLuint uniformBlockIndex, GLuint uniformBlockBinding)
+{
+    if (glad_glUniformBlockBinding)
+        glad_glUniformBlockBinding(program, uniformBlockIndex, uniformBlockBinding);
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glUniformMatrix3x4fv(GLint location, GLsizei count, GLboolean transpose, const GLfloat * value)
+{
+    if (glad_glUniformMatrix3x4fv)
+        glad_glUniformMatrix3x4fv(location, count, transpose, value);
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glUniformMatrix4x3fv(GLint location, GLsizei count, GLboolean transpose, const GLfloat * value)
+{
+    if (glad_glUniformMatrix4x3fv)
+        glad_glUniformMatrix4x3fv(location, count, transpose, value);
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glVertexAttribDivisor(GLuint index, GLuint divisor)
+{
+    if (glad_glVertexAttribDivisor)
+        glad_glVertexAttribDivisor(index, divisor);
+}
+
 // The GLU symbols the games import, as cdecl passthroughs to the real
 // GLU (gluOrtho2D2: the engine's own copy of gluOrtho2D, see the stub).
 static void *GLHooks_RealGluProc(const char *procName)
@@ -3688,6 +3814,52 @@ void *GLHooks_GetProcAddress(const char *procName)
         return (void *)&wrap_glGetBufferParameteriv;
     if (strcmp(procName, "glTexCoord2d") == 0)
         return (void *)&wrap_glTexCoord2d;
+
+    // MotoGP
+    if (strcmp(procName, "glTexParameteriv") == 0)
+        return (void *)&wrap_glTexParameteriv;
+    if (strcmp(procName, "glAreTexturesResident") == 0)
+        return (void *)&wrap_glAreTexturesResident;
+    if (strcmp(procName, "glBindAttribLocation") == 0)
+        return (void *)&wrap_glBindAttribLocation;
+    if (strcmp(procName, "glBindBufferBase") == 0)
+        return (void *)&wrap_glBindBufferBase;
+    if (strcmp(procName, "glBindFragDataLocation") == 0)
+        return (void *)&wrap_glBindFragDataLocation;
+    if (strcmp(procName, "glBlitFramebuffer") == 0)
+        return (void *)&wrap_glBlitFramebuffer;
+    if (strcmp(procName, "glDrawElementsInstanced") == 0)
+        return (void *)&wrap_glDrawElementsInstanced;
+    if (strcmp(procName, "glGenerateMipmap") == 0)
+        return (void *)&wrap_glGenerateMipmap;
+    if (strcmp(procName, "glGetActiveAttrib") == 0)
+        return (void *)&wrap_glGetActiveAttrib;
+    if (strcmp(procName, "glGetActiveUniformBlockiv") == 0)
+        return (void *)&wrap_glGetActiveUniformBlockiv;
+    if (strcmp(procName, "glGetActiveUniformBlockName") == 0)
+        return (void *)&wrap_glGetActiveUniformBlockName;
+    if (strcmp(procName, "glGetActiveUniformName") == 0)
+        return (void *)&wrap_glGetActiveUniformName;
+    if (strcmp(procName, "glGetActiveUniformsiv") == 0)
+        return (void *)&wrap_glGetActiveUniformsiv;
+    if (strcmp(procName, "glGetRenderbufferParameteriv") == 0)
+        return (void *)&wrap_glGetRenderbufferParameteriv;
+    if (strcmp(procName, "glGetShaderSource") == 0)
+        return (void *)&wrap_glGetShaderSource;
+    if (strcmp(procName, "glGetUniformBlockIndex") == 0)
+        return (void *)&wrap_glGetUniformBlockIndex;
+    if (strcmp(procName, "glRenderbufferStorageMultisample") == 0)
+        return (void *)&wrap_glRenderbufferStorageMultisample;
+    if (strcmp(procName, "glTexImage3D") == 0)
+        return (void *)&wrap_glTexImage3D;
+    if (strcmp(procName, "glUniformBlockBinding") == 0)
+        return (void *)&wrap_glUniformBlockBinding;
+    if (strcmp(procName, "glUniformMatrix3x4fv") == 0)
+        return (void *)&wrap_glUniformMatrix3x4fv;
+    if (strcmp(procName, "glUniformMatrix4x3fv") == 0)
+        return (void *)&wrap_glUniformMatrix4x3fv;
+    if (strcmp(procName, "glVertexAttribDivisor") == 0)
+        return (void *)&wrap_glVertexAttribDivisor;
 #if defined(_WIN32) || defined(__MINGW32__)
     // The GLU, as the system's (glu32.dll): the cdecl passthroughs for
     // the symbols the games import, the raw entry points for the rest.
