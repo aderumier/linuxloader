@@ -458,15 +458,28 @@ __declspec(dllimport) unsigned long __stdcall GetTickCount(void);
 #define IR_CAMERA_WIDTH 800
 #define IR_CAMERA_HEIGHT 600
 
+#ifdef __linux__
 extern Controllers controllers;
+#endif
 
 // Whether this gun axis comes from an absolute evdev device, by the axis its
-// [EVDEV] entry was bound to, written by device name or by path. A relative
-// mouse remains on the existing orientation even in INPUT_MODE 2.
+// [EVDEV] entry was bound to, written by device name or by path; on Windows
+// an absolute raw input gun (the same guns: Ghostbusters' Sindens aimed
+// inverted both ways). A relative mouse remains on the existing orientation
+// even in INPUT_MODE 2.
 static int irGunAbsoluteAxis(int gun, int y)
 {
+#ifdef _WIN32
+    if (ioFromDesktop)
+        return desktopRawGunAbsolute(gun);
+    EmulatorConfig *config = getConfig();
+    const char *mapping = gun ? (y ? config->arcadeInputs.analogue_4 : config->arcadeInputs.analogue_3)
+                              : (y ? config->arcadeInputs.analogue_2 : config->arcadeInputs.analogue_1);
+    return strstr(mapping, ":ABS:") || strstr(mapping, ":ABS_NEG:");
+#else
     static const char *const axes[] = {"ANALOGUE_1", "ANALOGUE_2", "ANALOGUE_3", "ANALOGUE_4"};
     return !ioFromDesktop && getConfig()->inputMode == 2 && evdevAxisController(&controllers, axes[gun * 2 + y]);
+#endif
 }
 
 // A gun's position from the loader's input, 0..1 from the top left; 0 off
