@@ -500,6 +500,7 @@ static const RtSymbol t4Symbols[] = {
     // The IR gun manager's aim of a player's gun (reticle, ...), and whether
     // it lost the gun's signal (the aim is then off the screen).
     {"GunAim", 0x0842e488},
+    {"GetVideoDimensions", 0x080c6fa0},
     {"GunNoSignal", 0x0842e476},
     // Its count of a gun's own button (gun, button 0..4), read each frame
     // by the gun input (0x815b0b0), which posts an event when one changes
@@ -1025,6 +1026,21 @@ static const RtIoInput bbhdIoInputs[] = {
 // e35529888ac920e45039eca47b8a286c945745c2). HASP entries verified against
 // their trace strings; the camera entries against io_irtrack's calls.
 static const RtSymbol gbSymbols[] = {
+    // SDL 1.2 entry points match Big Buck HD 8.40 with addresses masked.
+    {"SDL_WasInit", 0x081afb10},
+    {"SDL_Quit", 0x081afc00},
+    {"SDL_Init", 0x081afd60},
+    {"SDL_GetError", 0x081aff90},
+    {"SDL_PollEvent", 0x081b4ff0},
+    {"SDL_EnableKeyRepeat", 0x081b55d0},
+    {"SDL_ShowCursor", 0x081b9080},
+    {"SDL_FreeSurface", 0x081ba830},
+    {"SDL_GetVideoSurface", 0x081bb9f0},
+    {"SDL_GetVideoInfo", 0x081bba10},
+    {"SDL_GetWMInfo", 0x081bc250},
+    {"SDL_WM_SetCaption", 0x081bc6b0},
+    {"SDL_GL_SwapBuffers", 0x081bc770},
+    {"SDL_GL_SetAttribute", 0x081bc800},
     {"hasp_login", 0x083e25f0},
     {"hasp_logout", 0x083e2690},
     {"hasp_encrypt", 0x083e277c},
@@ -1154,6 +1170,21 @@ static const RtIoInput ppIoInputs[] = {
 // their first 16 bytes as Terminator Salvation's.
 
 static const RtSymbol aaSymbols[] = {
+    // SDL 1.2 entry points match Big Buck HD 8.40 with addresses masked.
+    {"SDL_WasInit", 0x081d1ea0},
+    {"SDL_Quit", 0x081d1f90},
+    {"SDL_Init", 0x081d20f0},
+    {"SDL_GetError", 0x081d2320},
+    {"SDL_PollEvent", 0x081d7380},
+    {"SDL_EnableKeyRepeat", 0x081d7960},
+    {"SDL_ShowCursor", 0x081db410},
+    {"SDL_FreeSurface", 0x081dcbc0},
+    {"SDL_GetVideoSurface", 0x081ddd80},
+    {"SDL_GetVideoInfo", 0x081ddda0},
+    {"SDL_GetWMInfo", 0x081de5e0},
+    {"SDL_WM_SetCaption", 0x081dea40},
+    {"SDL_GL_SwapBuffers", 0x081deb00},
+    {"SDL_GL_SetAttribute", 0x081deb90},
     {"hasp_login", 0x08443380},
     {"hasp_logout", 0x08443420},
     {"hasp_encrypt", 0x0844350c},
@@ -1188,6 +1219,8 @@ static const RtSymbol aaSymbols[] = {
     // coordinates (not filtered, and filtered) and its buttons. The loop
     // reads buttons 0, 1 and 3: the trigger, the pump and the grenade.
     {"io_get_input_analog", 0x081b18d8},
+    // Needed to repair a collapsed P2 raw range from an uncalibrated dump.
+    {"io_set_input_raw_range", 0x081b130a},
     {"IrGunActive", 0x084df728},
     {"IrGunRaw", 0x084e0481},
     {"IrGunRawFiltered", 0x084e04f9},
@@ -2048,6 +2081,8 @@ static const RtGame rtGames[] = {
     },
     {
         .crc32 = ALIENS_ARMAGEDDON_RT,
+        .staticSdl = 1,
+        .staticSdlPrologues = {8, 6, 7, 7, 8},
         // libcsv by absolute path, as Big Buck HD Wild: a patched copy. The
         // untouched file, or TeknoParrot's 1920x1080 resolution patch (only
         // main's default size differs, which the loader sets anyway).
@@ -2232,6 +2267,8 @@ static const RtGame rtGames[] = {
     },
     {
         .crc32 = GHOSTBUSTERS_RT,
+        .staticSdl = 1,
+        .staticSdlPrologues = {8, 6, 7, 7, 8},
         .fileCrc32 = 0x774ad438,
         .envelopeSelfSlot = -1,
         .symbols = gbSymbols,
@@ -2342,6 +2379,12 @@ static const RtGame rtGames[] = {
         .jammaSwitches = t4Switches,
         .jammaGuns = t4Guns,
         .jammaGunCount = sizeof(t4Guns) / sizeof(t4Guns[0]),
+        // The trigger event alone fires at the last board position. The
+        // IR path posts this position packet before its 0x10/0x28 shots.
+        .gunPositionEvent = 0x45,
+        .gunWidth = 800,
+        .gunHeight = 600,
+        .gunPositionSizeSymbol = "GetVideoDimensions",
         .gunAimSymbol = "GunAim",
         .gunAimWidth = 800,
         .gunAimHeight = 600,
@@ -2492,6 +2535,10 @@ static const RtGame rtGames[] = {
     },
     {
         .crc32 = DOODLE_JUMP_RT,
+#ifdef _WIN32
+        .replacedLib = "libSDL-1.2.so.0",
+        .replacedLibPrefix = "SDL_",
+#endif
         .fileCrc32 = 0x3e005eff,
         .envelopeSelfSlot = -1,
         .gameImports = djGameImports,

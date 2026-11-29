@@ -448,6 +448,9 @@ typedef struct RtGame
     // gunHeight space (0: none).
     uint16_t gunPositionEvent;
     int gunWidth, gunHeight;
+    // A board position in the current video mode's pixels, rather than a
+    // fixed sensor space: void function(int *width, int *height).
+    const char *gunPositionSizeSymbol;
     // The board's calibration of a gun, which the game's calibration sends
     // it, (gun, x1, y1, x2, y2, tx1, ty1, tx2, ty2): the points shot at two
     // targets and the targets, in the board's space, which the board applies

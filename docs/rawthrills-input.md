@@ -330,6 +330,20 @@ button 3 from `BUTTON_3`, so the mapping is Terminator Salvation's:
 `BUTTON_1` trigger, `BUTTON_2` pump, `BUTTON_3` grenade. From the desktop
 those are the mouse's left, right and middle buttons.
 
+On Windows, the raw-gun reader also keeps short Start key taps (1/2) that
+finish between input polls. Aliens needs `io_set_input_raw_range` at
+`0x081b130a`: some dumps have an all-zero P2 calibration, so the existing
+collapsed-range repair must be able to reset its X/Y ranges to 0..800 and
+0..600 before the IR backend normalizes them.
+
+Terminator's Windows JAMMA backend uses the same per-device gun reader.
+Its board needs a position event `0x45` (player, X/Y in video-mode pixels,
+two flags set to 1) before the shot events `0x10`/`0x28`; sending only shots leaves
+their hit position stale. The IR path at `0x0815b491` posts that packet
+before firing, scaling its 800x600 camera coordinates by the dimensions
+from `GetVideoDimensions` (`0x080c6fa0`). The board emulation posts it for
+both players each frame using those same dimensions.
+
 The video mode is gCLArgs (`0x890b540`), set by `ParseCommandLineArgs`
 (`0x8083b40`) as in The Walking Dead. Its fullscreen flag is a byte, next
 to the byte that selects the guns, so it is not written. Fullscreen goes
@@ -345,6 +359,33 @@ and glibc gives every new thread that much too. With `threadStackSize` (8
 MB), set through `pthread_setattr_default_np` at init, the game stays
 around 2.2 GB. A lost GPU context in a 32-bit game is worth checking
 against its mapped size (the core's `PT_LOAD` segments) before the shaders.
+
+## Terminator Salvation on Windows: collision and hit tests
+
+Terminator's Windows hit detection also needs actual GLU projection and
+unprojection: the former bridge stubs returned `(0,0,0)` for both operations,
+so screen positions did not produce valid world-space hit tests. The bridge
+now calls `glu32.dll` through an adapter for its Windows calling convention.
+The Raw Thrills real-GL import resolver must select these adapters too:
+its generic ICD fallback looks only in OpenGL, where GLU functions do not
+exist, and otherwise turns these hit-test calls into no-ops.
+
+PhysX runs with the game's original scene flags (`0x44`). Its Linux event
+implementation uses normal pthread mutexes as gates, including release by a
+signaling thread. Windows normal mutex emulation now blocks on repeated
+acquisition and allows this release; recursive and error-checking mutexes
+retain their separate behavior. Condition waits release/reacquire the normal
+mutex gate with signal synchronization. Worker `pthread_self()` also retains
+the ID returned by `pthread_create()`. The former Terminator scene-flag
+workaround is no longer needed.
+
+Targeted Windows regressions: `tools/tests/windows-glu-projection.c` checks
+viewport offsets, perspective projection/unprojection, singular matrices and
+repeated ABI calls. `tools/tests/windows-pthread-gates.cpp` checks blocking,
+cross-thread signaling, thread identity, condition wake/timeout and the other
+mutex types. Both run without a game or graphics context.
+Native Windows gameplay with the original scene flags also confirmed ammunition
+consumption, an increasing kill count, and enemy attacks reducing player health.
 
 ## Debugging tips
 
