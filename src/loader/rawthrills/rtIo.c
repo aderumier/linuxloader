@@ -455,11 +455,17 @@ __declspec(dllimport) unsigned long __stdcall GetTickCount(void);
 #define IR_CAMERA_WIDTH 800
 #define IR_CAMERA_HEIGHT 600
 
-// Whether this gun axis comes from an absolute evdev device. A relative
-// mouse remains on the existing orientation even in INPUT_MODE 2.
+// Whether this gun axis comes from an absolute evdev device, or on Windows
+// an absolute raw input gun (the same guns: Ghostbusters' Sindens aimed
+// inverted both ways). A relative mouse remains on the existing
+// orientation even in INPUT_MODE 2.
 static int irGunAbsoluteAxis(int gun, int y)
 {
     EmulatorConfig *config = getConfig();
+#ifdef _WIN32
+    if (ioFromDesktop)
+        return desktopRawGunAbsolute(gun);
+#endif
     const char *mapping = gun ? (y ? config->arcadeInputs.analogue_4 : config->arcadeInputs.analogue_3)
                               : (y ? config->arcadeInputs.analogue_2 : config->arcadeInputs.analogue_1);
     return !ioFromDesktop && (strstr(mapping, ":ABS:") || strstr(mapping, ":ABS_NEG:"));
