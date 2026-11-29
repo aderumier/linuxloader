@@ -19,6 +19,10 @@
 #include "MinHook.h"
 #include "../unity.h"
 #include "../../../config/iniParser.h"
+#ifdef UNITY_WIN_NERF
+#include <glad/gl.h>
+#include "../../../graphics/borderFrame.h"
+#endif
 
 #ifdef UNITY_WIN_NERF
 extern const UnityGame nerfGame;
@@ -513,6 +517,80 @@ EXPORT int sb3LibcSystem(const char *command)
 }
 
 // ---------------------------------------------------------------------------
+#ifdef UNITY_WIN_NERF
+// The light gun border ([Display] BORDER_ENABLED, WHITE_BORDER_PERCENTAGE,
+// BLACK_BORDER_PERCENTAGE, as linuxloader.exe's): drawn around each frame
+// on Unity's GL thread just before it is presented (gdi32's SwapBuffers),
+// with the loader's border code, as on Linux (unityVideo.c).
+
+static struct
+{
+    int enabled;
+    float white, black;
+} border;
+static BOOL(WINAPI *realSwapBuffers)(HDC);
+
+static void *glProc(const char *name)
+{
+    static HMODULE gl;
+    void *p = (void *)wglGetProcAddress(name);
+    if ((uintptr_t)p <= 3 || p == (void *)-1)
+    {
+        if (!gl)
+            gl = LoadLibraryA("opengl32.dll");
+        p = (void *)GetProcAddress(gl, name);
+    }
+    return p;
+}
+
+static BOOL WINAPI swapBuffers(HDC dc)
+{
+    static int glLoaded;
+    HWND w = WindowFromDC(dc);
+    RECT r;
+    int bordered = 0;
+    if (!glLoaded)
+    {
+        glLoaded = wglGetCurrentContext() && gladLoadGL((GLADloadfunc)glProc) ? 1 : -1;
+        if (glLoaded < 0)
+            unityLog("cannot load the GL entry points: no gun border\n");
+    }
+    if (glLoaded > 0 && w && GetClientRect(w, &r) && r.right > 0 && r.bottom > 0)
+    {
+        static LONG loggedW, loggedH;
+        if (r.right != loggedW || r.bottom != loggedH)
+        {
+            loggedW = r.right;
+            loggedH = r.bottom;
+            unityLog("gun border around the %ldx%ld window\n", r.right, r.bottom);
+        }
+        borderFrameBegin((int)r.right, (int)r.bottom, 1, border.white, border.black);
+        bordered = 1;
+    }
+    BOOL ok = realSwapBuffers(dc);
+    if (bordered)
+        borderFrameEnd();
+    return ok;
+}
+
+static void hookBorder(void)
+{
+    const char *v;
+    HMODULE gdi;
+    void *swap;
+    border.enabled = unityIniInt("Display", "BORDER_ENABLED", 0);
+    border.white = ((v = unityIniValue("Display", "WHITE_BORDER_PERCENTAGE")) ? strtof(v, NULL) : 2.f) / 100.f;
+    border.black = ((v = unityIniValue("Display", "BLACK_BORDER_PERCENTAGE")) ? strtof(v, NULL) : 0.f) / 100.f;
+    if (!border.enabled)
+        return;
+    gdi = LoadLibraryA("gdi32.dll");
+    swap = gdi ? (void *)GetProcAddress(gdi, "SwapBuffers") : NULL;
+    if (!swap || MH_CreateHook(swap, (void *)swapBuffers, (void **)&realSwapBuffers))
+        unityLog("SwapBuffers not hooked: no gun border\n");
+    else
+        unityLog("gun border: white %.1f%%, black %.1f%%\n", border.white * 100.f, border.black * 100.f);
+}
+#endif
 
 // Esc or Alt+F4 quits, while the game's window has the keyboard.
 static DWORD WINAPI quitWatch(void *arg)
@@ -605,6 +683,9 @@ EXPORT int WIN_ENTRY(HINSTANCE instance, const wchar_t *args, int show)
     hookLocale();
     hookPaths();
     hookProcesses();
+#ifdef UNITY_WIN_NERF
+    hookBorder();
+#endif
     MH_EnableHook(MH_ALL_HOOKS);
     CloseHandle(CreateThread(NULL, 0, quitWatch, NULL, 0, NULL));
 
