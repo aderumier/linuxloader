@@ -96,7 +96,9 @@ int PthreadEmu::pthreadMutexInit(void* mutex, const void* attr) {
     PthreadMutexInternal* m = PthreadMapper::GetOrCreateMutex(mutex);
     if (!m) return LINUX_ENOMEM;
     
-    // Apply attributes if provided
+    // Apply attributes if provided: without, a normal mutex, whatever the
+    // memory held before (the kind GetOrCreateMutex read from it).
+    m->type = LINUX_PTHREAD_MUTEX_DEFAULT;
     if (attr) {
         PthreadMutexAttrInternal* a = *(PthreadMutexAttrInternal**)attr;
         if (a) {
