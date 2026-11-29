@@ -29,6 +29,11 @@ void desktopPointerMiddle(int bit);
 // service), and its axes (an SDL_GamepadAxis: the sticks -32768..32767, the
 // triggers 0..32767; 0 without one).
 void desktopGamepadEnable(void);
+#ifdef _WIN32
+// LL_RAWGUN_TRACE: a line to rawguns-trace.txt (see desktopInput.c), when
+// tracing.
+void desktopRawGunTrace(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+#endif
 // Also map the second SDL gamepad to player 2 for two-player games.
 void desktopGamepadEnableTwoPlayers(void);
 // Also read WASD as player 2's joystick, alongside player 1's arrows.

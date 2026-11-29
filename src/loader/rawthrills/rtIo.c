@@ -426,6 +426,18 @@ static int ioLoopHook(int dt)
                 held |= rtIoSwitchState(other, io) || (desktopToo && desktopSwitchState(other));
         if (currentGame->ioSwitch)
             held = currentGame->ioSwitch(in->io, held);
+#ifdef _WIN32
+        {
+            // Each switch slot's change (LL_RAWGUN_TRACE).
+            static uint8_t traced[0x400];
+            if (in->io < sizeof(traced) && traced[in->io] != (uint8_t)(held != 0))
+            {
+                traced[in->io] = (uint8_t)(held != 0);
+                desktopRawGunTrace("switch slot=%#x held=%d p1=%#x p2=%#x", in->io, held != 0,
+                                   io->state.inputSwitch[PLAYER_1], io->state.inputSwitch[PLAYER_2]);
+            }
+        }
+#endif
         ioDigitalSet(in->io, dt, held);
     }
     rangesSet = 1;
@@ -436,6 +448,11 @@ static int ioLoopHook(int dt)
     *ioNewData = 1;
     return ret;
 }
+
+#ifdef _WIN32
+// kernel32's, for the gun trace's pace (windows.h is not included here).
+__declspec(dllimport) unsigned long __stdcall GetTickCount(void);
+#endif
 
 // IR tracked guns: the camera manager's answers (see RtGame).
 #define IR_CAMERA_WIDTH 800
@@ -563,6 +580,21 @@ static int irGunAim(int gun, float *x, float *y)
     }
     *x = sx[5] + px * (sx[6] - sx[5]);
     *y = sy[5] + (1.f - py) * (sy[6] - sy[5]);
+#ifdef _WIN32
+    {
+        // About 10 lines a second per gun (LL_RAWGUN_TRACE).
+        static unsigned long last[2];
+        unsigned long now = GetTickCount();
+        if (now - last[gun] >= 100)
+        {
+            JVSIO *io = ioFromDesktop ? desktopInputState() : getJVSIO();
+            last[gun] = now;
+            desktopRawGunTrace("aim gun=%d pos=%.3f,%.3f trigger=%d aim=%.3f,%.3f range x %.3f..%.3f y %.3f..%.3f", gun + 1,
+                               px, py, (io->state.inputSwitch[PLAYER_1 + gun] & BUTTON_1) != 0, *x, *y, sx[5], sx[6],
+                               sy[5], sy[6]);
+        }
+    }
+#endif
     return 0;
 }
 
