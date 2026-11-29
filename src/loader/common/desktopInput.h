@@ -33,8 +33,9 @@ void desktopGamepadEnable(void);
 // LL_RAWGUN_TRACE: a line to rawguns-trace.txt (see desktopInput.c), when
 // tracing.
 void desktopRawGunTrace(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
-// Whether player's (0, 1) gun is a raw input gun reporting absolute
-// positions (ENABLE_RAW_GUNS), as an evdev ABS gun on Linux.
+// Whether player's (0, 1) aim of the last poll came from a raw input gun
+// reporting absolute positions (ENABLE_RAW_GUNS), not a mouse: as an evdev
+// ABS gun on Linux.
 int desktopRawGunAbsolute(int player);
 #endif
 // Also map the second SDL gamepad to player 2 for two-player games.
