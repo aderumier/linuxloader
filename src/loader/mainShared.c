@@ -9,9 +9,9 @@
 #if defined(__linux__) || defined(_WIN32)
 #include "namco/namcoEs1Game.h"
 #include "namco/namcoN2.h"
+#include "rawthrills/rtGame.h"
 #endif
 #ifdef __linux__
-#include "rawthrills/rtGame.h"
 #include "hostLinker.h"
 #include "globalvr/gvrGame.h"
 #include "itech/itechGame.h"
@@ -419,7 +419,7 @@ static const char *findGameElf(void)
         found++;
     }
 
-#ifdef __linux__
+#if defined(__linux__) || defined(_WIN32)
     for (int i = 0; found > 1 && games[i] && strcmp(games[i], "END") != 0; i++)
     {
         uint32_t crc;

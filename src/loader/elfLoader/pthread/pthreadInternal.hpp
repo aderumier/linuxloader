@@ -81,6 +81,7 @@ struct timespec {
 // Mutex (CRITICAL_SECTION + recursive support)
 typedef struct PthreadMutexInternal {
     CRITICAL_SECTION    cs;
+    CONDITION_VARIABLE  available;      // Normal mutex gate (not recursive)
     int                 type;           // NORMAL, RECURSIVE, ERRORCHECK
     volatile DWORD      owner_thread;   // For ERRORCHECK
     volatile int        lock_count;     // For ERRORCHECK
@@ -92,6 +93,7 @@ typedef struct PthreadMutexInternal {
 // Condition Variable
 typedef struct PthreadCondInternal {
     CONDITION_VARIABLE  cv;
+    CRITICAL_SECTION    wait_guard;     // Atomic normal-mutex release and wait
     int                 clock_id;       // CLOCK_REALTIME or CLOCK_MONOTONIC
     volatile int        initialized;
 } PthreadCondInternal;
@@ -208,6 +210,7 @@ public:
     static PthreadThreadInternal* FindThread(uint32_t linux_tid);
     static PthreadThreadInternal* FindThreadByWinId(DWORD win_tid);
     static void                     DestroyThread(uint32_t linux_tid);
+    static void                     BindCurrentThread(uint32_t linux_tid);
     static uint32_t                 GetCurrentLinuxTid();
 
 private:

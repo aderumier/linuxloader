@@ -19,7 +19,7 @@
 #include "../sb3.h"
 #include "../../../input/wheelSetup.h"
 
-int sb3WinFocused(void);
+int unityWinFocused(void);
 
 static SRWLOCK lock = SRWLOCK_INIT;
 static UnityInput state;
@@ -67,7 +67,7 @@ int unityKeysymDown(const char keys[32], unsigned long keysym)
 {
     int vk = virtualKey(keysym);
     (void)keys;
-    return vk && sb3WinFocused() && (GetAsyncKeyState(vk) & 0x8000);
+    return vk && unityWinFocused() && (GetAsyncKeyState(vk) & 0x8000);
 }
 
 const char *unityAnalogDevice(int a)

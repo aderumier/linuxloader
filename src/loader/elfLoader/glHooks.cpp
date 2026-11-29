@@ -9,6 +9,7 @@
 #include "glHooks.hpp"
 #include "../log/log.h"
 #include "../graphics/shaderPatches.h"
+#include "../graphics/glxBridge.h"
 #include "../rawthrills/rawthrills.h"
 #include "../patching/patchResolution.h"
 #include "loader/config/config.h"
@@ -2186,15 +2187,15 @@ extern "C" void __attribute__((cdecl)) wrap_glBufferSubData(GLenum target, GLint
 // while the games' calls are cdecl. The GLU symbols the games import
 // (see libs/linux_x86/glu_stub.c) get cdecl passthroughs onto the real
 // GLU, as the GL's keep it real too.
-typedef const GLubyte *(*GluErrorString_t)(GLenum);
-typedef void (*GluPerspective_t)(GLdouble, GLdouble, GLdouble, GLdouble);
-typedef void (*GluOrtho2D_t)(GLdouble, GLdouble, GLdouble, GLdouble);
-typedef void (*GluOrtho_t)(GLdouble, GLdouble, GLdouble, GLdouble, GLdouble, GLdouble);
-typedef void (*GluLookAt_t)(GLdouble, GLdouble, GLdouble, GLdouble, GLdouble, GLdouble, GLdouble, GLdouble, GLdouble);
-typedef int (*GluBuild2DMipmaps_t)(GLenum, GLint, GLint, GLint, GLenum, GLenum, const void *);
-typedef int (*GluBuild3DMipmaps_t)(GLenum, GLint, GLint, GLint, GLint, GLenum, GLenum, const void *);
-typedef int (*GluBuild2DMipmapLevels_t)(const void *, GLenum, GLint, GLint, GLint, GLint, GLsizei, GLint);
-typedef int (*GluBuild2DMipmapCube_t)(const void *, GLenum, GLint, GLint, GLint, GLint);
+typedef const GLubyte *(WINAPI *GluErrorString_t)(GLenum);
+typedef void (WINAPI *GluPerspective_t)(GLdouble, GLdouble, GLdouble, GLdouble);
+typedef void (WINAPI *GluOrtho2D_t)(GLdouble, GLdouble, GLdouble, GLdouble);
+typedef void (WINAPI *GluOrtho_t)(GLdouble, GLdouble, GLdouble, GLdouble, GLdouble, GLdouble);
+typedef void (WINAPI *GluLookAt_t)(GLdouble, GLdouble, GLdouble, GLdouble, GLdouble, GLdouble, GLdouble, GLdouble, GLdouble);
+typedef int (WINAPI *GluBuild2DMipmaps_t)(GLenum, GLint, GLint, GLint, GLenum, GLenum, const void *);
+typedef int (WINAPI *GluBuild3DMipmaps_t)(GLenum, GLint, GLint, GLint, GLint, GLenum, GLenum, const void *);
+typedef int (WINAPI *GluBuild2DMipmapLevels_t)(const void *, GLenum, GLint, GLint, GLint, GLint, GLsizei, GLint);
+typedef int (WINAPI *GluBuild2DMipmapCube_t)(const void *, GLenum, GLint, GLint, GLint, GLint);
 
 static struct
 {
@@ -2292,6 +2293,12 @@ extern "C" int __attribute__((cdecl)) wrap_gluBuild2DMipmapCube(const void *data
 // GLU (gluOrtho2D2: the engine's own copy of gluOrtho2D, see the stub).
 static void *GLHooks_RealGluProc(const char *procName)
 {
+    // Raw Thrills rebinds GLU imports through this resolver. Its generic
+    // OpenGL ICD fallback cannot provide the projection functions.
+    if (strcmp(procName, "gluProject") == 0)
+        return (void *)&bridgegluProject;
+    if (strcmp(procName, "gluUnProject") == 0)
+        return (void *)&bridgegluUnProject;
     if (strcmp(procName, "gluErrorString") == 0)
         return (void *)&wrap_gluErrorString;
     if (strcmp(procName, "gluPerspective") == 0)

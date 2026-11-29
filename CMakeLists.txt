@@ -88,6 +88,30 @@ if((WIN32 OR MINGW OR CMAKE_C_COMPILER MATCHES "mingw") AND CMAKE_SIZEOF_VOID_P 
     add_executable(mcoc2 WIN32 src/loader/rawthrills/mcoc/win/mcocLauncher.c)
     target_compile_options(mcoc2 PRIVATE -O2 -Wall -municode)
     target_link_options(mcoc2 PRIVATE -s -static -municode)
+
+    # Nerf's dump already has Unity's matching 64-bit Windows player.
+    add_library(nerfwin SHARED
+        src/loader/rawthrills/unity/win/unityWin.c
+        src/loader/rawthrills/nerf/win/nerfWinInput.c
+        src/loader/rawthrills/nerf/nerf.c
+        src/loader/rawthrills/unity/unityRio.c
+        src/loader/rawthrills/unity/unityRio2.c
+        src/loader/rawthrills/unity/unityMono.c
+        src/loader/config/iniParser.c
+        src/minhook/src/buffer.c src/minhook/src/hook.c
+        src/minhook/src/trampoline.c src/minhook/src/hde/hde64.c)
+    set_target_properties(nerfwin PROPERTIES PREFIX "" OUTPUT_NAME "nerfwin")
+    target_compile_definitions(nerfwin PRIVATE UNITY_WIN_NERF _WIN32_WINNT=0x0A00 WINVER=0x0A00)
+    target_include_directories(nerfwin PRIVATE ${PROJECT_SOURCE_DIR}/src/minhook/include)
+    target_compile_options(nerfwin PRIVATE -O2 -Wall -Wno-unused-parameter -Wno-unused-function -Wno-format-truncation)
+    target_link_options(nerfwin PRIVATE -s -static -Wl,--export-all-symbols)
+    target_link_libraries(nerfwin ${PROJECT_SOURCE_DIR}/libs/win64/libSDL3.a
+        gdi32 user32 shell32 ole32 oleaut32 uuid setupapi hid imm32 version winmm cfgmgr32 advapi32)
+    add_executable(nerf WIN32 src/loader/rawthrills/unity/win/unityLauncher.c)
+    set_target_properties(nerf PROPERTIES OUTPUT_NAME "Nerf")
+    target_compile_definitions(nerf PRIVATE UNITY_WIN_NERF)
+    target_compile_options(nerf PRIVATE -O2 -Wall -municode)
+    target_link_options(nerf PRIVATE -s -static -municode)
     return()
 endif()
 
@@ -395,7 +419,7 @@ elseif(WIN32 OR MINGW OR CMAKE_C_COMPILER MATCHES "mingw")
     # rawthrills/sb3/win): fnfmega.exe, the launcher in place of the dump's,
     # and sb3win.dll, the cabinet's plugins (the Linux ones) and the hooks.
     add_library(sb3win SHARED
-        src/loader/rawthrills/sb3/win/sb3Win.c
+        src/loader/rawthrills/unity/win/unityWin.c
         src/loader/rawthrills/sb3/win/sb3WinInput.c
         src/loader/rawthrills/sb3/sb3.c
         src/loader/rawthrills/sb3/sb3Mono.c
@@ -421,7 +445,7 @@ elseif(WIN32 OR MINGW OR CMAKE_C_COMPILER MATCHES "mingw")
     target_link_libraries(sb3win -Wl,-Bstatic SDL3 -Wl,-Bdynamic gdi32 user32 shell32 ole32 oleaut32 uuid
         setupapi hid imm32 version winmm cfgmgr32 advapi32)
 
-    add_executable(fnfmega WIN32 src/loader/rawthrills/sb3/win/sb3Launcher.c)
+    add_executable(fnfmega WIN32 src/loader/rawthrills/unity/win/unityLauncher.c)
     target_compile_options(fnfmega PRIVATE -O2 -Wall -municode)
     # Unity's 32-bit player needs the 4 GB address space on 64-bit Windows:
     # track loading exhausts 2 GB even when the machine has free RAM.
