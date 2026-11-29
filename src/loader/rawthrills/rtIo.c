@@ -380,12 +380,13 @@ static int ioLoopHook(int dt)
         if (in->type == RT_IO_SWITCH_ANALOG)
         {
             // The desktop keys: in desktop mode they are the slot's only
-            // input (at rest when none is held); with evdev input they
-            // override the controller's axis while held.
+            // input (at rest when none is held); with evdev input, or a
+            // driving game's gamepad (MotoGP), they override the
+            // controller's axis while held.
             JVSIO *keys = ioFromDesktop ? io : desktopToo ? desktopKeyboardState() : NULL;
             uint32_t low = in->source & 0xffff, high = in->source >> 16;
             uint32_t held = keys ? keys->state.inputSwitch[in->player] & (low | high) : 0;
-            if (!held && !ioFromDesktop)
+            if (!held && (!ioFromDesktop || gamepad))
                 continue;
             int value = !low ? 0 : io->analogueMax / 2;
             if ((held & high) && !(held & low))
@@ -400,8 +401,9 @@ static int ioLoopHook(int dt)
         if (in->type == RT_IO_ANALOG || in->type == RT_IO_ANALOG_INVERTED)
         {
             // In desktop mode, slots driven by keys (RT_IO_SWITCH_ANALOG) are
-            // not the mouse's.
-            if (ioFromDesktop && keysDriveSlot(inputs, in->io))
+            // not the mouse's; a driving game's gamepad sets them, and held
+            // keys then override it.
+            if (ioFromDesktop && !gamepad && keysDriveSlot(inputs, in->io))
                 continue;
             int value = io->state.analogueChannel[in->source];
             if (rawRange && (!rangesSet || rawRange == 2))
