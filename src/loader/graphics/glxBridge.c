@@ -392,21 +392,30 @@ const unsigned char *bridgegluErrorString(unsigned int error)
     }
 }
 
+// ELF callers use cdecl; glu32.dll exports the Windows stdcall ABI.
+// Keep the adapter here so hit-test rays use the real projection matrices.
+typedef int (WINAPI *GluProjectProc)(double, double, double, const double *, const double *, const int *, double *, double *, double *);
+static GluProjectProc gluProjectProc(const char *name)
+{
+    static HMODULE module;
+    if (!module)
+        module = LoadLibraryA("glu32.dll");
+    return module ? (GluProjectProc)GetProcAddress(module, name) : NULL;
+}
+
 int bridgegluProject(double objX, double objY, double objZ, const double *model, const double *proj, const int *view, double* winX, double* winY, double* winZ)
 {
-    log_trace("gluProject(objX=%f, objY=%f, objZ=%f) - STUB", objX, objY, objZ);
-    if (winX) *winX = 0.0;
-    if (winY) *winY = 0.0;
-    if (winZ) *winZ = 0.0;
-    return 1;
+    static GluProjectProc project;
+    if (!project)
+        project = gluProjectProc("gluProject");
+    return project ? project(objX, objY, objZ, model, proj, view, winX, winY, winZ) : GL_FALSE;
 }
 int bridgegluUnProject(double winX, double winY, double winZ, const double *model, const double *proj, const int *view, double* objX, double* objY, double* objZ)
 {
-    log_trace("gluUnProject(winX=%f, winY=%f, winZ=%f) - STUB", winX, winY, winZ);
-    if (objX) *objX = 0.0;
-    if (objY) *objY = 0.0;
-    if (objZ) *objZ = 0.0;
-    return 1; 
+    static GluProjectProc unproject;
+    if (!unproject)
+        unproject = gluProjectProc("gluUnProject");
+    return unproject ? unproject(winX, winY, winZ, model, proj, view, objX, objY, objZ) : GL_FALSE;
 }
 
 #endif
