@@ -1250,9 +1250,13 @@ enum
 // ANALOGUE_1/2 and 3/4 the P1/P2 guns, PLAYER_n_BUTTON_1 the trigger,
 // BUTTON_2 the pump and BUTTON_3 the grenade, as in Terminator Salvation
 // (from the desktop, the mouse is P1's gun: left, right and middle buttons).
+// Each gun's trigger is its player's Start too, as well as firing: a player
+// joins or starts with the gun alone.
 static const RtIoInput aaIoInputs[] = {
     {RT_IO_SWITCH, PLAYER_1, AA_IO_START0, BUTTON_START},
+    {RT_IO_SWITCH, PLAYER_1, AA_IO_START0, BUTTON_1},
     {RT_IO_SWITCH, PLAYER_2, AA_IO_START1, BUTTON_START},
+    {RT_IO_SWITCH, PLAYER_2, AA_IO_START1, BUTTON_1},
     {RT_IO_SWITCH, PLAYER_1, AA_IO_SERVICE, BUTTON_SERVICE},
     {RT_IO_SWITCH, PLAYER_2, AA_IO_SERVICE, BUTTON_SERVICE},
     {RT_IO_SWITCH, SYSTEM, AA_IO_DIAG, BUTTON_TEST},
