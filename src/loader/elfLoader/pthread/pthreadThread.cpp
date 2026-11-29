@@ -70,6 +70,9 @@ __attribute__((force_align_arg_pointer)) static unsigned __stdcall ThreadEntryPo
     void *arg = ctx->arg;
     PthreadThreadInternal *thread_info = ctx->thread_info;
 
+    // pthread_self() must return the handle pthread_create() gave the
+    // caller, even if the worker starts before pthread_create returns.
+    PthreadMapper::BindCurrentThread(ctx->linux_tid);
     delete ctx; // Free context
 
     // Setup cancel state for this thread

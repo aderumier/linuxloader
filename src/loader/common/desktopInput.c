@@ -239,6 +239,7 @@ static volatile LONG rawMouseButtons[RAW_GUN_MICE];                     // DESKT
 static int rawGunPinned[RAW_GUN_PLAYERS] = {-1, -1};                    // by device name
 static int rawGunsByName;
 static volatile LONG rawGunsActive; // the listener is registered
+static volatile LONG rawStartHeld[RAW_GUN_PLAYERS], rawStartPressed[RAW_GUN_PLAYERS];
 
 static void rawGunInput(HRAWINPUT handle)
 {
@@ -246,8 +247,25 @@ static void rawGunInput(HRAWINPUT handle)
     UINT size = sizeof(ri);
     int m;
 
-    if (GetRawInputData(handle, RID_INPUT, &ri, &size, sizeof(RAWINPUTHEADER)) == (UINT)-1 ||
-        ri.header.dwType != RIM_TYPEMOUSE)
+    if (GetRawInputData(handle, RID_INPUT, &ri, &size, sizeof(RAWINPUTHEADER)) == (UINT)-1)
+        return;
+    // Sinden's Start buttons send keyboard 1/2. Keep the press even when
+    // the firmware releases it before the next game input poll.
+    if (ri.header.dwType == RIM_TYPEKEYBOARD)
+    {
+        int player = ri.data.keyboard.VKey == '1' ? 0 : ri.data.keyboard.VKey == '2' ? 1 : -1;
+        if (player >= 0)
+        {
+            int held = !(ri.data.keyboard.Flags & RI_KEY_BREAK);
+            DWORD pid = 0;
+            GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+            if (held && pid == GetCurrentProcessId() && !rawStartHeld[player])
+                InterlockedExchange(&rawStartPressed[player], 1);
+            rawStartHeld[player] = held && pid == GetCurrentProcessId();
+        }
+        return;
+    }
+    if (ri.header.dwType != RIM_TYPEMOUSE)
         return;
     for (m = 0; m < rawMouseCount && rawMouse[m] != ri.header.hDevice; m++)
         ;
@@ -291,14 +309,17 @@ static void rawGunInput(HRAWINPUT handle)
 
 static int rawGunRegister(HWND hwnd)
 {
-    RAWINPUTDEVICE rid;
+    RAWINPUTDEVICE rid[2];
 
-    memset(&rid, 0, sizeof(rid));
-    rid.usUsagePage = 0x01; // generic desktop
-    rid.usUsage = 0x02;     // mouse
-    rid.dwFlags = RIDEV_INPUTSINK;
-    rid.hwndTarget = hwnd;
-    return RegisterRawInputDevices(&rid, 1, sizeof(rid));
+    memset(rid, 0, sizeof(rid));
+    for (int i = 0; i < 2; i++)
+    {
+        rid[i].usUsagePage = 0x01; // generic desktop
+        rid[i].usUsage = i ? 0x06 : 0x02; // keyboard, mouse
+        rid[i].dwFlags = RIDEV_INPUTSINK;
+        rid[i].hwndTarget = hwnd;
+    }
+    return RegisterRawInputDevices(rid, 2, sizeof(rid[0]));
 }
 
 // The mouse's raw input is the process's, for one window: SDL 3 registers it
@@ -478,6 +499,9 @@ static int rawGunsState(JVSIO *io, HWND window, int w, int h)
 
     if (!rawGunsActive)
         return 0;
+    for (int p = 0; p < RAW_GUN_PLAYERS; p++)
+        if (InterlockedExchange(&rawStartPressed[p], 0) || rawStartHeld[p])
+            io->state.inputSwitch[PLAYER_1 + p] |= BUTTON_START;
     for (int p = 0; p < RAW_GUN_PLAYERS; p++)
         if ((mouse[p] = rawGunMouse(p)) < 0)
             return 0;
