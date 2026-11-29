@@ -177,6 +177,17 @@ typedef struct
     // Its internal ROM (16 KiB at 0, read by the firmware: its tables), when
     // the dump has one or another A27 game's stands in. 0: none.
     const char *a27InternalRom;
+    // a27Rom encrypted as the IGS027A reads it (its first 512 KiB): each of
+    // a word's low 8 bits flipped by its address, {three word-address bits,
+    // the flip for each of their 8 values (bit n: the bits' value n)}, the
+    // game's own; its high byte XORed with the table the internal ROM
+    // uploads at boot (0x50000000), so the internal ROM runs from its reset.
+    // All 0: a27Rom already decrypted.
+    uint8_t a27Crypt[8][4];
+    // (the Percussion Master boards: their dumps fail the internal ROM's
+    // check of the external ROM, so only its table upload, this routine of
+    // it, runs before the external ROM starts)
+    uint32_t a27XorUpload;
     // A 93C66 serial EEPROM on the IGS027A's port (Rock Fever 4: chip
     // select, clock and data in on 0x40000018 bits 2-4, data out on
     // 0x4000000c bit 3), kept in this file of the game's directory.
