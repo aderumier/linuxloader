@@ -83,6 +83,7 @@
 #define CRAZY_SHOOT_IGS 0x441cf8e0                              // IGS, Crazy Shoot (CrazyShoot, E2100 Unity player)
 #define HERO_OF_ROBOTS_IGS 0x926388fa                           // IGS, Hero of Robots (child_linux, E2100 A36 board)
 #define PERCUSSION_MASTER_2_IGS 0xc634df39                      // IGS, Percussion Master 2 (pm2, A27 board)
+#define PERCUSSION_MASTER_PLUS_IGS 0x84a0455e                   // IGS, Percussion Master Plus (pm, A27 board)
 #define ROCKIN_BOWL_O_RAMA_COSMODOG 0x93675fe0                   // Cosmodog, Rockin' Bowl-O-Rama gold (bowlgold)
 #define GO_GO_STRIKE_PAOKAI 0xa6ac3b6c                           // Paokai, Go Go Strike (bowling_usa, E.1.0.0)
 #define SKYCURSER_BYOYOYO 0x4a073bb5                             // Byoyoyo, Skycurser (runner, GameMaker: Studio)
