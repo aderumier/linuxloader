@@ -98,14 +98,17 @@ if((WIN32 OR MINGW OR CMAKE_C_COMPILER MATCHES "mingw") AND CMAKE_SIZEOF_VOID_P 
         src/loader/rawthrills/unity/unityRio2.c
         src/loader/rawthrills/unity/unityMono.c
         src/loader/config/iniParser.c
+        src/loader/graphics/border.c
+        src/loader/graphics/borderFrame.c
+        src/glad/src/gl.c
         src/minhook/src/buffer.c src/minhook/src/hook.c
         src/minhook/src/trampoline.c src/minhook/src/hde/hde64.c)
     set_target_properties(nerfwin PROPERTIES PREFIX "" OUTPUT_NAME "nerfwin")
     target_compile_definitions(nerfwin PRIVATE UNITY_WIN_NERF _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-    target_include_directories(nerfwin PRIVATE ${PROJECT_SOURCE_DIR}/src/minhook/include)
+    target_include_directories(nerfwin PRIVATE ${PROJECT_SOURCE_DIR}/src/minhook/include ${PROJECT_SOURCE_DIR}/src/glad/include)
     target_compile_options(nerfwin PRIVATE -O2 -Wall -Wno-unused-parameter -Wno-unused-function -Wno-format-truncation)
     target_link_options(nerfwin PRIVATE -s -static -Wl,--export-all-symbols)
-    target_link_libraries(nerfwin ${PROJECT_SOURCE_DIR}/libs/win64/libSDL3.a
+    target_link_libraries(nerfwin ${PROJECT_SOURCE_DIR}/libs/win64/libSDL3.a opengl32
         gdi32 user32 shell32 ole32 oleaut32 uuid setupapi hid imm32 version winmm cfgmgr32 advapi32)
     add_executable(nerf WIN32 src/loader/rawthrills/unity/win/unityLauncher.c)
     set_target_properties(nerf PROPERTIES OUTPUT_NAME "Nerf")
