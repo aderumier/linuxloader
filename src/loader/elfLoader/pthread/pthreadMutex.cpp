@@ -135,10 +135,15 @@ int PthreadEmu::pthreadMutexLock(void* mutex) {
     
     switch (m->type) {
         case LINUX_PTHREAD_MUTEX_NORMAL:
-            // Standard behavior - just lock
+            // A normal Linux mutex is a nonrecursive gate. PhysX also
+            // signals these gates from another thread, as glibc permits
+            // for its normal mutex implementation.
             EnterCriticalSection(&m->cs);
+            while (m->lock_count)
+                SleepConditionVariableCS(&m->available, &m->cs, INFINITE);
             m->owner_thread = current_thread;
             m->lock_count = 1;
+            LeaveCriticalSection(&m->cs);
             break;
             
         case LINUX_PTHREAD_MUTEX_RECURSIVE:
@@ -172,13 +177,16 @@ int PthreadEmu::pthreadMutexTrylock(void* mutex) {
     
     switch (m->type) {
         case LINUX_PTHREAD_MUTEX_NORMAL:
-            if (!TryEnterCriticalSection(&m->cs)) {
+            EnterCriticalSection(&m->cs);
+            if (m->lock_count) {
+                LeaveCriticalSection(&m->cs);
                 return LINUX_EBUSY;
             }
             m->owner_thread = current_thread;
             m->lock_count = 1;
+            LeaveCriticalSection(&m->cs);
             break;
-            
+
         case LINUX_PTHREAD_MUTEX_RECURSIVE:
             if (!TryEnterCriticalSection(&m->cs)) {
                 return LINUX_EBUSY;
@@ -248,11 +256,13 @@ int PthreadEmu::pthreadMutexUnlock(void* mutex) {
     
     switch (m->type) {
         case LINUX_PTHREAD_MUTEX_NORMAL:
+            EnterCriticalSection(&m->cs);
             m->owner_thread = 0;
             m->lock_count = 0;
+            WakeConditionVariable(&m->available);
             LeaveCriticalSection(&m->cs);
             break;
-            
+
         case LINUX_PTHREAD_MUTEX_RECURSIVE:
             if (m->owner_thread != current_thread) {
                 return LINUX_EPERM;
