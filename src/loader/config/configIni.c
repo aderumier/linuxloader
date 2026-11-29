@@ -28,8 +28,8 @@ int createDefaultIni(const char *filePath)
     fprintf(file, "BOOST_RENDER_RES = %s\n\n", defaults.boostRenderRes ? "true" : "false");
     fprintf(file, "# Set to true for full screen\nFULLSCREEN = %s\n\n", defaults.fullscreen ? "true" : "false");
     fprintf(file, "# Set the display to use (0 = first display, 1 = second display...)\nDISPLAY_INDEX = %d\n\n", defaults.displayIndex);
-    fprintf(file, "# Set to true if you\'d like to add a border for optical light gun tracking\n");
-    fprintf(file, "BORDER_ENABLED = %s\n\n", defaults.borderEnabled ? "true" : "false");
+    fprintf(file, "# Border for optical light gun tracking (true/false; AUTO = only when a Sinden gun is plugged)\n");
+    fprintf(file, "BORDER_ENABLED = AUTO\n\n");
     fprintf(file, "# Set the thickness of the white border as a percentage of the width of the screen\n");
     fprintf(file, "WHITE_BORDER_PERCENTAGE = %.1f\n\n", defaults.whiteBorderPercentage * 100.0f);
     fprintf(file, "# Set the thickness of the black border which sits around the\n");

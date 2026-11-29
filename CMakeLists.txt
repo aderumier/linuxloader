@@ -22,6 +22,7 @@ if((WIN32 OR MINGW OR CMAKE_C_COMPILER MATCHES "mingw") AND CMAKE_SIZEOF_VOID_P 
     file(GLOB LOADER64_SRC
         src/loader/win64/*.c
         src/loader/config/iniParser.c
+        src/loader/common/sindenGuns.c
         src/loader/rawthrills/g7/g7Games.c
     )
     add_executable(linuxloader64 ${LOADER64_SRC}
@@ -100,6 +101,7 @@ if((WIN32 OR MINGW OR CMAKE_C_COMPILER MATCHES "mingw") AND CMAKE_SIZEOF_VOID_P 
         src/loader/config/iniParser.c
         src/loader/graphics/border.c
         src/loader/graphics/borderFrame.c
+        src/loader/common/sindenGuns.c
         src/glad/src/gl.c
         src/minhook/src/buffer.c src/minhook/src/hook.c
         src/minhook/src/trampoline.c src/minhook/src/hde/hde64.c)
@@ -365,6 +367,7 @@ elseif(WIN32 OR MINGW OR CMAKE_C_COMPILER MATCHES "mingw")
         src/loader/common/nvGl.c
         src/loader/common/nvProgram.c
         src/loader/common/webcamWin.c
+        src/loader/common/sindenGuns.c
         src/loader/graphics/shaderWork/*.c
         src/loader/elfLoader/*.cpp
         src/loader/elfLoader/pthread/*.cpp
