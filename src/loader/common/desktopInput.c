@@ -532,6 +532,15 @@ static int rawGunOnScreen(int m, HWND window, int w, int h, float *px, float *py
     return frameScaleWindowToGame(px, py);
 }
 
+int desktopRawGunAbsolute(int player)
+{
+    int m;
+
+    if (!rawGunsActive || player < 0 || player >= RAW_GUN_PLAYERS || (m = rawGunMouse(player)) < 0)
+        return 0;
+    return rawMouseAbsolute[m] != 0;
+}
+
 // Both guns' aims and buttons, once both are known: player 1's on
 // ANALOGUE_1/2, player 2's on ANALOGUE_3/4.
 static int rawGunsState(JVSIO *io, HWND window, int w, int h)
