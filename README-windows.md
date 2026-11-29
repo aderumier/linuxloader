@@ -55,6 +55,7 @@ linuxloader\
   run-sbb.bat       games\SpongeBob SquarePants Bikini Bottom Bowling\
   run-t4.bat        games\Terminator Salvation\
   run-nerf.bat      games\Nerf Arcade\ (with nerf\Nerf.exe, nerfwin.dll)
+  run-mgp.bat       games\MotoGP\
   run-sb3.bat       games\Super Bikes 3\ (with sb3\fnfmega.exe, sb3win.dll)
   examples\linuxloader.ini, jp.ini
 ```
@@ -309,6 +310,17 @@ The mouse aims player 1; left fires and right presses the shoulder button.
 controls volume. The first two gamepads move their aim with the left stick,
 A or RT fires, B presses the shoulder button, Start starts, and Back adds a
 coin. Esc or Alt+F4 exits. Nerf uses a 1920x1080 canvas for its aim and shots.
+
+## MotoGP
+
+`run-mgp.bat` starts MotoGP. Keep the whole dump, including its `lib\` and
+`hasp\` folders. The first gamepad's left stick leans the bike, the right
+trigger is the throttle and the left trigger the brake; a wheel set up with
+`setup-wheel.bat` steers and brakes the same way. On the keyboard, Left/Right
+lean, Up accelerates and Down brakes (held keys override the pad). 1 or
+Start starts and enters the menus' choices, 5/6 add coins, F2 opens test, F1
+is service, and Page Up/Down are the volume buttons, which also move through
+the test menu. The numeric keypad is the cabinet's keypad.
 
 ## More Raw Thrills games
 
