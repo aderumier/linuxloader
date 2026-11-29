@@ -8,9 +8,11 @@
 
 #include <ctype.h>
 #include <pthread.h>
+#include <stdarg.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/types.h>
 #include <time.h>
@@ -241,6 +243,38 @@ static int rawGunsByName;
 static volatile LONG rawGunsActive; // the listener is registered
 static volatile LONG rawStartHeld[RAW_GUN_PLAYERS], rawStartPressed[RAW_GUN_PLAYERS];
 
+// LL_RAWGUN_TRACE: each report of each mouse to rawguns-trace.txt in the
+// game folder (the first 20000), and the guns' players, to see what a gun
+// sends.
+static FILE *trace;
+static int traceLines;
+
+static FILE *rawGunTrace(void)
+{
+    static int checked;
+    if (!checked)
+    {
+        checked = 1;
+        if (getenv("LL_RAWGUN_TRACE"))
+            trace = fopen("rawguns-trace.txt", "w");
+    }
+    return trace;
+}
+
+void desktopRawGunTrace(const char *fmt, ...)
+{
+    va_list args;
+
+    if (!rawGunTrace() || traceLines >= 20000)
+        return;
+    traceLines++;
+    fprintf(trace, "%lu ", (unsigned long)GetTickCount());
+    va_start(args, fmt);
+    vfprintf(trace, fmt, args);
+    va_end(args);
+    fputc('\n', trace);
+}
+
 static void rawGunInput(HRAWINPUT handle)
 {
     RAWINPUT ri;
@@ -275,6 +309,14 @@ static void rawGunInput(HRAWINPUT handle)
         if (!unlisted++)
             log_warn("Desktop input: raw input from a mouse not listed at startup (%p)", (void *)ri.header.hDevice);
         return;
+    }
+    if (rawGunTrace() && traceLines < 20000)
+    {
+        fprintf(trace, "%lu mouse=%d flags=%#x buttons=%#x x=%ld y=%ld\n", (unsigned long)GetTickCount(), m + 1,
+                ri.data.mouse.usFlags, ri.data.mouse.usButtonFlags, (long)ri.data.mouse.lLastX,
+                (long)ri.data.mouse.lLastY);
+        if (++traceLines % 64 == 0)
+            fflush(trace);
     }
     static int reported[RAW_GUN_MICE];
     if (!reported[m])
@@ -510,6 +552,8 @@ static int rawGunsState(JVSIO *io, HWND window, int w, int h)
     {
         assigned = 1;
         log_info("Desktop input: guns: player 1 mouse %d, player 2 mouse %d", mouse[0] + 1, mouse[1] + 1);
+        if (rawGunTrace())
+            fprintf(trace, "guns: player 1 mouse %d, player 2 mouse %d\n", mouse[0] + 1, mouse[1] + 1);
     }
     pointerButtons = (unsigned int)rawMouseButtons[mouse[0]];
     for (int p = 0; p < RAW_GUN_PLAYERS; p++)
