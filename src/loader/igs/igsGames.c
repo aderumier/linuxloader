@@ -228,6 +228,18 @@ static const IgsGame games[] = {
         .a36PlxDoorbell = 0x0808ef25,
     },
     {
+        // We Dancing Online 2 (2009): SDL 1.2 imported, its IGS036 board
+        // answered at its mailbox (its symbols kept).
+        .crc32 = WE_DANCING_ONLINE_2_IGS,
+        .fileCrc32 = 0x20c322b3,
+        .frameWidth = 848,
+        .frameHeight = 480,
+        // hPCICardOpen, pcicard_vPciCardWrite, pcicard_vPciCardRead, the
+        // payload, main_iPrintf, main_iSystemExit, procect_pvRc4malloc,
+        // m_pcDatatemp
+        .wedoBoard = {0x0807b8e0, 0x0807b790, 0x0807b7d0, 0x0877f548, 0x08056dc0, 0x08056dd0, 0x0807d440, 0x0877f3e8},
+    },
+    {
         .crc32 = SPEED_DRIVER_2_IGS,
         .fileCrc32 = 0x2593d7f6,
         .dataDirs = {"/data", NULL},
