@@ -167,6 +167,27 @@ static const IgsGame games[] = {
         .a27Rom = "roms/speeddriver_eprom.bin",
     },
     {
+        // Percussion Master (2004): the A27 board on /dev/pccard0, its
+        // external ROM's first 512 KiB decrypted beforehand (Percussion
+        // Master Plus's key: its internal ROM too), SDL 1.2 imported.
+        .crc32 = PERCUSSION_MASTER_IGS,
+        .fileCrc32 = 0xffe94fb2,
+        // its static SDL 1.2's SDL_SetVideoMode: full screen at the
+        // screen's size, the picture scaled (no mode switch)
+        .setVideoMode = 0x080d2330,
+        .frameWidth = 640,
+        .frameHeight = 480,
+        .a27Rom = "roms/pm_eprom.bin", // encrypted
+        .a27Crypt = {{0, 7, 10, 0xf3}, {0, 3, 14, 0xc0}, {0, 4, 5, 0x0c}, {1, 6, 9, 0xf7}, {0, 1, 2, 0x00}, {2, 13, 17, 0xfd}, {11, 12, 16, 0xef}, {0, 5, 11, 0xc0}},
+        .a27XorUpload = 0x1b4,
+        .a27InternalRom = "roms/pm_internal_rom.bin",
+        .a27RawWindow = 1,
+        // (its board PLX-linked, as Percussion Master 2's)
+        .a27PlxBoard = 1,
+        // the drums on the switch matrix (Percussion Master 2008's)
+        .a27Matrix = 1,
+    },
+    {
         // Percussion Master 2 (2003): the A27 board, its external ROM in
         // roms/ (its first 512 KiB decrypted beforehand, as Rock Fever
         // 4's dump ships it; the charts above are plain).
