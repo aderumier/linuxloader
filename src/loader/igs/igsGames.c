@@ -166,6 +166,31 @@ static const IgsGame games[] = {
         .a27Rom = "roms/sd1-yueluo.bin",
     },
     {
+        // Percussion Master Kids M105CN (2005, pkids of 2006-01-12): the A27
+        // board on /dev/pccard0, as Rock Fever 4's; its external ROM
+        // decrypted in the dump (whole), its internal ROM Rock Fever 4's
+        // with its key; uClibc built (glibc with runtime/'s libc.so.0),
+        // SDL 1.2 imported.
+        .crc32 = PERCUSSION_MASTER_KIDS_IGS,
+        .fileCrc32 = 0x5f8a7c44,
+        .frameWidth = 640,
+        .frameHeight = 480,
+        .a27Rom = "firmware/erom.bin", // decrypted
+        .a27InternalRom = "firmware/irom.bin",
+        .a27Eeprom = "a27eeprom.bin",
+        // (its reply's place: 1 KiB pages and words)
+        .a27RawWindow = 2,
+        // its internal ROM's identity services (0x0800fe08), Rock Fever 4's
+        // internal ROM's
+        .a27RomPatches = {0xfe08, 0x318, 0xfe0c, 0x324, 0xfe10, 0x330},
+        .a27Matrix = 3,
+        // its Geode GX2 (igsGeode.c)
+        .geode = {0x08071f48, 0x08077184, 0x08078b94, 0x08077344, 0x08076c40, 0x08075214, 0x08075024, 0x08074ff0,
+                  0x08075b7c, 0x08075b8c, 0x08075bbc, 0x08075bf4, 0x08075c04, 0x08075c90, 0x080764c0, 0x080766a0,
+                  0x08076864, 0x0804bb00, 0x08097140, 0x08097150, 0x08097154, 0x08097148, 0x08097144, 0x08485a78,
+                  0x0804d894, 0x08072254, 0x08485984},
+    },
+    {
         // Percussion Master (2004): the A27 board on /dev/pccard0, its
         // external ROM's first 512 KiB decrypted beforehand (Percussion
         // Master Plus's key: its internal ROM too), SDL 1.2 imported.
