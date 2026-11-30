@@ -86,6 +86,7 @@
 #define PERCUSSION_MASTER_IGS 0xa98d27e4                          // IGS, Percussion Master (peng, A27 board)
 #define PERCUSSION_MASTER_KIDS_IGS 0x649673db                     // IGS, Percussion Master Kids (pkids, A27 board, uClibc)
 #define EZ_TOUCH_IGS 0x58d9c210                                    // IGS, EZ Touch / Shou Zhi Zhi (tsg, A27 board, uClibc, touch screen)
+#define VIBRAPHONE_IGS 0x2d1bdc25                                  // IGS, Vibraphone (IGS036 board, PLX9030)
 #define PANDA_FAMILY_IGS 0xb063d95e                                // IGS, Panda Family (PF, IGS036 board, PLX9030)
 #define PERCUSSION_MASTER_2_IGS 0xc634df39                      // IGS, Percussion Master 2 (pm2, A27 board)
 #define PERCUSSION_MASTER_PLUS_IGS 0x84a0455e                   // IGS, Percussion Master Plus (pm, A27 board)
