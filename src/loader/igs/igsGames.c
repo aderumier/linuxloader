@@ -187,6 +187,31 @@ static const IgsGame games[] = {
         .a27Warning = 0x080b0fd0,
     },
     {
+        // Panda Family (2008): the IGS036 board behind a PLX9030, its PLX
+        // SDK imported from libIGS_API.so, SDL 1.2 imported; its firmware
+        // decrypted beforehand (tools/igs036-firmware.py). Its I/O board
+        // (buttons, coin) on the board's USART0; its settings in the
+        // board's SRAM (pf_data/igs036.nv here).
+        .crc32 = PANDA_FAMILY_IGS,
+        .fileCrc32 = 0xfd1a2824,
+        .frameWidth = 848, // (wide: it asks for 848x480)
+        .frameHeight = 480,
+        .a36Rom = "firmware/erom.bin.dec",
+        // its internal ROM (not in the package) here, its own entry points
+        .a36Rf5Services = 2,
+        // its I/O board on USART0
+        .a36Stm32Usart = 1,
+        .a36FishBoard = 9,
+        .a36Sdl = 1,
+        .a36PlxImports = 1,
+        // its doorbell (BAR3 + 0xe, 1 written)
+        .a36PlxDoorbell = 0x0804e360,
+        .a36PlxDoorbellByte = 1,
+        // its command ports cleared after the board's reset: kept (the
+        // board's first reply in them)
+        .a36PlxDone = {0x0804e370},
+    },
+    {
         // Percussion Master Kids (2005): the A27 board on /dev/pccard0, as
         // Rock Fever 4's; its external ROM decrypted beforehand (whole), its
         // internal ROM Rock Fever 4's with its key; uClibc built (glibc

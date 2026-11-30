@@ -74,6 +74,7 @@ static const GameData gameData[] = {
     {ROCK_FEVER_4_IGS, "Rock Fever 4", "rock-fever-4", "IGS", "IGS-RF4", "2004", "640x480", WORKING, NO_JVS_IO, DIGITAL, 640, 480, -1, 0, 0, 0, 0, 0, 0, RED},
     {PERCUSSION_MASTER_IGS, "Percussion Master", "percussion-master", "IGS", "IGS-PM", "2004", "640x480", WORKING, NO_JVS_IO, DIGITAL, 640, 480, -1, 0, 0, 0, 0, 0, 0, RED},
     {PERCUSSION_MASTER_KIDS_IGS, "Percussion Master Kids", "percussion-master-kids", "IGS", "IGS-PMK", "2005", "640x480", WORKING, NO_JVS_IO, DIGITAL, 640, 480, -1, 0, 0, 0, 0, 0, 0, RED},
+    {PANDA_FAMILY_IGS, "Panda Family", "panda-family", "IGS", "IGS-PF", "2008", "848x480", WORKING, NO_JVS_IO, DIGITAL, 848, 480, -1, 0, 0, 0, 0, 0, 0, RED},
     {PERCUSSION_MASTER_2_IGS, "Percussion Master 2", "pm2", "IGS", "IGS-PM2", "2003", "640x480", WORKING, NO_JVS_IO, DIGITAL, 640, 480, -1, 0, 0, 0, 0, 0, 0, RED},
     {PERCUSSION_MASTER_PLUS_IGS, "Percussion Master Plus", "pm-plus", "IGS", "IGS-PMP", "2006", "640x480", WORKING, NO_JVS_IO, DIGITAL, 640, 480, -1, 0, 0, 0, 0, 0, 0, RED},
     {WE_DANCING_ONLINE_2_IGS, "We Dancing Online 2", "we-dancing-online-2", "IGS", "IGS-WDO2", "2009", "848x480", WORKING, NO_JVS_IO, DIGITAL, 848, 480, -1, 0, 0, 0, 0, 0, 0, RED},

@@ -85,6 +85,7 @@
 #define ROCK_FEVER_4_IGS 0xca4fef66                             // IGS, Rock Fever 4 (rf4, A27 board)
 #define PERCUSSION_MASTER_IGS 0xa98d27e4                          // IGS, Percussion Master (peng, A27 board)
 #define PERCUSSION_MASTER_KIDS_IGS 0x649673db                     // IGS, Percussion Master Kids (pkids, A27 board, uClibc)
+#define PANDA_FAMILY_IGS 0xb063d95e                                // IGS, Panda Family (PF, IGS036 board, PLX9030)
 #define PERCUSSION_MASTER_2_IGS 0xc634df39                      // IGS, Percussion Master 2 (pm2, A27 board)
 #define PERCUSSION_MASTER_PLUS_IGS 0x84a0455e                   // IGS, Percussion Master Plus (pm, A27 board)
 #define WE_DANCING_ONLINE_2_IGS 0xc30b4114                      // IGS, We Dancing Online 2 (wedo, IGS036 board)
