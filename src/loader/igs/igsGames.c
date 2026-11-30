@@ -166,6 +166,27 @@ static const IgsGame games[] = {
         .a27Rom = "roms/sd1-yueluo.bin",
     },
     {
+        // Rock Fever 4 (2004): the A27 board, its decrypted external ROM in
+        // the dump's firmware/.
+        .crc32 = ROCK_FEVER_4_IGS,
+        .fileCrc32 = 0xd35245b4,
+        // the cabinet's game directory (its songs' sounds read there)
+        .rootPath = "/rf4/game",
+        .setVideoMode = 0x080db3f4,
+        .frameWidth = 640,
+        .frameHeight = 480,
+        .a27Rom = "firmware/erom.bin.dec",
+        // its internal ROM's services (the identity tables, 0x080094b0)
+        .a27InternalRom = "firmware/irom.bin",
+        // (its board checks it at boot: 0x1234 written and read back)
+        .a27Eeprom = "a27eeprom.bin",
+        .a27RawWindow = 1,
+        // Rock Fever 5's drum kits (red cymbals, blue pads, pedal, Start)
+        .a27Matrix = 2,
+        // Warning (its coins there crash it)
+        .a27Warning = 0x080b0fd0,
+    },
+    {
         // Percussion Master 2 (2003): the A27 board, its external ROM in
         // firmware/ (its first 512 KiB decrypted beforehand, as Rock Fever
         // 4's dump ships it; the charts above are plain).

@@ -71,6 +71,7 @@ static const GameData gameData[] = {
     {SCRATCH_IGS, "Scratch", "scratch", "IGS", "IGS-SW", "2011", "1920x1080", WORKING, NO_JVS_IO, DIGITAL, 1920, 1080, -1, 0, 0, 0, 0, 0, 0, RED},
     {HERO_OF_ROBOTS_IGS, "Hero of Robots", "hero-of-robots", "IGS", "IGS-HR", "2016", "1280x720", WORKING, NO_JVS_IO, DIGITAL, 1280, 720, -1, 0, 0, 0, 0, 0, 0, RED},
     {CRAZY_SHOOT_IGS, "Crazy Shoot", "crazy-shoot", "IGS", "IGS-CS", "2013", "1920x1080", WORKING, NO_JVS_IO, DIGITAL, 1920, 1080, -1, 0, 0, 0, 0, 0, 0, RED},
+    {ROCK_FEVER_4_IGS, "Rock Fever 4", "rock-fever-4", "IGS", "IGS-RF4", "2004", "640x480", WORKING, NO_JVS_IO, DIGITAL, 640, 480, -1, 0, 0, 0, 0, 0, 0, RED},
     {PERCUSSION_MASTER_2_IGS, "Percussion Master 2", "pm2", "IGS", "IGS-PM2", "2003", "640x480", WORKING, NO_JVS_IO, DIGITAL, 640, 480, -1, 0, 0, 0, 0, 0, 0, RED},
     {PERCUSSION_MASTER_PLUS_IGS, "Percussion Master Plus", "pm-plus", "IGS", "IGS-PMP", "2006", "640x480", WORKING, NO_JVS_IO, DIGITAL, 640, 480, -1, 0, 0, 0, 0, 0, 0, RED},
     {WMMT3DXPLUS_N2, "Wangan Midnight Maximum Tune 3DX+", "wmmt3dxp", "Namco N2", "W3P100", "2010", "640x480", NOT_WORKING, NAMCO_FCA_1, DRIVING, 640, 480, -1, 0, 0, 0, 0, 0, 0, RED},
