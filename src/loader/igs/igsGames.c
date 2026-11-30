@@ -191,6 +191,31 @@ static const IgsGame games[] = {
         .a36PlxDone = {0x0804e370},
     },
     {
+        // EZ Touch (Shou Zhi Zhi, 2005): the A27 board on /dev/pccard0, its
+        // external ROM decrypted beforehand (its xor table from its internal
+        // ROM), uClibc (as Percussion Master Kids), the AMD Geode GX2 driven
+        // through the same Durango library (stripped here, found by
+        // Percussion Master Kids' code), a MicroTouch touch screen.
+        .crc32 = EZ_TOUCH_IGS,
+        .fileCrc32 = 0x693b06f5,
+        .frameWidth = 640,
+        .frameHeight = 480,
+        .a27Rom = "firmware/erom.bin.dec",
+        .a27InternalRom = "firmware/irom.bin",
+        .a27Eeprom = "a27eeprom.bin",
+        // (its board answers each access, reads too: a5 and 5a in turn)
+        .a27RawWindow = 3,
+        .a27Touch = 1,
+        .a27TouchCalibration = 0x082814f0,
+        // (its switches: one byte, the coin bit 0)
+        .a27Matrix = 4,
+        // its Geode GX2 (igsGeode.c; no CRT enable call)
+        .geode = {0x08050984, 0x0804c15c, 0, 0x0804c32c, 0x0804bc04, 0x0804a1d0, 0x08049fe0, 0x08049fac,
+                  0x0804ab38, 0x0804ab48, 0x0804ab78, 0x0804abb0, 0x0804abc0, 0x0804ac4c, 0x0804b484, 0x0804b664,
+                  0x0804b828, 0x08053e78, 0x081a1020, 0x081a1030, 0x081a1034, 0x081a1028, 0x081a1024, 0x083a695c,
+                  0x08053850, 0x08050d40, 0x082364a4},
+    },
+    {
         // Percussion Master Kids (2005): the A27 board on /dev/pccard0, as
         // Rock Fever 4's; its external ROM decrypted beforehand (whole), its
         // internal ROM Rock Fever 4's with its key; uClibc built (glibc
