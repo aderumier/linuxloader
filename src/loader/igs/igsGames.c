@@ -191,6 +191,33 @@ static const IgsGame games[] = {
         .a36PlxDone = {0x0804e370},
     },
     {
+        // Vibraphone (2009): the IGS036 board behind a PLX9030, its small
+        // firmware (plain, its own vectors at 0x10000000) a link to the
+        // cabinet's FPGA; the PLX SDK linked in (Rock Fever 5's); two linked
+        // cabinets (TCP), -p0 the first.
+        .crc32 = VIBRAPHONE_IGS,
+        .fileCrc32 = 0xedbf9bc9,
+        .arguments = "-p0",
+        .frameWidth = 848,
+        .frameHeight = 480,
+        .a36Rom = "firmware/erom.bin",
+        .a36Sdl = 1,
+        .a36PlxOpen = 0x081373c0,
+        .a36PlxBarMap = 0x08137800,
+        .a36PlxDone = {0x08136db0, 0x08136ec0, 0x08137520, 0x08137da0, 0x08137e10},
+        .a36PlxDoorbell = 0x0804cc10,
+        .a36PlxDoorbellByte = 1,
+        .a36PlxSdkFind = 0x08137560,
+        .a36ExternalVectors = 1,
+        // its FPGA on USART1
+        .a36Stm32Usart = 2,
+        .a36FishBoard = 10,
+        // its own keys (its debug's: the bars a s d f j k l, 4 a coin per
+        // frame, 5 6 7 service, test, select): none
+        .keyboardReads = {0x0804cf80, 0x0804cf90, 0x0804cfb0},
+        .systemMkdir = 1, // (its data/p0: its records, settings)
+    },
+    {
         // EZ Touch (Shou Zhi Zhi, 2005): the A27 board on /dev/pccard0, its
         // external ROM decrypted beforehand (its xor table from its internal
         // ROM), uClibc (as Percussion Master Kids), the AMD Geode GX2 driven
