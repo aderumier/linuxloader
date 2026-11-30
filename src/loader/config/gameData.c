@@ -73,6 +73,7 @@ static const GameData gameData[] = {
     {CRAZY_SHOOT_IGS, "Crazy Shoot", "crazy-shoot", "IGS", "IGS-CS", "2013", "1920x1080", WORKING, NO_JVS_IO, DIGITAL, 1920, 1080, -1, 0, 0, 0, 0, 0, 0, RED},
     {PERCUSSION_MASTER_2_IGS, "Percussion Master 2", "pm2", "IGS", "IGS-PM2", "2003", "640x480", WORKING, NO_JVS_IO, DIGITAL, 640, 480, -1, 0, 0, 0, 0, 0, 0, RED},
     {PERCUSSION_MASTER_PLUS_IGS, "Percussion Master Plus", "pm-plus", "IGS", "IGS-PMP", "2006", "640x480", WORKING, NO_JVS_IO, DIGITAL, 640, 480, -1, 0, 0, 0, 0, 0, 0, RED},
+    {WE_DANCING_ONLINE_2_IGS, "We Dancing Online 2", "we-dancing-online-2", "IGS", "IGS-WDO2", "2009", "848x480", WORKING, NO_JVS_IO, DIGITAL, 848, 480, -1, 0, 0, 0, 0, 0, 0, RED},
     {WMMT3DXPLUS_N2, "Wangan Midnight Maximum Tune 3DX+", "wmmt3dxp", "Namco N2", "W3P100", "2010", "640x480", NOT_WORKING, NAMCO_FCA_1, DRIVING, 640, 480, -1, 0, 0, 0, 0, 0, 0, RED},
     {CSNEO_N2, "Counter Strike NEO", "csneo", "Namco N2", "csneo2", "2005", "640x480", WORKING, NO_JVS_IO, SHOOTING, 640, 480, -1, 0, 0, 0, 0, 0, 0, RED},
     {DHRIDERS_ES1, "Dead Heat Riders", "dhriders", "Namco ES1", "DHR100", "2013", "1360x768", WORKING, NAMCO_NA_JV, DRIVING, 1360, 768, -1, 0, 0, 0, 0, 0, 0, RED},
