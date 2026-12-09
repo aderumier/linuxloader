@@ -49,6 +49,7 @@
 
 // The loader's emulated semaphore (pthreadSemaphore.cpp), as the game's sem_t.
 extern "C" int emuSemTrywait(void *sem);
+extern "C" int isTeamplayGame(void);
 
 namespace RtBridge
 {
@@ -127,6 +128,41 @@ namespace RtBridge
 
     FILE *bridgeRtPopen(const char *command, const char *type)
     {
+        // A Teamplay game's sound daemon (./stvsnd) fed through a pipe: run
+        // as a second loader process. Should it not start, the game gets a
+        // sink instead (it exits with 'sndPlay prob' when popen fails).
+        if (isTeamplayGame() && command && type && type[0] == 'w' && !strncmp(command, "./", 2))
+        {
+            // Its own loader process, on the game's folder, the daemon's
+            // command as the program to run; its stdin is this pipe. Its
+            // settings: [LL_SOUND_INI] (no guns), else the defaults.
+            char exe[MAX_PATH], dir[MAX_PATH], line[3 * MAX_PATH + 512];
+            const char *ini = getenv("LL_SOUND_INI");
+            if (GetModuleFileNameA(NULL, exe, sizeof(exe)) && GetCurrentDirectoryA(sizeof(dir), dir))
+            {
+                // cmd.exe /c drops the outer quotes: the whole line is quoted once more.
+                if (ini && *ini)
+                    snprintf(line, sizeof(line), "\"\"%s\" -c \"%s\" -g \"%s\" \"%s\"\"", exe, ini, dir, command + 2);
+                else
+                    snprintf(line, sizeof(line), "\"\"%s\" -g \"%s\" \"%s\"\"", exe, dir, command + 2);
+                log_info("Teamplay: sound daemon: %s", line);
+                fflush(stdout);
+                fflush(stderr);
+                // LL_SOUND_TRACE: the daemon (only) traces its exceptions.
+                int trace = getenv("LL_SOUND_TRACE") != NULL;
+                if (trace)
+                    _putenv("ROXOR_TRACE=1");
+                FILE *pipe = _popen(line, "wb");
+                if (trace)
+                    _putenv("ROXOR_TRACE=");
+                if (pipe)
+                    return pipe;
+                log_warn("Teamplay: cannot start the sound daemon, no sound");
+            }
+            FILE *sink = fopen("NUL", "wb");
+            if (sink)
+                return sink;
+        }
         if (!isRawThrillsGame())
             return LibcBridge::bridgePopen(command, type);
         char buf[4096];
