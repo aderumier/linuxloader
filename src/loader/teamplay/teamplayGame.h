@@ -26,6 +26,13 @@ typedef struct
     // CRC of its code segment), 0: none. It gets the cabinet's paths and
     // /dev/dsp, none of the game's checks.
     uint32_t soundDaemonCrc32;
+    // The daemon's whole-file CRC, which tells it on Windows
+    // (the partial CRC there covers memory laid out differently: no match).
+    uint32_t soundDaemonFileCrc32;
+    // The daemon's GOT slot of __gmon_start__. Its old _init
+    // tests the slot, then calls address 0 directly; the Windows loader fills
+    // the slot with a stub (not NULL): the daemon crashed. Cleared at init.
+    uint32_t soundDaemonGmonGot;
 
     // Cabinet layout: the game's directory and the data partition, both the
     // game's directory here.

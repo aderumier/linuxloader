@@ -164,6 +164,16 @@ static int dspStart(void)
         return -1;
     }
     sdl3.ResumeAudioStreamDevice(dspStream);
+#if defined(_WIN32) || defined(__MINGW32__)
+    // LL_DSP_GAIN=<factor> boosts (or lowers) the game's sound (Star Trek:
+    // Voyager's daemon plays quietly).
+    const char *gain = getenv("LL_DSP_GAIN");
+    if (gain && atof(gain) > 0.0)
+    {
+        SDL_SetAudioStreamGain(dspStream, (float)atof(gain));
+        log_info("OSS dsp: gain %.2f", atof(gain));
+    }
+#endif
     return 0;
 }
 

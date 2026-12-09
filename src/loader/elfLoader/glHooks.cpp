@@ -141,10 +141,19 @@ extern "C" void __attribute__((cdecl)) wrap_glClearColor(GLclampf r, GLclampf g,
         glad_glClearColor(r, g, b, a);
 }
 
+extern "C" GLuint gameTextureNameForDelete(GLuint texture);
 extern "C" void __attribute__((cdecl)) wrap_glDeleteTextures(GLsizei n, const GLuint *textures)
 {
-    if (glad_glDeleteTextures)
-        glad_glDeleteTextures(n, textures);
+    if (!glad_glDeleteTextures)
+        return;
+    // A game that names its own textures (Star Trek: Voyager) deletes the
+    // GL's names it was given (shaderPatches.c).
+    for (GLsizei i = 0; i < n; i++)
+    {
+        GLuint name = gameTextureNameForDelete(textures[i]);
+        if (name)
+            glad_glDeleteTextures(1, &name);
+    }
 }
 
 extern "C" void __attribute__((cdecl)) wrap_glGenTextures(GLsizei n, GLuint *textures)

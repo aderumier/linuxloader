@@ -96,6 +96,8 @@ static const TeamplayGame games[] = {
         .crc32 = STAR_TREK_VOYAGER_TEAMPLAY,
         .fileCrc32 = 0xdf39b8c7,
         .soundDaemonCrc32 = 0x424ea60f, // stvsnd
+        .soundDaemonFileCrc32 = 0xa8bca424, // stvsnd, whole file
+        .soundDaemonGmonGot = 0x0804e618, // stvsnd's R_386_GLOB_DAT __gmon_start__
         .rootPath = "/home/jacko/stv",
         .dataPath = "/data",
         .rootAliases = stvRootAliases,
@@ -127,6 +129,8 @@ static const TeamplayGame games[] = {
         .crc32 = STAR_TREK_VOYAGER_SERVICE_TEAMPLAY,
         .fileCrc32 = 0xb74fa374,
         .soundDaemonCrc32 = 0x424ea60f, // stvsnd
+        .soundDaemonFileCrc32 = 0xa8bca424, // stvsnd, whole file
+        .soundDaemonGmonGot = 0x0804e618, // stvsnd's R_386_GLOB_DAT __gmon_start__
         .rootPath = "/home/jacko/stv",
         .dataPath = "/data",
         .rootAliases = stvRootAliases,
@@ -168,6 +172,14 @@ const TeamplayGame *teamplayGetGameBySoundDaemonCrc(uint32_t crc32)
 {
     for (size_t i = 0; i < sizeof(games) / sizeof(games[0]); i++)
         if (games[i].soundDaemonCrc32 && games[i].soundDaemonCrc32 == crc32)
+            return &games[i];
+    return NULL;
+}
+
+const TeamplayGame *teamplayGetGameBySoundDaemonFileCrc(uint32_t crc32)
+{
+    for (size_t i = 0; i < sizeof(games) / sizeof(games[0]); i++)
+        if (games[i].soundDaemonFileCrc32 && games[i].soundDaemonFileCrc32 == crc32)
             return &games[i];
     return NULL;
 }

@@ -1399,6 +1399,44 @@ int sharedSelect(int nfds, fd_set *readfds, fd_set *writefds, fd_set *exceptfds,
 #ifdef __linux__
     return _select(nfds, readfds, writefds, exceptfds, timeout);
 #endif
+#ifdef _WIN32
+    // A Teamplay sound daemon waits for the game's sound
+    // codes with select() on stdin (a pipe here): readable once the pipe has
+    // bytes or is closed, within the timeout (Winsock's select takes no
+    // pipes; 0 every time, it never read a code and played nothing).
+    if (isTeamplayGame() && readfds && nfds > 0 && linuxFdIsSet(nfds, 0, readfds))
+    {
+        HANDLE in = (HANDLE)_get_osfhandle(0);
+        LARGE_INTEGER freq, start, now;
+        QueryPerformanceFrequency(&freq);
+        QueryPerformanceCounter(&start);
+        double limit = timeout ? timeout->tv_sec + timeout->tv_usec / 1e6 : -1.0;
+        for (;;)
+        {
+            DWORD avail = 0;
+            BOOL ok = PeekNamedPipe(in, NULL, 0, NULL, &avail, NULL);
+            if (!ok || avail > 0)
+            {
+                // Only fd 0 is reported (the daemon asks for no other).
+                unsigned long *bits = (unsigned long *)readfds;
+                for (int w = 0; w < (nfds + LINUX_NFDBITS - 1) / LINUX_NFDBITS; w++)
+                    bits[w] = 0;
+                bits[0] = 1UL;
+                if (writefds)
+                    memset(writefds, 0, (size_t)((nfds + LINUX_NFDBITS - 1) / LINUX_NFDBITS) * sizeof(unsigned long));
+                if (exceptfds)
+                    memset(exceptfds, 0, (size_t)((nfds + LINUX_NFDBITS - 1) / LINUX_NFDBITS) * sizeof(unsigned long));
+                return 1;
+            }
+            QueryPerformanceCounter(&now);
+            if (limit >= 0.0 && (double)(now.QuadPart - start.QuadPart) / (double)freq.QuadPart >= limit)
+                break;
+            Sleep(limit == 0.0 ? 0 : 1);
+        }
+        memset(readfds, 0, (size_t)((nfds + LINUX_NFDBITS - 1) / LINUX_NFDBITS) * sizeof(unsigned long));
+        return 0;
+    }
+#endif
     return 0;
 }
 
