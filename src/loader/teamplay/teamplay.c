@@ -15,6 +15,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <direct.h>
+#include <io.h>
 #ifndef PATH_MAX
 #define PATH_MAX 260
 #endif
@@ -31,6 +32,7 @@
 
 extern uint32_t gId;
 extern uint32_t partialElfCrc;
+extern uint32_t elfCrc;
 
 static char gameDir[PATH_MAX];
 static char procVersion[64];
@@ -49,6 +51,13 @@ const TeamplayGame *teamplayCurrentGame(void)
         cachedId = gId;
         game = teamplayGetGame(gId);
         soundDaemon = !game && (game = teamplayGetGameBySoundDaemonCrc(partialElfCrc)) != NULL;
+        // On Windows the partial CRC covers memory laid out differently: the
+        // daemon is told by its whole file's.
+        if (!game)
+        {
+            const TeamplayGame *teamplayGetGameBySoundDaemonFileCrc(uint32_t crc32);
+            soundDaemon = (game = teamplayGetGameBySoundDaemonFileCrc(elfCrc)) != NULL;
+        }
     }
     return game;
 }
@@ -203,7 +212,14 @@ static int one(void)
 static double nowSeconds(void)
 {
 #ifdef _WIN32
-    return (double)GetTickCount64() / 1e3;
+    // The performance counter, not GetTickCount64 (16 ms steps: the vblank
+    // count below could go back a frame).
+    static LARGE_INTEGER freq;
+    LARGE_INTEGER t;
+    if (!freq.QuadPart)
+        QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&t);
+    return (double)t.QuadPart / (double)freq.QuadPart;
 #else
     struct timespec ts;
 
@@ -242,17 +258,26 @@ static int vblankCount(void)
     if (!start)
         start = now;
     count = (int)((now - start) * 60.0);
+#ifdef _WIN32
+    // Never back, and wait out the whole frame: Sleep rounds down and can
+    // wake before the frame is due (Star Trek: Voyager bails, 'screwey', on a
+    // count that goes back).
+    if (count <= last)
+    {
+        count = last + 1;
+        double due = start + count / 60.0;
+        while ((now = nowSeconds()) < due)
+            Sleep(due - now > 0.002 ? 1 : 0);
+    }
+#else
     if (count == last)
     {
         double wait = start + (count + 1) / 60.0 - now;
-#ifdef _WIN32
-        Sleep(wait > 0 ? (DWORD)(wait * 1e3) : 0);
-#else
         struct timespec delay = {0, wait > 0 ? (long)(wait * 1e9) : 0};
         nanosleep(&delay, NULL);
-#endif
         count++;
     }
+#endif
     last = count;
     return count;
 }
@@ -297,7 +322,19 @@ int teamplayInit(void)
 
     // The sound daemon only needs the cabinet's paths.
     if (soundDaemon)
+    {
+#ifdef _WIN32
+        // Its sound codes come in on stdin, the game's pipe: binary (text
+        // mode would end it at a 0x1a byte). Its old _init calls
+        // __gmon_start__ through the GOT when the slot is not 0, and the
+        // loader fills it with a stub: cleared.
+        _setmode(0, 0x8000 /* _O_BINARY */);
+        if (g->soundDaemonGmonGot && elfCrc == g->soundDaemonFileCrc32)
+            *(volatile uint32_t *)(uintptr_t)g->soundDaemonGmonGot = 0;
+        log_info("Teamplay: running as the sound daemon");
+#endif
         return 0;
+    }
 
     // The kernel the game was released with.
     if (g->kernelVersion)

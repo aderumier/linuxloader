@@ -462,6 +462,10 @@ void isCleanElf(char *command)
     char elfName[256];
     strncpy(elfName, command, length);
     elfName[length] = '\0';
+    // A program run with its arguments (a Teamplay sound
+    // daemon, "stvsnd /data/stv/arom/"): the file is the first word.
+    if (!fileExists(elfName) && strchr(elfName, ' '))
+        *strchr(elfName, ' ') = '\0';
 
     if (dirExists(elfName))
     {
@@ -1293,7 +1297,14 @@ int parseArgs(int argc, char *argv[], char *command, char *originalDir, char *ga
         if (commandOnlyElf)
         {
             strncpy(gameELF, forcedGamePath, MAX_PATH_LENGTH);
-            if (!fileExists(gameELF))
+            // A program with its arguments ("stvsnd /data/stv/arom/", a
+            // Teamplay sound daemon): the file is the first word.
+            char programOnly[MAX_PATH_LENGTH];
+            snprintf(programOnly, sizeof(programOnly), "%s", gameELF);
+            char *space = strchr(programOnly, ' ');
+            if (space)
+                *space = '\0';
+            if (!fileExists(programOnly))
             {
                 log_fatal("Program '%s' not found in %s\n", gameELF, passedGamePath);
                 return EXIT_FAILURE;

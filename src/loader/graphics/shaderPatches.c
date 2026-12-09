@@ -1318,7 +1318,6 @@ GLboolean gl_IsProgramNV(GLuint program)
     return glad_glIsProgramARB(program);
 }
 
-#ifdef __linux__
 // Star Trek: Voyager (and its service mode) names its textures itself, from
 // 1, without glGenTextures: it would bind the loader's (the scaled frame's,
 // the crosshairs'). Its names stand for names of the GL's own.
@@ -1351,6 +1350,19 @@ static GLuint gameTextureName(GLuint texture, int create)
     return gameTextureNames[texture];
 }
 
+// For the Windows glDeleteTextures wrapper (glHooks.cpp): the GL's name of
+// a game's texture name, 0 when it has none (and forgets it).
+GLuint gameTextureNameForDelete(GLuint texture)
+{
+    if (!gameNamesTextures() || texture == 0)
+        return texture;
+    GLuint name = gameTextureName(texture, 0);
+    if (name)
+        gameTextureNames[texture] = 0;
+    return name;
+}
+
+#ifdef __linux__
 #undef glDeleteTextures
 void glDeleteTextures(GLsizei n, const GLuint *textures)
 {
@@ -1392,6 +1404,7 @@ void glBindTexture(GLenum target, GLuint texture)
 #else
 void bridgeglBindTexture(GLenum target, GLuint texture)
 {
+    texture = gameTextureName(texture, 1);
 #endif
     if (!glad_glBindTexture)
         return;

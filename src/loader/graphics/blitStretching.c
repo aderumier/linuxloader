@@ -299,6 +299,81 @@ void blitRenderToWindow(float renderX, float renderY, float *windowX, float *win
         *windowY = y;
 }
 
+// A multisampled window (the driver's antialiasing forced on) takes no
+// scaled blit (GL_INVALID_OPERATION, a black
+// screen): the frame is drawn into it as a textured quad instead, as
+// frameScale.c does.
+static void drawFrameQuad(GLint x, GLint y, GLsizei w, GLsizei h, GLenum filter)
+{
+    GLint program = 0, activeTexture = GL_TEXTURE0, bound = 0;
+
+    glad_glPushAttrib(GL_ALL_ATTRIB_BITS);
+    if (glad_glUseProgram)
+    {
+        glad_glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+        glad_glUseProgram(0);
+    }
+    if (glad_glActiveTexture)
+    {
+        glad_glGetIntegerv(GL_ACTIVE_TEXTURE, &activeTexture);
+        for (int unit = 3; unit >= 0; unit--)
+        {
+            glad_glActiveTexture(GL_TEXTURE0 + unit);
+            glad_glDisable(GL_TEXTURE_2D);
+        }
+    }
+    glad_glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
+    glad_glMatrixMode(GL_TEXTURE);
+    glad_glPushMatrix();
+    glad_glLoadIdentity();
+    glad_glMatrixMode(GL_PROJECTION);
+    glad_glPushMatrix();
+    glad_glLoadIdentity();
+    glad_glMatrixMode(GL_MODELVIEW);
+    glad_glPushMatrix();
+    glad_glLoadIdentity();
+
+    glad_glViewport(x, y, w, h);
+    glad_glDisable(GL_SCISSOR_TEST);
+    glad_glDisable(GL_DEPTH_TEST);
+    glad_glDisable(GL_STENCIL_TEST);
+    glad_glDisable(GL_BLEND);
+    glad_glDisable(GL_ALPHA_TEST);
+    glad_glDisable(GL_CULL_FACE);
+    glad_glDisable(GL_LIGHTING);
+    glad_glDisable(GL_FOG);
+    glad_glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glad_glEnable(GL_TEXTURE_2D);
+    glad_glBindTexture(GL_TEXTURE_2D, fboTextureId);
+    glad_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, (GLint)filter);
+    glad_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, (GLint)filter);
+    glad_glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+    glad_glColor4f(1.f, 1.f, 1.f, 1.f);
+    glad_glBegin(GL_QUADS);
+    glad_glTexCoord2f(0.f, 0.f);
+    glad_glVertex2f(-1.f, -1.f);
+    glad_glTexCoord2f(1.f, 0.f);
+    glad_glVertex2f(1.f, -1.f);
+    glad_glTexCoord2f(1.f, 1.f);
+    glad_glVertex2f(1.f, 1.f);
+    glad_glTexCoord2f(0.f, 1.f);
+    glad_glVertex2f(-1.f, 1.f);
+    glad_glEnd();
+
+    glad_glBindTexture(GL_TEXTURE_2D, (GLuint)bound);
+    glad_glMatrixMode(GL_MODELVIEW);
+    glad_glPopMatrix();
+    glad_glMatrixMode(GL_PROJECTION);
+    glad_glPopMatrix();
+    glad_glMatrixMode(GL_TEXTURE);
+    glad_glPopMatrix();
+    if (glad_glActiveTexture)
+        glad_glActiveTexture((GLenum)activeTexture);
+    if (glad_glUseProgram)
+        glad_glUseProgram((GLuint)program);
+    glad_glPopAttrib();
+}
+
 void blitStretch()
 {
     if (!fboInitialized)
@@ -422,7 +497,18 @@ void blitStretch()
             }
             else
             {
-                fboBlit(0, 0, blitWidth, blitHeight, dest.X, dest.Y, dest.X + dest.W, dest.Y + dest.H, scalingFilter);
+                GLint windowSamples = 0;
+                glad_glGetIntegerv(GL_SAMPLES, &windowSamples);
+                static int samplesLogged;
+                if (!samplesLogged)
+                {
+                    samplesLogged = 1;
+                    log_info("blitStretch: window samples %d (%s)", windowSamples, windowSamples > 0 ? "frame drawn as a quad" : "blit");
+                }
+                if (windowSamples > 0)
+                    drawFrameQuad(dest.X, dest.Y, dest.W, dest.H, scalingFilter);
+                else
+                    fboBlit(0, 0, blitWidth, blitHeight, dest.X, dest.Y, dest.X + dest.W, dest.Y + dest.H, scalingFilter);
             }
             CHECK_GL("second blit (scaled) to default framebuffer");
 
