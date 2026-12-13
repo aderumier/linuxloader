@@ -257,6 +257,7 @@ uint32_t cleanElfCRC32[] = {
     0x5F8A7C44, // IGS       | Percussion Master Kids pkids M105CN (A27 board, uClibc)
     0x693B06F5, // IGS       | EZ Touch tsg (A27 board, uClibc)
     0xD84C7B0B, // IGS       | IQ Paradise Part 4 tsg (EZ Touch V306, China 2008, A27 board, uClibc)
+    0xDBCB68DF, // IGS       | IQ Paradise 2008 tsg (M408CNC, China 2008, A27 board, Geode LX)
     0xEDBF9BC9, // IGS       | Vibraphone (IGS036 board, PLX9030)
     0xFD1A2824, // IGS       | Panda Family PF (IGS036 board, PLX9030)
     0xB5496BC9, // IGS       | Percussion Master 2 pm2 (A27 board)
