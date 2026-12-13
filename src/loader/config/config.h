@@ -90,6 +90,7 @@
 #define PERCUSSION_MASTER_2_IGS 0xc634df39                      // IGS, Percussion Master 2 (pm2, A27 board)
 #define PERCUSSION_MASTER_PLUS_IGS 0x84a0455e                   // IGS, Percussion Master Plus (pm, A27 board)
 #define WE_DANCING_ONLINE_2_IGS 0xc30b4114                      // IGS, We Dancing Online 2 (wedo, IGS036 board)
+#define GO_GO_BALL_2_DX_IGS 0x0d4d74ef                          // IGS, Go Go Ball 2 DX (pitch, E2000 A27 board)
 #define ROCKIN_BOWL_O_RAMA_COSMODOG 0x93675fe0                   // Cosmodog, Rockin' Bowl-O-Rama gold (bowlgold)
 #define GO_GO_STRIKE_PAOKAI 0xa6ac3b6c                           // Paokai, Go Go Strike (bowling_usa, E.1.0.0)
 #define SKYCURSER_BYOYOYO 0x4a073bb5                             // Byoyoyo, Skycurser (runner, GameMaker: Studio)
