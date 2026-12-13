@@ -272,6 +272,58 @@ static const IgsGame games[] = {
                   0x080541d4, 0x08051034, 0x08432de4},
     },
     {
+        // IQ Paradise 2008 (IQ乐园 2008, M408CNC, China, 2008, about 45
+        // games): as EZ Touch, on a Geode LX, its DirectDraw layer on AMD's
+        // Cimarron (stripped; its functions found from Cimarron's source),
+        // glibc built.
+        .crc32 = IQ_PARADISE_2008_IGS,
+        .fileCrc32 = 0xdbcb68df,
+        .biosCheck = 0x080b5f50, // (asked for board 6)
+        .frameWidth = 640,
+        .frameHeight = 480,
+        .a27Rom = "roms/iqparadise2008_eprom.bin", // decrypted
+        .a27InternalRom = "roms/iqparadise2008_internal_rom.bin",
+        .a27Eeprom = "a27eeprom.bin",
+        .a27RawWindow = 4,
+        .a27ComPort = {0x087ff644, 0x08605f60},
+        .a27Touch = 1,
+        .a27TouchCalibration = 0x085ac770,
+        .a27Matrix = 4,
+        .cimarron = {
+            [IGS_CIM_INIT] = 0x08055f00,
+            [IGS_CIM_GP_PTR] = 0x084cae04,
+            [IGS_CIM_FB_PTR] = 0x084cae08,
+            [IGS_CIM_CMD_BASE_PTR] = 0x084cae0c,
+            [IGS_CIM_VID_PTR] = 0x084cae14,
+            [IGS_CIM_VIP_PTR] = 0x084cae18,
+            [IGS_CIM_VG_PTR] = 0x084cae1c,
+            [IGS_CIM_BASES] = 0x085433fc,
+            [IGS_CIM_VMM_SIZE] = 0x08543414,
+            [IGS_CIM_SET_MODE] = 0x0804d200,
+            [IGS_CIM_SET_PITCH] = 0x0804f330,
+            [IGS_CIM_GET_PITCH] = 0x08050db0,
+            [IGS_CIM_SET_OFFSET] = 0x0804f2f0,
+            [IGS_CIM_WAIT_VBLANK] = 0x0804f610,
+            [IGS_CIM_SET_BPP] = 0x08049db0,
+            [IGS_CIM_DECLARE_BLT] = 0x08049e40,
+            [IGS_CIM_WRITE_PARAMETERS] = 0x0804a010,
+            [IGS_CIM_SET_RASTER_OPERATION] = 0x0804a040,
+            [IGS_CIM_SET_ALPHA_OPERATION] = 0x0804a0b0,
+            [IGS_CIM_SET_SOLID_PATTERN] = 0x0804a150,
+            [IGS_CIM_SET_SOURCE_TRANSPARENCY] = 0x0804a440,
+            [IGS_CIM_SET_STRIDES] = 0x0804a670,
+            [IGS_CIM_SET_SOURCE_FORMAT] = 0x0804a6a0,
+            [IGS_CIM_PATTERN_FILL] = 0x0804a6d0,
+            [IGS_CIM_SCREEN_TO_SCREEN] = 0x0804a790,
+            [IGS_CIM_SCREEN_TO_SCREEN_CONVERT] = 0x0804a9a0,
+            [IGS_CIM_COLOR_BITMAP_TO_SCREEN] = 0x0804aae0,
+            [IGS_CIM_COLOR_CONVERT] = 0x0804ae60,
+            [IGS_CIM_MONO_BITMAP_TO_SCREEN] = 0x0804b790,
+            [IGS_CIM_REFRESH] = 0x0805a8c0,
+            [IGS_CIM_DD] = 0x084caed8,
+        },
+    },
+    {
         // Percussion Master Kids M105CN (2005, pkids of 2006-01-12): the A27
         // board on /dev/pccard0, as Rock Fever 4's; its external ROM
         // decrypted in the dump (whole), its internal ROM Rock Fever 4's
