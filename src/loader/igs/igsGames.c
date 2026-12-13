@@ -243,6 +243,31 @@ static const IgsGame games[] = {
                   0x08053850, 0x08050d40, 0x082364a4},
     },
     {
+        // IQ Paradise Part 4 (IQ乐园 Part 4, EZ Touch V306, China, 2008,
+        // about 45 games): as EZ Touch above, its Durango library and
+        // globals found by EZ Touch's code (stripped).
+        .crc32 = IQ_PARADISE_4_IGS,
+        .fileCrc32 = 0xd84c7b0b,
+        .frameWidth = 640,
+        .frameHeight = 480,
+        .a27Rom = "firmware/erom.bin", // decrypted
+        .a27InternalRom = "firmware/irom.bin",
+        .a27Eeprom = "a27eeprom.bin",
+        .a27RawWindow = 3,
+        .a27Touch = 1,
+        .a27TouchCalibration = 0x0848c190,
+        .a27Matrix = 4,
+        // its board version check (0x080794fc: its board's version / 100
+        // must be 3; here EZ Touch's board ROM): both its requests kept
+        // (the link's scrambling follows them), their answers taken
+        .a27CodePatches = {0x08079583, 0xeb,                               // je -> jmp
+                           0x08079592, 0x39, 0x08079593, 0xdb, 0x08079594, 0x90}, // cmp %ebx,%ebx
+        .geode = {0x08050c78, 0x0804c450, 0, 0x0804c620, 0x0804bef8, 0x0804a4c4, 0x0804a2d4, 0x0804a2a0,
+                  0x0804ae2c, 0x0804ae3c, 0x0804ae6c, 0x0804aea4, 0x0804aeb4, 0x0804af40, 0x0804b778, 0x0804b958,
+                  0x0804bb1c, 0x080547fc, 0x08398020, 0x08398030, 0x08398034, 0x08398028, 0x08398024, 0x088540fc,
+                  0x080541d4, 0x08051034, 0x08432de4},
+    },
+    {
         // Percussion Master Kids M105CN (2005, pkids of 2006-01-12): the A27
         // board on /dev/pccard0, as Rock Fever 4's; its external ROM
         // decrypted in the dump (whole), its internal ROM Rock Fever 4's
