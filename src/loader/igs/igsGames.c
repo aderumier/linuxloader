@@ -349,6 +349,23 @@ static const IgsGame games[] = {
         .wedoBoard = {0x0807b8e0, 0x0807b790, 0x0807b7d0, 0x0877f548, 0x08056dc0, 0x08056dd0, 0x0807d440, 0x0877f3e8},
     },
     {
+        // Go Go Ball 2 DX (GoGoBall2-E2000-v1-e63, 2008): balls thrown at
+        // the screen, seen by the board's infrared sensors (a light gun
+        // here); static SDL 1.2, GL imported, its A27 board answered at
+        // its mailbox (igsGgb.c).
+        .crc32 = GO_GO_BALL_2_DX_IGS,
+        .fileCrc32 = 0xfe8758a6,
+        .rootPath = "/GoGoBall2",
+        .dataDirs = {"/rf_data", NULL},
+        .biosBoard = 5,
+        .biosCheck = 0x081a1b10,
+        .setVideoMode = 0x08163cc0,
+        .frameWidth = 800,
+        .frameHeight = 600,
+        // the card's open, pcicard_vPciCardWrite, pcicard_vPciCardRead, the payload
+        .ggbBoard = {0x0806ad40, 0x0806a8a0, 0x0806a960, 0x08582108},
+    },
+    {
         .crc32 = SPEED_DRIVER_2_IGS,
         .fileCrc32 = 0x8f4020d5,
         .dataDirs = {"/data", NULL},
