@@ -73,6 +73,7 @@ static const GameData gameData[] = {
     {CRAZY_SHOOT_IGS, "Crazy Shoot", "crazy-shoot", "IGS", "IGS-CS", "2013", "1920x1080", WORKING, NO_JVS_IO, DIGITAL, 1920, 1080, -1, 0, 0, 0, 0, 0, 0, RED},
     {PERCUSSION_MASTER_IGS, "Percussion Master", "percussion-master", "IGS", "IGS-PM", "2004", "640x480", WORKING, NO_JVS_IO, DIGITAL, 640, 480, -1, 0, 0, 0, 0, 0, 0, RED},
     {EZ_TOUCH_IGS, "EZ Touch", "ez-touch", "IGS", "IGS-SZZ", "2005", "640x480", WORKING, NO_JVS_IO, DIGITAL, 640, 480, -1, 0, 0, 0, 0, 0, 0, RED},
+    {IQ_PARADISE_4_IGS, "IQ Paradise Part 4", "iq-paradise-4", "IGS", "IGS-IQ4", "2008", "640x480", WORKING, NO_JVS_IO, DIGITAL, 640, 480, -1, 0, 0, 0, 0, 0, 0, RED},
     {PERCUSSION_MASTER_KIDS_IGS, "Percussion Master Kids", "percussion-master-kids", "IGS", "IGS-PMK", "2005", "640x480", WORKING, NO_JVS_IO, DIGITAL, 640, 480, -1, 0, 0, 0, 0, 0, 0, RED},
     {VIBRAPHONE_IGS, "Vibraphone", "vibraphone", "IGS", "IGS-VIB", "2010", "848x480", WORKING, NO_JVS_IO, DIGITAL, 848, 480, -1, 0, 0, 0, 0, 0, 0, RED},
     {PANDA_FAMILY_IGS, "Panda Family", "panda-family", "IGS", "IGS-PF", "2008", "848x480", WORKING, NO_JVS_IO, DIGITAL, 848, 480, -1, 0, 0, 0, 0, 0, 0, RED},
