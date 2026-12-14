@@ -368,6 +368,7 @@ elseif(WIN32 OR MINGW OR CMAKE_C_COMPILER MATCHES "mingw")
         src/loader/common/nvProgram.c
         src/loader/common/webcamWin.c
         src/loader/common/sindenGuns.c
+        src/loader/common/gunCrosshair.c
         src/loader/graphics/shaderWork/*.c
         src/loader/elfLoader/*.cpp
         src/loader/elfLoader/pthread/*.cpp
