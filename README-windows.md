@@ -56,6 +56,7 @@ linuxloader\
   run-t4.bat        games\Terminator Salvation\
   run-nerf.bat      games\Nerf Arcade\ (with nerf\Nerf.exe, nerfwin.dll)
   run-mgp.bat       games\MotoGP\
+  run-ab.bat        games\Angry Birds Arcade\
   run-sb3.bat       games\Super Bikes 3\ (with sb3\fnfmega.exe, sb3win.dll)
   examples\linuxloader.ini, jp.ini
 ```
@@ -384,6 +385,16 @@ lean, Up accelerates and Down brakes (held keys override the pad). 1 or
 Start starts and enters the menus' choices, 5/6 add coins, F2 opens test, F1
 is service, and Page Up/Down are the volume buttons, which also move through
 the test menu. The numeric keypad is the cabinet's keypad.
+
+## Angry Birds Arcade
+
+`run-ab.bat` starts Angry Birds Arcade. Keep the whole dump, including its
+`lib\` and `hasp\` folders. The cabinet's slingshot fires balls at a touch
+frame; here the mouse (or a light gun, see Light guns) aims and its left button
+or Space shoots where it points. 5/6 add coins, 1 starts (as the ball taken
+from the tray does: pressing it again during a game reports a missed ball),
+F2 opens test, F1 is service, and Up/Down are the volume buttons, which also
+move through the test menu.
 
 ## Nitro Trucks
 
