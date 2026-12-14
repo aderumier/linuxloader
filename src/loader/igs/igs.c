@@ -1,21 +1,29 @@
 // IGS games (see igs.h): their cabinet's paths, the BIOS check and the
 // start-up they need.
 
-#include <execinfo.h>
 #include <signal.h>
 #include <fcntl.h>
 #include <stdarg.h>
 #include <errno.h>
-#include <netinet/in.h>
-#include <sys/socket.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <time.h>
-#include <unistd.h>
 #include <glad/gl.h>
+#ifdef _WIN32
+#include <winsock2.h>
+#include <windows.h>
+#include "igsWin.h"
+#define glRealignWrap(fn) (fn) // (no realignment there: the loader calls GL aligned)
+#else
+#include <execinfo.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#include <dlfcn.h>
+#endif
 
 #include "igsBinder.h"
 #include "igs.h"
@@ -26,7 +34,6 @@
 #include "../graphics/frameScale.h"
 #include "../graphics/glEntryRealign.h"
 #include "../log/log.h"
-#include <dlfcn.h>
 #include "../../minhook/include/MinHook.h"
 #include "../patching/flowControl.h"
 
@@ -46,7 +53,20 @@ static const IgsGame *current;
 // and fixed-function UI textures into single sampled colours. Initialise
 // it when Ogre selects the renderer, before any rendering. Shader-driven
 // race materials do not use this fixed-function matrix.
-// Root calls this inside libOgreMain, so executable-import hooks miss it.
+// Root calls this inside libOgreMain, so executable-import hooks miss it:
+// on Linux the loader's definition comes first; on Windows it is detoured in
+// the loaded library (ogreSetRenderSystemInstall).
+#ifdef _WIN32
+static void (*realOgreSetRenderSystem)(void *, void *);
+
+__attribute__((force_align_arg_pointer)) static void igsOgreSetRenderSystem(void *root, void *renderer)
+{
+    void (*real)(void *, void *) = realOgreSetRenderSystem;
+    if (renderer && current && current->ogreAutoTextureMatrix)
+    {
+        // (the games' only renderer: their GL plugin)
+        {
+#else
 void igsOgreSetRenderSystem(void *root, void *renderer)
     __asm__("_ZN4Ogre4Root15setRenderSystemEPNS_12RenderSystemE");
 
@@ -61,6 +81,7 @@ __attribute__((force_align_arg_pointer)) void igsOgreSetRenderSystem(void *root,
         // The offsets describe the supplied GL plugin, not other renderers.
         if (dladdr(*(void **)renderer, &info) && info.dli_fname && strstr(info.dli_fname, "RenderSystem_GL.so"))
         {
+#endif
             unsigned char *state = (unsigned char *)renderer + current->ogreAutoTextureMatrix;
             float *matrix = (float *)(state + 4);
             *state = 0;
@@ -71,6 +92,27 @@ __attribute__((force_align_arg_pointer)) void igsOgreSetRenderSystem(void *root,
     if (real)
         real(root, renderer);
 }
+
+#ifdef _WIN32
+static void ogreSetRenderSystemInstall(void)
+{
+    void *f = dlsym(RTLD_DEFAULT, "_ZN4Ogre4Root15setRenderSystemEPNS_12RenderSystemE");
+    if (f && current->ogreAutoTextureMatrix &&
+        MH_CreateHook(f, (void *)igsOgreSetRenderSystem, (void **)&realOgreSetRenderSystem) != MH_OK)
+        log_error("IGS: cannot hook Ogre's setRenderSystem");
+}
+
+// The game's symbols, as the ELF loader has them (its executable's, its
+// libraries'), else the loader's bridges (igsWin.h's dlsym).
+void *bridgeFindNativeSymbol(const char *symbolName);
+void *loaderBridgedSymbol(const char *name);
+
+void *igsWinSymbol(const char *name)
+{
+    void *symbol = bridgeFindNativeSymbol(name);
+    return symbol ? symbol : loaderBridgedSymbol(name);
+}
+#endif
 
 // IGS's Ogre 1.8 (Speed Driver 4) keeps a material's techniques by scheme in
 // a fixed array. With none for the active scheme, and none from the scheme
@@ -525,7 +567,15 @@ static void loadGl(void)
     if (glLoaded)
         return;
     glLoaded = 1;
+#ifdef _WIN32
+    // The driver's entry points (the loader's loader, as Namco ES1's): its
+    // glXGetProcAddressARB hands out the loader's wrappers, which call
+    // through these glad pointers (loaded from it, each would call itself).
+    extern GLADapiproc gladGlLoader(const char *);
+    getProcAddress = (GLADloadfunc)gladGlLoader;
+#else
     getProcAddress = (GLADloadfunc)dlsym(RTLD_DEFAULT, "glXGetProcAddressARB");
+#endif
     if (!getProcAddress || !gladLoadGL(getProcAddress))
         log_error("IGS: cannot load the GL entry points");
 }
@@ -752,6 +802,12 @@ __attribute__((force_align_arg_pointer)) static int gameAddSendCmd(void *game, i
 
 static void swapInterval(int interval)
 {
+#ifdef _WIN32
+    // (the loader's GLX has no swap interval extension: SDL's)
+    extern bool SDL_GL_SetSwapInterval(int);
+    SDL_GL_SetSwapInterval(interval);
+    return;
+#endif
     typedef void *(*GetProc)(const char *);
     GetProc getProc = (GetProc)dlsym(RTLD_DEFAULT, "glXGetProcAddressARB");
     int (*mesa)(unsigned) = getProc ? (int (*)(unsigned))getProc("glXSwapIntervalMESA") : NULL;
@@ -1134,6 +1190,11 @@ static void stretchFrame(void)
     glad_glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)read);
 }
 
+int igsLoading(void)
+{
+    return current && current->loadingEnds && !loadingDone;
+}
+
 void igsBeforeSwap(void)
 {
     if (current && current->loadingEnds)
@@ -1185,9 +1246,16 @@ static void *glProcAddress(const char *name)
 {
     static void *(*get)(const char *);
 
+#ifdef _WIN32
+    // (the driver's, see loadGl: frameScale loads glad from it)
+    extern GLADapiproc gladGlLoader(const char *);
+    (void)get;
+    return (void *)gladGlLoader(name);
+#else
     if (!get)
         *(void **)&get = dlsym(RTLD_DEFAULT, "glXGetProcAddressARB");
     return get ? get(name) : NULL;
+#endif
 }
 
 static void frameScaleInstall(void)
@@ -1208,6 +1276,12 @@ static void frameScaleInstall(void)
 // MuziBox's and We Dancing Online 2's online service (IGS's servers, gone): its connections out
 // of the machine refused at once, not left to time out (seconds each, in
 // its loading and attract). The local ones go through.
+#ifdef _WIN32
+typedef int socklen_t;
+#ifndef ECONNREFUSED
+#define ECONNREFUSED 111
+#endif
+#endif
 static int (*realConnect)(int, const struct sockaddr *, socklen_t);
 
 __attribute__((force_align_arg_pointer)) static int gameConnect(int fd, const struct sockaddr *address, socklen_t length)
@@ -1249,7 +1323,7 @@ __attribute__((force_align_arg_pointer)) static int gameOpen(const char *path, i
 {
     va_list args;
     va_start(args, flags);
-    mode_t mode = (flags & O_CREAT) ? va_arg(args, mode_t) : 0;
+    int mode = (flags & O_CREAT) ? va_arg(args, int) : 0; // (mode_t promoted)
     va_end(args);
     return open(gamePath(path), flags, mode);
 }
@@ -1348,6 +1422,21 @@ static const char *eth0Report(void)
     return text;
 }
 
+#ifdef _WIN32
+// Windows: no fmemopen, the text in a temporary file (removed once closed).
+static FILE *textStream(const char *text)
+{
+    char dir[MAX_PATH], path[MAX_PATH];
+    FILE *f;
+
+    if (!GetTempPathA(sizeof(dir), dir) || !GetTempFileNameA(dir, "igs", 0, path) || !(f = fopen(path, "w+bD")))
+        return NULL;
+    fputs(text, f);
+    rewind(f);
+    return f;
+}
+#endif
+
 static FILE *(*realPopen)(const char *, const char *);
 static int (*realPclose)(FILE *);
 static FILE *cabinetPipes[8];
@@ -1379,7 +1468,11 @@ __attribute__((force_align_arg_pointer)) static FILE *cabinetPopen(const char *c
         for (size_t i = 0; i < sizeof(cabinetPipes) / sizeof(cabinetPipes[0]); i++)
             if (!cabinetPipes[i])
             {
+#ifdef _WIN32
+                cabinetPipes[i] = textStream(output);
+#else
                 cabinetPipes[i] = fmemopen((void *)output, strlen(output), "r");
+#endif
                 return cabinetPipes[i];
             }
     return realPopen(command, mode);
@@ -1395,12 +1488,14 @@ __attribute__((force_align_arg_pointer)) static int cabinetSocket(int domain, in
     int fd = realSocket(domain, type, protocol);
     if (fd < 0 && domain == AF_INET && (type & 0xf) == SOCK_RAW)
     {
+#ifndef _WIN32
         int pair[2];
         if (socketpair(AF_UNIX, SOCK_DGRAM, 0, pair) == 0)
         {
             close(pair[1]);
             return pair[0];
         }
+#endif
     }
     return fd;
 }
@@ -1567,6 +1662,9 @@ int igsInit(void)
         }
         igsSd3InputInstall(current);
         igsNvProgramInstall();
+#ifdef _WIN32
+        ogreSetRenderSystemInstall();
+#endif
         ogreBestTechniqueFallback();
         ogreLogInstall();
         scaleformShadersInstall();
@@ -1650,8 +1748,10 @@ int igsInit(void)
             if (current->a27ComPort[0])
             {
                 *(void **)&realSocket = hookExecutableImport("socket", (void *)cabinetSocket);
+#ifndef _WIN32
                 if (!realSocket)
                     realSocket = socket;
+#endif
             }
         }
         frameScaleInstall();

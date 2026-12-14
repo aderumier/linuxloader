@@ -2,6 +2,19 @@
 #define IGS_STM32_H
 
 #include <stdint.h>
+#include <stdlib.h>
+
+// A debugging variable, read once (the board's loop and its accesses ask
+// all the time: Windows' getenv takes a lock and searches, Hero of Robots'
+// loading crawled)
+#define envOnce(name)                                                                                                  \
+    ({                                                                                                                 \
+        static int read_;                                                                                              \
+        static const char *value_;                                                                                     \
+        if (!read_)                                                                                                    \
+            value_ = getenv(name), read_ = 1;                                                                          \
+        value_;                                                                                                        \
+    })
 
 // The Speed Rider cabinets' STM32 I/O controller (igsStm32.c), on one of
 // the IGS036's Atmel USARTs: Speed Rider's USART0, Speed Rider 2's USART1.

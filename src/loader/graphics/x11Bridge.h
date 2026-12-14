@@ -206,14 +206,27 @@ extern "C" {
     void *bridgeXRRGetScreenInfo(Display *dpy, Window w);
     void bridgeXRRFreeScreenConfigInfo(void *info);
     int bridgeXRRSetScreenConfig(void *dpy, void *rcs, Time t, Window root, int x, int y, unsigned int w, unsigned int h, int r, int mask);
-    void *bridgeXRRConfigCurrentConfiguration(void *dpy, int *mask_ret);
-    int bridgeXRRConfigSizes(void *dpy, int *width_ret, int *height_ret, int *widths_ret);
+    unsigned short bridgeXRRConfigCurrentConfiguration(void *config, unsigned short *rotation);
+    void *bridgeXRRConfigSizes(void *config, int *nsizes);
+    short bridgeXRRConfigCurrentRate(void *config);
+    short *bridgeXRRConfigRates(void *config, int sizeId, int *nrates);
+    int bridgeXRRSetScreenConfigAndRate(void *dpy, void *config, Window draw, int sizeId, unsigned short rotation, short rate,
+                                        Time timestamp);
+    int bridgeXCheckWindowEvent(Display *dpy, Window w, long mask, XEvent *event);
+    int bridgeXCheckTypedWindowEvent(Display *dpy, Window w, int type, XEvent *event);
+    int bridgeXQueryTree(Display *dpy, Window w, Window *root, Window *parent, Window **children, unsigned int *nchildren);
+    int bridgeXGetKeyboardControl(Display *dpy, void *values);
+    const char *bridgeXKeysymToString(unsigned long keysym);
+    int bridgeXAllocNamedColor(Display *dpy, unsigned long colormap, const char *name, void *screenDef, void *exactDef);
 #ifdef __cplusplus
 }
 #endif
 #endif
-#ifdef __linux__
 // What a system changes in the attributes XGetWindowAttributes gives back
 // (window: a Window, attributes: its XWindowAttributes), NULL: nothing.
-extern void (*x11WindowAttributesFilter)(unsigned long window, void *attributes);
+#ifdef __cplusplus
+extern "C"
+#else
+extern
 #endif
+    void (*x11WindowAttributesFilter)(unsigned long window, void *attributes);

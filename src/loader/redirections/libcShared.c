@@ -229,9 +229,7 @@ void *sharedDlopen(const char *filename, int flags)
     if (!filename)
         return (void *)-1; // RTLD_DEFAULT handle
 
-    bridgeLoadNeededLibrary(filename);
-
-    return (void *)0xDEADBEEF;
+    return bridgeDlopenHandle(filename);
 #else
     return dlopen(filename, flags);
 #endif
@@ -240,8 +238,7 @@ void *sharedDlopen(const char *filename, int flags)
 void *sharedDlsym(void *handle, const char *symbol)
 {
 #ifdef _WIN32
-    void *func = bridgeResolveSymbol(symbol);
-    return func;
+    return bridgeDlsymHandle(handle, symbol);
 #else
     return dlsym(handle, symbol);
 #endif

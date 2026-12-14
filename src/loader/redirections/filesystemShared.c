@@ -36,6 +36,7 @@
 #endif
 #ifdef _WIN32
 #include "../common/webcam.h"
+#include "../igs/igs.h"
 #endif
 #if defined(__linux__) || defined(_WIN32)
 #include "../namco/namcoEs1.h"
@@ -100,6 +101,9 @@ void ConvertPath(char *dst, const char *src, size_t size)
 {
     if (!src || !dst)
         return;
+    // (the IGS boards' devices, opened and never read: Windows' null device)
+    if (!strcmp(src, "/dev/null"))
+        src = "NUL";
     strncpy(dst, src, size - 1);
     dst[size - 1] = '\0';
 
@@ -858,6 +862,8 @@ int sharedClose(int fd)
     if (teamplayMjIsFd(fd))
         teamplayMjClose();
 #ifdef _WIN32
+    if (igsCardIsFd(fd))
+        return igsCardClose(fd);
     webcamClose(fd);
     randomClose(fd);
     if (ossDspIsFd(fd))
@@ -939,6 +945,8 @@ ssize_t sharedRead(int fd, void *buf, size_t count)
     if (teamplayMjIsFd(fd))
         return teamplayMjRead(buf, count);
 #ifdef _WIN32
+    if (igsCardIsFd(fd))
+        return igsCardRead(fd, buf, count);
     if (randomIsFd(fd))
         return randomRead(buf, count);
     if (namcoEs1JvsIsFd(fd))
@@ -1145,6 +1153,8 @@ ssize_t sharedWrite(int fd, const void *buf, size_t count)
         return namcoN2CardWrite(buf, count);
 #endif
 #ifdef _WIN32
+    if (igsCardIsFd(fd))
+        return igsCardWrite(fd, buf, count);
     if (ossDspIsFd(fd))
         return ossDspWrite(buf, count);
     if (namcoEs1JvsIsFd(fd))
