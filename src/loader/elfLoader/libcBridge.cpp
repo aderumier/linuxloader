@@ -58,6 +58,11 @@ extern "C"
     unsigned long int __strtoul_internal(const char *nptr, char **endptr, int base, int group);
 }
 
+// usleep as asked, not to Windows' tick (IGS games: their threads poll the
+// board with 1 to 2 ms sleeps, a frame took dozens of them: 3 fps on Windows)
+extern "C" int llPreciseSleeps;
+int llPreciseSleeps;
+
 namespace LibcBridge
 {
     char bridgeLibcSingleThreaded = 1; // 1 = true (skip pthread locks), 0 = false
@@ -449,6 +454,39 @@ namespace LibcBridge
         -1,          // 12 LC_IDENTIFICATION
     };
 
+    // glibc's form of a locale name: language (2 or 3 lowercase letters),
+    // optionally _TERRITORY (2 uppercase letters or 3 digits), .codeset,
+    // @modifier.
+    static bool isGlibcLocaleName(const char *name)
+    {
+        const char *p = name;
+        int n = 0;
+        while (*p >= 'a' && *p <= 'z')
+            p++, n++;
+        if (n < 2 || n > 3)
+            return false;
+        if (*p == '_')
+        {
+            p++;
+            n = 0;
+            if (p[0] >= 'A' && p[0] <= 'Z' && p[1] >= 'A' && p[1] <= 'Z')
+                p += 2;
+            else if (isdigit((unsigned char)p[0]) && isdigit((unsigned char)p[1]) && isdigit((unsigned char)p[2]))
+                p += 3;
+            else
+                return false;
+        }
+        if (*p == '.')
+            for (p++; *p && *p != '@'; p++)
+                if (!isalnum((unsigned char)*p) && *p != '-' && *p != '_')
+                    return false;
+        if (*p == '@')
+            for (p++; *p; p++)
+                if (!isalnum((unsigned char)*p))
+                    return false;
+        return *p == '\0';
+    }
+
     char *bridgeSetlocale(int category, const char *locale)
     {
         // Never hand back NULL: callers such as std::__convert_to_v strdup() the
@@ -468,8 +506,19 @@ namespace LibcBridge
             return cLocale;
         }
 
+        // Categories known to be in "C" (the CRT starts there), answered
+        // without the CRT: old libstdc++ brackets each number it reads with
+        // setlocale(LC_ALL, NULL), (LC_ALL, "C") and the saved one back, and
+        // the CRT's setlocale rebuilds its locale under a lock each time
+        // (Hero of Robots' tables: its loading crawled).
+        static bool inC[LC_MAX + 1] = {true, true, true, true, true, true};
+        bool known = crtCategory == LC_ALL ? inC[LC_COLLATE] && inC[LC_CTYPE] && inC[LC_MONETARY] && inC[LC_NUMERIC] && inC[LC_TIME]
+                                           : inC[crtCategory];
+
         if (locale == nullptr)
         {
+            if (known)
+                return cLocale;
             char *current = setlocale(crtCategory, nullptr);
             return current ? current : cLocale;
         }
@@ -479,6 +528,17 @@ namespace LibcBridge
         const char *crtLocale = locale;
         if (locale[0] == '\0' || strcmp(locale, "POSIX") == 0)
             crtLocale = "C";
+        // A name glibc has no locale for (Windows' own, Hero of Robots'
+        // "cht_twn"): unavailable, as on Linux, the locale left as it was
+        // (the CRT took it as Chinese, Hong Kong).
+        if (strcmp(crtLocale, "C") != 0 && !isGlibcLocaleName(crtLocale))
+        {
+            log_debug("setlocale(%d, \"%s\"): no such glibc locale", category, locale);
+            return nullptr;
+        }
+        bool toC = strcmp(crtLocale, "C") == 0;
+        if (toC && known)
+            return cLocale;
 
         char *result = setlocale(crtCategory, crtLocale);
         if (result == nullptr)
@@ -489,6 +549,13 @@ namespace LibcBridge
                      locale);
             result = setlocale(crtCategory, "C");
         }
+        // (the CRT's answer says where the category is now: "C", or another)
+        bool nowC = result && strcmp(result, "C") == 0;
+        if (crtCategory == LC_ALL)
+            for (int c = LC_MIN; c <= LC_MAX; c++)
+                inC[c] = nowC;
+        else
+            inC[crtCategory] = nowC;
 
         return result ? result : cLocale;
     }
@@ -1038,6 +1105,20 @@ namespace LibcBridge
     int bridgeUsleep(uint32_t microseconds)
     {
         log_trace("Intercepted usleep");
+        if (llPreciseSleeps && microseconds)
+        {
+            // A high resolution timer, the thread's own (Windows 10 1803 and
+            // later): the time asked, not Sleep's 15.6 ms tick.
+            static thread_local HANDLE timer = CreateWaitableTimerExW(NULL, NULL, 0x2 /* CREATE_WAITABLE_TIMER_HIGH_RESOLUTION */,
+                                                                      TIMER_ALL_ACCESS);
+            LARGE_INTEGER due;
+            due.QuadPart = -(LONGLONG)microseconds * 10; // relative, in 100 ns
+            if (timer && SetWaitableTimer(timer, &due, 0, NULL, NULL, FALSE))
+            {
+                WaitForSingleObject(timer, INFINITE);
+                return 0;
+            }
+        }
         Sleep(microseconds / 1000);
         return 0;
     }

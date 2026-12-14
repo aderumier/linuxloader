@@ -4,11 +4,15 @@
 // none: the loader's are an SDL3 stream of their own on the host's output,
 // mixed with the first card's there.
 
-#include <dlfcn.h>
 #include <stdint.h>
 #include <string.h>
 
 #include <SDL3/SDL.h>
+#ifdef _WIN32
+#include "igsWin.h"
+#else
+#include <dlfcn.h>
+#endif
 
 #include "../log/log.h"
 

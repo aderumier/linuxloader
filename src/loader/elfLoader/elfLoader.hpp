@@ -2,6 +2,9 @@
 
 #include <string>
 #include <cstdint>
+#include <unordered_map>
+
+struct ElfCopy; // (symbolResolver.hpp)
 
 // Forward declarations to avoid exposing ELFIO directly in headers if possible,
 // but since we'll likely use it heavily, including ELFIO might be easier.
@@ -80,9 +83,16 @@ class ElfLoader
     bool ProcessRelocations();
     bool RunInit();
 
+    // This library's references to the objects the executable copied
+    // (name: source, copy, size), pointed at the copies; how many.
+    size_t RebindCopies(const std::unordered_map<std::string, ElfCopy> &copies);
+
+    // The .eh_frame sections of the libraries loaded since the last call,
+    // registered with the unwinder (at start, and after each dlopen).
+    static void RegisterAllEhFrames();
+
   private:
     // Register all collected .eh_frame sections with the MinGW DW2 unwinder.
-    static void RegisterAllEhFrames();
 
     // The game's main-thread stack size (see SetMainStackSize).
     static uint32_t s_MainStackSize;

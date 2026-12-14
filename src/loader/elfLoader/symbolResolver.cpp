@@ -229,6 +229,14 @@ void SymbolResolver::InitSearchPaths(const std::string &libraryPathParam, const 
             m_LibrarySearchPaths.push_back(gameLibDir);
             log_info("Added library search path (game lib dir): %s", gameLibDir.c_str());
 
+            // ../lib, as the Linux launcher's LD_LIBRARY_PATH has it, and
+            // ../data/so: Hero of Robots (IGS) runs from game/exe, its
+            // libraries in game/lib and its Ogre ones in game/data/so.
+            std::string parentLibDir = gameDir.substr(0, lastSlash) + "\\..\\lib";
+            m_LibrarySearchPaths.push_back(parentLibDir);
+            std::string ogreLibDir = gameDir.substr(0, lastSlash) + "\\..\\data\\so";
+            m_LibrarySearchPaths.push_back(ogreLibDir);
+
             std::string axaLibDir = gameDir.substr(0, lastSlash) + "\\..\\dso\\q2satl_lind\\release";
             m_LibrarySearchPaths.push_back(axaLibDir);
             log_info("Added library search path (q2satl lib dir): %s", axaLibDir.c_str());
@@ -404,6 +412,7 @@ void SymbolResolver::LoadNeededLibrary(const std::string &linuxName)
         if (soLoader->Load(fullPath))
         {
             m_NativeLoaders.push_back(soLoader);
+            m_NativeByName[targetName] = soLoader;
             log_info("Successfully loaded and exported symbols for native Linux SO: %s", fullPath.c_str());
             m_PendingSOPatches.push_back({(uintptr_t)soLoader->GetBaseAddress(), fullPath});
         }
@@ -509,12 +518,14 @@ static void *CreateUnresolvedStub(const std::string &symbolName)
     }
     else
     {
+        // A new block for the stub and its name (the stub at its start: the
+        // old offset is past the name's room).
         currentBlock = reinterpret_cast<uint8_t *>(MemoryManager::GetInstance().AllocateExecutable(4096, nullptr));
-        if (!currentBlock)
+        if (!currentBlock || 18 + nameLen > 4096)
         {
             return nullptr;
         }
-        stub = currentBlock + offset;
+        stub = currentBlock;
         offset = 18;
         namePtr = reinterpret_cast<char *>(currentBlock + offset);
         offset += nameLen;
@@ -730,6 +741,9 @@ void bridgeLoadNeededLibrary(const char *filename)
     SymbolResolver::GetInstance().ProcessAllRelocations();
     SymbolResolver::GetInstance().PatchAllSOs();
     SymbolResolver::GetInstance().RunAllInits();
+    // (their exceptions caught too: Hero of Robots' Cg plugin, loaded by
+    // Ogre, throws and catches its own)
+    ElfLoader::RegisterAllEhFrames();
 }
 
 int bridgeLoadNativeLibrary(const char *filename)
@@ -737,6 +751,54 @@ int bridgeLoadNativeLibrary(const char *filename)
     const char *slash = strrchr(filename, '/');
     bridgeLoadNeededLibrary(filename);
     return SymbolResolver::GetInstance().IsNativeLoaded(slash ? slash + 1 : filename);
+}
+
+// dlopen's handle: a Linux library loaded here, its loader (dlsym looks in
+// it first: Ogre's plugins each export their own dllStartPlugin); one the
+// loader stands in for (mapped, by its name or its name before ".so":
+// libGL.so is libGL.so.1's), a handle of no library. Another is nowhere:
+// NULL, as Linux would say (NVPerfSDK's libnvpmapi-int.so.1 in Hero of
+// Robots; the SDK then gives up instead of calling stubs).
+void *bridgeDlopenHandle(const char *filename)
+{
+    const char *slash = strrchr(filename, '/');
+    std::string name = slash ? slash + 1 : filename;
+    bridgeLoadNeededLibrary(filename);
+    void *native = SymbolResolver::GetInstance().NativeLoaderByName(name);
+    if (native)
+        return native;
+    return SymbolResolver::GetInstance().IsKnownLibrary(name) ? (void *)0xDEADBEEF : nullptr;
+}
+
+void *bridgeDlsymHandle(void *handle, const char *symbol)
+{
+    void *found = SymbolResolver::GetInstance().FindInNativeLoader(handle, symbol);
+    return found ? found : bridgeResolveSymbol(symbol);
+}
+
+void *SymbolResolver::NativeLoaderByName(const std::string &fileName)
+{
+    auto it = m_NativeByName.find(fileName);
+    return it != m_NativeByName.end() ? it->second : nullptr;
+}
+
+void *SymbolResolver::FindInNativeLoader(void *handle, const std::string &symbolName)
+{
+    for (ElfLoader *loader : m_NativeLoaders)
+        if (loader && loader == handle)
+            return loader->FindExportedSymbol(symbolName);
+    return nullptr;
+}
+
+bool SymbolResolver::IsKnownLibrary(const std::string &fileName)
+{
+    if (fileName.find(".so") == std::string::npos || IsNativeLoaded(fileName) || m_LibraryMap.count(fileName))
+        return true;
+    std::string stem = fileName.substr(0, fileName.find(".so"));
+    for (const auto &entry : m_LibraryMap)
+        if (entry.first.substr(0, entry.first.find(".so")) == stem)
+            return true;
+    return false;
 }
 
 bool SymbolResolver::IsNativeLoaded(const std::string &fileName)
@@ -800,6 +862,22 @@ void SymbolResolver::PatchAllSOs()
         patchSO(patch.first, patch.second.c_str());
     }
     m_PendingSOPatches.clear();
+}
+
+void SymbolResolver::RecordCopy(const std::string &symbolName, void *source, void *copy, uint32_t size)
+{
+    m_Copies[symbolName] = {(uintptr_t)source, (uintptr_t)copy, size};
+}
+
+void SymbolResolver::RebindCopies()
+{
+    size_t rebound = 0;
+    if (m_Copies.empty())
+        return;
+    for (ElfLoader *loader : m_NativeLoaders)
+        if (loader)
+            rebound += loader->RebindCopies(m_Copies);
+    log_info("Pointed %zu of the libraries' references at the executable's %zu copies", rebound, m_Copies.size());
 }
 
 bool SymbolResolver::RunAllInits()

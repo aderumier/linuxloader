@@ -8,6 +8,7 @@
 #include <libgen.h>
 
 #include "glad/gl.h"
+#include "elfLoader/cppBridge.hpp"
 #include "elfLoader/alsa2sdlBridge.hpp"
 #include "elfLoader/segaapiBridge.hpp"
 #include "elfLoader/gccBridge.hpp"
@@ -155,6 +156,7 @@ void initBridges()
     Alsa2SdlBridge::initBridges();
     RegexBridge::initBridges();
     MathBridge::initBridges();
+    CppBridge::initLibstdcxxBridges();
     // Last, so its popen/system win over the libc bridge's (see rtBridge.cpp).
     RtBridge::initBridges();
 }

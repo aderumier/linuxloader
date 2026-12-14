@@ -198,6 +198,8 @@ bool ElfLoader::Load(const std::string &path)
 
     if (!ProcessRelocations())
         return false;
+    // (before the libraries' constructors: they build the copies)
+    SymbolResolver::GetInstance().RebindCopies();
     SymbolResolver::GetInstance().PatchAllSOs();
 
     if (!SymbolResolver::GetInstance().RunAllInits())
@@ -722,6 +724,8 @@ void ElfLoader::ProcessImageRelocations()
                 {
                     memcpy(slot, src, syms[symIdx].st_size);
                     SymbolResolver::GetInstance().RegisterVTable(name, slot);
+                    if (!m_IsSharedObject)
+                        SymbolResolver::GetInstance().RecordCopy(name, src, slot, syms[symIdx].st_size);
                     log_info("Applied R_386_COPY for %s (%u bytes) from %p to %p", name.c_str(), syms[symIdx].st_size, src, slot);
                     applied++;
                 }
@@ -740,6 +744,68 @@ void ElfLoader::ProcessImageRelocations()
         }
     }
     log_info("Applied %zu relocations from PT_DYNAMIC (%zu with addends left as dumped)", applied, skipped);
+}
+
+size_t ElfLoader::RebindCopies(const std::unordered_map<std::string, ElfCopy> &copies)
+{
+    if (m_Elfio->get_class() != ELFCLASS32)
+        return 0;
+    const Elf32_Dyn *dyn = (const Elf32_Dyn *)(uintptr_t)GetDynamicSectionAddress();
+    if (!dyn || !ImageAddressValid((uint32_t)(uintptr_t)dyn))
+        return 0;
+
+    uint32_t rel = 0, relSize = 0, jmpRel = 0, jmpRelSize = 0, symtab = 0, strtab = 0;
+    for (const Elf32_Dyn *e = dyn; e - dyn < 256 && e->d_tag != DT_NULL; e++)
+    {
+        switch (e->d_tag)
+        {
+        case DT_REL: rel = e->d_un.d_ptr; break;
+        case DT_RELSZ: relSize = e->d_un.d_val; break;
+        case DT_JMPREL: jmpRel = e->d_un.d_ptr; break;
+        case DT_PLTRELSZ: jmpRelSize = e->d_un.d_val; break;
+        case DT_SYMTAB: symtab = e->d_un.d_ptr; break;
+        case DT_STRTAB: strtab = e->d_un.d_ptr; break;
+        }
+    }
+    uint32_t *ptrs[] = {&rel, &jmpRel, &symtab, &strtab};
+    for (uint32_t *p : ptrs)
+        if (*p && !ImageAddressValid(*p) && ImageAddressValid(*p + m_LoadBias))
+            *p += m_LoadBias;
+    if (!symtab || !strtab || !ImageAddressValid(symtab) || !ImageAddressValid(strtab))
+        return 0;
+
+    const Elf32_Sym *syms = (const Elf32_Sym *)(uintptr_t)symtab;
+    const char *strs = (const char *)(uintptr_t)strtab;
+    size_t rebound = 0;
+    struct
+    {
+        uint32_t table, size;
+    } tables[] = {{rel, relSize}, {jmpRel, jmpRelSize}};
+    for (const auto &t : tables)
+    {
+        if (!t.table || !ImageAddressValid(t.table))
+            continue;
+        const Elf32_Rel *r = (const Elf32_Rel *)(uintptr_t)t.table;
+        for (uint32_t i = 0; i < t.size / sizeof(Elf32_Rel); i++)
+        {
+            uint32_t type = ELF32_R_TYPE(r[i].r_info), symIdx = ELF32_R_SYM(r[i].r_info);
+            uint32_t *slot = (uint32_t *)(uintptr_t)(r[i].r_offset + m_LoadBias);
+            if (!symIdx || (type != R_386_32 && type != R_386_GLOB_DAT && type != R_386_JMP_SLOT) ||
+                !ImageAddressValid((uint32_t)(uintptr_t)slot))
+                continue;
+            auto it = copies.find(strs + syms[symIdx].st_name);
+            if (it == copies.end())
+                continue;
+            // (R_386_32: the object's address plus an offset into it)
+            uintptr_t value = *slot, source = it->second.source;
+            if (value == source || (value > source && value < source + it->second.size))
+            {
+                *slot = (uint32_t)(value - source + it->second.copy);
+                rebound++;
+            }
+        }
+    }
+    return rebound;
 }
 
 bool ElfLoader::ProcessRelocations()
@@ -947,6 +1013,8 @@ bool ElfLoader::ProcessRelocations()
                                         if (srcAddr && srcAddr != patchAddr)
                                         {
                                             memcpy(patchAddr, srcAddr, symSize);
+                                            if (!m_IsSharedObject)
+                                                SymbolResolver::GetInstance().RecordCopy(symbolName, srcAddr, patchAddr, (uint32_t)symSize);
                                             log_info("Applied R_386_COPY for %s (%llu bytes) from %p to %p", symbolName.c_str(), symSize,
                                                      srcAddr, patchAddr);
                                             SymbolResolver::GetInstance().RegisterVTable(symbolName, patchAddr);
