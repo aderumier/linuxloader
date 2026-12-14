@@ -119,6 +119,33 @@ void initMain(char *configPath, char *controlsPath)
         return;
     }
 
+    // IGS games (the A36 board's: Hero of Robots) keep their own window and
+    // none of the Lindbergh hardware, as on Linux: their board and devices
+    // are the loader's (see igs/igs.c), their functions detoured (MinHook).
+    if (isIgsGame())
+    {
+        printf("\nLinux Loader\nBy the Linux Loader Development Team 2026\n\n");
+        printf("  GAME:        %s\n", getGameName());
+        printf("  GAME ID:     %s\n", getGameId());
+        initJVS();
+        desktopStartQuitWatch();
+        // The board's and the game's short waits (a millisecond or less) at
+        // their length, not at Windows' 15.6 ms tick: the timer at 1 ms, the
+        // game's usleep on a high resolution timer.
+        {
+            extern int llPreciseSleeps;
+            timeBeginPeriod(1);
+            llPreciseSleeps = 1;
+        }
+        if (MH_Initialize() != MH_OK || igsInit() != 0 || MH_EnableHook(MH_ALL_HOOKS) != MH_OK)
+        {
+            log_error("IGS: cannot install the cabinet's hardware");
+            exit(1);
+        }
+        printf("\n");
+        return;
+    }
+
     // Namco ES1 and N2 games: none of the Lindbergh hardware, as on Linux.
     // Their JVS I/O board is the loader's (see namco/namcoEs1.c), fed from
     // the desktop; their window is theirs (the game's own SDL 1.2's, a

@@ -254,6 +254,15 @@ namespace GraphicsBridge
         MAP("XRRSetScreenConfig", bridgeXRRSetScreenConfig);
         MAP("XRRConfigCurrentConfiguration", bridgeXRRConfigCurrentConfiguration);
         MAP("XRRConfigSizes", bridgeXRRConfigSizes);
+        MAP("XRRConfigCurrentRate", bridgeXRRConfigCurrentRate);
+        MAP("XRRConfigRates", bridgeXRRConfigRates);
+        MAP("XRRSetScreenConfigAndRate", bridgeXRRSetScreenConfigAndRate);
+        MAP("XCheckWindowEvent", bridgeXCheckWindowEvent);
+        MAP("XCheckTypedWindowEvent", bridgeXCheckTypedWindowEvent);
+        MAP("XQueryTree", bridgeXQueryTree);
+        MAP("XGetKeyboardControl", bridgeXGetKeyboardControl);
+        MAP("XKeysymToString", bridgeXKeysymToString);
+        MAP("XAllocNamedColor", bridgeXAllocNamedColor);
 
         // ============================================================
         // GLX Functions
@@ -282,6 +291,18 @@ namespace GraphicsBridge
         MAP("glXGetClientString", bridgeGlxGetClientString);
         MAP("glXIsDirect", bridgeGlxIsDirect);
         MAP("glXGetConfig", bridgeGlxGetConfig);
+        // GLX 1.3 (Hero of Robots' Ogre)
+        MAP("glXGetFBConfigs", bridgeGlxGetFBConfigs);
+        MAP("glXGetFBConfigAttrib", bridgeGlxGetFBConfigAttrib);
+        MAP("glXCreateWindow", bridgeGlxCreateWindow);
+        MAP("glXDestroyWindow", bridgeGlxDestroyWindow);
+        MAP("glXCreatePixmap", bridgeGlxCreatePixmap);
+        MAP("glXDestroyPixmap", bridgeGlxDestroyPixmap);
+        MAP("glXMakeContextCurrent", bridgeGlxMakeContextCurrent);
+        MAP("glXGetCurrentReadDrawable", bridgeGlxGetCurrentReadDrawable);
+        MAP("glXQueryContext", bridgeGlxQueryContext);
+        MAP("glXSelectEvent", bridgeGlxSelectEvent);
+        MAP("glXGetSelectedEvent", bridgeGlxGetSelectedEvent);
 
         // GLX SGI
         MAP("glXSwapIntervalSGI", bridgeGlxSwapIntervalSGI);

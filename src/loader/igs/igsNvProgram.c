@@ -39,6 +39,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include "igsWin.h"
+#endif
 
 #include "igs.h"
 #include "../graphics/shaderPatches.h"

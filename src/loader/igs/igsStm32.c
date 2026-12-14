@@ -276,7 +276,7 @@ static int opByte(IgsStm32 *s, uint8_t byte)
     if (s->trace >= 3)
         printf("%s: control board command %02x\n", s->name, s->tx[0]);
     // IGS_OP_OUT (debugging): the polls' data shown as it changes
-    if (getenv("IGS_OP_OUT") && memcmp(s->opLast, s->opTx, data + 1))
+    if (envOnce("IGS_OP_OUT") && memcmp(s->opLast, s->opTx, data + 1))
     {
         printf("%s: %02x", s->name, s->opTx[0]);
         for (unsigned i = 1; i <= data; i++)

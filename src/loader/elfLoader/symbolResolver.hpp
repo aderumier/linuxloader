@@ -9,6 +9,14 @@
 
 class ElfLoader;
 
+// An object of a library the main executable copied (R_386_COPY): the
+// library's address, the copy's, its size.
+struct ElfCopy
+{
+    uintptr_t source, copy;
+    uint32_t size;
+};
+
 class SymbolResolver
 {
   public:
@@ -74,6 +82,20 @@ class SymbolResolver
     void *FindNativeSymbol(const std::string &symbolName);
     // Whether a Linux shared object of that file name is natively loaded.
     bool IsNativeLoaded(const std::string &fileName);
+    bool IsKnownLibrary(const std::string &fileName);
+    // dlopen's handle of a loaded Linux library (its loader), by file name;
+    // a symbol it exports, by that handle (nullptr: not such a handle, or
+    // not there).
+    void *NativeLoaderByName(const std::string &fileName);
+    void *FindInNativeLoader(void *handle, const std::string &symbolName);
+
+    // The main executable's copies of the libraries' objects (R_386_COPY):
+    // recorded as made, then the libraries already relocated pointed at
+    // them (ld.so binds every library to the executable's copy: one
+    // instance, as Ogre's parameter dictionaries and libstdc++'s empty
+    // string need).
+    void RecordCopy(const std::string &symbolName, void *source, void *copy, uint32_t size);
+    void RebindCopies();
 
     // Global relocation and initialization passes
     bool ProcessAllRelocations();
@@ -99,7 +121,9 @@ class SymbolResolver
     std::vector<ElfLoader *> m_NativeLoaders;     // Stores loaders for purely native Linux shared objects
     std::vector<std::pair<std::string, uint32_t *>> m_MainImports; // The main executable's function imports (name, GOT slot)
     std::vector<std::string> m_LoadedNativeNames; // Already loaded Linux SOs, by file name
+    std::unordered_map<std::string, ElfLoader *> m_NativeByName; // Their loaders, by file name
     std::vector<std::pair<uintptr_t, std::string>> m_PendingSOPatches; // Deferred SO patches (base, path)
+    std::unordered_map<std::string, ElfCopy> m_Copies; // The main executable's R_386_COPY objects, by name
 
     // Library search paths
     std::vector<std::string> m_LibrarySearchPaths; // Ordered list of paths to search for libraries
@@ -126,6 +150,8 @@ extern "C"
     // Loads a Linux shared object (or its mapped DLL) by name, as a
     // DT_NEEDED: 1 when it is natively loaded afterwards.
     int bridgeLoadNativeLibrary(const char *filename);
+    void *bridgeDlopenHandle(const char *filename);
+    void *bridgeDlsymHandle(void *handle, const char *symbol);
     void EnsureLibGccLoaded();
     void *GetLibGccSymbol(const char *name);
     int loaderImportSlots(const char **names, uint32_t **slots, int max);

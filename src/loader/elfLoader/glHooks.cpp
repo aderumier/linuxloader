@@ -2,6 +2,7 @@
 #include <SDL3/SDL.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unordered_map>
 #if defined(_WIN32) || defined(__MINGW32__)
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -1862,10 +1863,49 @@ extern "C" GLboolean __attribute__((cdecl)) wrap_glIsList(GLuint list)
     return (GLboolean)0;
 }
 
+// The extensions with MESA_EXTENSION_OVERRIDE's "+name"s added, as Mesa
+// does on Linux (IGS's Ogre games: NVIDIA's program extensions, their Cg
+// programs rewritten for ARB, see igs/igsNvProgram.c). Built once, for the
+// first context's string.
+static const GLubyte *extensionsOverridden(const GLubyte *driver)
+{
+    static char *extended;
+    const char *override = getenv("MESA_EXTENSION_OVERRIDE");
+
+    if (!driver || !override || !*override)
+        return driver;
+    if (!extended)
+    {
+        size_t length = strlen((const char *)driver);
+        char *s = (char *)malloc(length + strlen(override) + 2);
+        if (!s)
+            return driver;
+        memcpy(s, driver, length + 1);
+        for (const char *p = override; *p;)
+        {
+            size_t n;
+            while (*p == ' ')
+                p++;
+            n = strcspn(p, " ");
+            if (*p == '+' && n > 1)
+            {
+                if (length && s[length - 1] != ' ')
+                    s[length++] = ' ';
+                memcpy(s + length, p + 1, n - 1);
+                length += n - 1;
+                s[length] = '\0';
+            }
+            p += n;
+        }
+        extended = s;
+    }
+    return (const GLubyte *)extended;
+}
+
 extern "C" const GLubyte *__attribute__((cdecl)) wrap_glGetString(GLenum name)
 {
     if (glad_glGetString)
-        return glad_glGetString(name);
+        return name == GL_EXTENSIONS ? extensionsOverridden(glad_glGetString(name)) : glad_glGetString(name);
     return (const GLubyte *)0;
 }
 
@@ -3115,6 +3155,70 @@ void *GLHooks_RealGlProc(const char *procName)
 }
 
 // The interceptor router mapping string names to our safe __cdecl wrappers
+#if defined(_WIN32) || defined(__MINGW32__)
+// The system's GL entry points are stdcall (they pop their arguments), the
+// game's calls cdecl: code without a frame pointer returned into garbage
+// after one (Hero of Robots' Scaleform, glMultiTexCoord4fv). Each one handed
+// to the game goes through a thunk that calls it with a copy of the
+// arguments and puts the stack back from its own frame, whatever it popped.
+// (24 words copied: more than any GL call takes, glMap2d's 14 the most)
+static void *stdcallThunk(void *target)
+{
+    static const unsigned char code[] = {
+        0x55,                         // push %ebp
+        0x89, 0xe5,                   // mov %esp,%ebp
+        0x56,                         // push %esi
+        0x57,                         // push %edi
+        0x83, 0xec, 0x60,             // sub $0x60,%esp (16-byte aligned again)
+        0x8d, 0x75, 0x08,             // lea 8(%ebp),%esi
+        0x89, 0xe7,                   // mov %esp,%edi
+        0xb9, 0x18, 0x00, 0x00, 0x00, // mov $24,%ecx
+        0xfc,                         // cld
+        0xf3, 0xa5,                   // rep movsl
+        0xb8, 0, 0, 0, 0,             // mov $target,%eax
+        0xff, 0xd0,                   // call *%eax
+        0x8d, 0x65, 0xf8,             // lea -8(%ebp),%esp
+        0x5f,                         // pop %edi
+        0x5e,                         // pop %esi
+        0x5d,                         // pop %ebp
+        0xc3,                         // ret
+    };
+    static SRWLOCK lock = SRWLOCK_INIT;
+    static std::unordered_map<void *, void *> thunks;
+    static unsigned char *page;
+    static size_t used, pageSize;
+    const size_t size = (sizeof(code) + 15) & ~(size_t)15;
+
+    AcquireSRWLockExclusive(&lock);
+    auto it = thunks.find(target);
+    if (it != thunks.end())
+    {
+        void *thunk = it->second;
+        ReleaseSRWLockExclusive(&lock);
+        return thunk;
+    }
+    if (!page || used + size > pageSize)
+    {
+        pageSize = 65536;
+        page = (unsigned char *)VirtualAlloc(NULL, pageSize, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+        used = 0;
+    }
+    void *thunk = NULL;
+    if (page)
+    {
+        unsigned char *t = page + used;
+        memcpy(t, code, sizeof(code));
+        uint32_t address = (uint32_t)(uintptr_t)target;
+        memcpy(t + 22, &address, 4);
+        used += size;
+        thunk = t;
+        thunks[target] = thunk;
+    }
+    ReleaseSRWLockExclusive(&lock);
+    return thunk ? thunk : target;
+}
+#endif
+
 void *GLHooks_GetProcAddress(const char *procName)
 {
     if (strcmp(procName, "glOrtho") == 0)
@@ -3862,7 +3966,7 @@ void *GLHooks_GetProcAddress(const char *procName)
         return (void *)&wrap_glVertexAttribDivisor;
 #if defined(_WIN32) || defined(__MINGW32__)
     // The GLU, as the system's (glu32.dll): the cdecl passthroughs for
-    // the symbols the games import, the raw entry points for the rest.
+    // the symbols the games import, the entry points for the rest.
     if (strncmp(procName, "glu", 3) == 0)
     {
         void *glu = GLHooks_RealGluProc(procName);
@@ -3871,16 +3975,21 @@ void *GLHooks_GetProcAddress(const char *procName)
             static HMODULE hGlu = NULL;
             if (!hGlu)
                 hGlu = LoadLibraryA("glu32.dll");
-            if (hGlu)
-                glu = (void *)GetProcAddress(hGlu, procName);
+            if (hGlu && (glu = (void *)GetProcAddress(hGlu, procName)) != NULL)
+                glu = stdcallThunk(glu); // (stdcall too)
         }
         if (glu)
             return glu;
     }
 #endif
     void *proc = (void *)SDL_GL_GetProcAddress(procName);
+#if defined(_WIN32) || defined(__MINGW32__)
+    if (proc)
+        return stdcallThunk(proc);
+#else
     if (proc)
         return proc;
+#endif
 
     return NULL;
 }

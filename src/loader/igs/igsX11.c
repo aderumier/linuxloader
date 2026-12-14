@@ -1,6 +1,30 @@
 // The IGS games' X display unlocked, and the screen's size (see igs.c):
 // apart, Xlib's internal header and MinHook's both define BOOL and INT32.
 
+#ifdef _WIN32
+// Windows: the X display is the loader's (no lock to undo), the screen
+// SDL's primary display.
+#include <SDL3/SDL.h>
+
+#include "igs.h"
+#include "../graphics/x11Bridge.h"
+
+void igsUnlockDisplay(void *display)
+{
+    (void)display;
+}
+
+int igsScreenSize(int *width, int *height)
+{
+    const SDL_DisplayMode *mode = SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay());
+
+    if (!mode)
+        return 0;
+    *width = mode->w;
+    *height = mode->h;
+    return *width > 0 && *height > 0;
+}
+#else
 #include <X11/Xlibint.h>
 
 #include "igs.h"
@@ -25,6 +49,7 @@ int igsScreenSize(int *width, int *height)
     XCloseDisplay(dpy);
     return *width > 0 && *height > 0;
 }
+#endif
 
 // The Ogre games' window as the game sees it: the cabinet's monitor's size
 // when the window manager made it larger (Batocera's openbox makes every
