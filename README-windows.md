@@ -60,7 +60,7 @@ linuxloader\
   examples\linuxloader.ini, jp.ini
 ```
 
-Copy `examples\linuxloader.ini` (full screen at each game's own size, every
+Copy `examples\linuxloader.ini` (full screen at the screen's resolution, every
 other setting listed, commented out, with its default; see Settings) and
 `examples\jp.ini` (full screen at 1920x1080, plus two light guns and the
 Sinden border) next to `linuxloader.exe` once: they are kept out of the way so
@@ -108,17 +108,11 @@ FULLSCREEN = 1
 ;KEEP_ASPECT_RATIO = 1
 ```
 
-Without `WIDTH` and `HEIGHT`, each game runs at its own size, and full screen
-stretches it to the screen:
-
-- the 32-bit games (`linuxloader.exe`) at their native size: 640x480 for most,
-  1920x1080 for Cruis'n Blast;
-- the 64-bit games (`linuxloader64.exe`: Centipede Chaos, Halo, Minecraft,
-  Nitro Trucks) at the screen's size in full screen.
-
-Set them to draw a game at another size, for example 1920x1080 for a 32-bit
-game that can render above its native size. The light gun border's settings
-are under Light guns.
+Without `WIDTH` and `HEIGHT`, full screen draws the games at the screen's
+resolution (its display mode, whatever Windows' scaling), and a window at the
+game's own size (640x480 for most, 1920x1080 for Cruis'n Blast). Set them to
+draw at another size, for example a lower one on a slow graphics card. The
+light gun border's settings are under Light guns.
 
 ### Sound
 
