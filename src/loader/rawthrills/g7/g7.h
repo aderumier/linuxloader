@@ -90,8 +90,9 @@ int g7CabinetType(void);
 // The drawable the game last presented (0 before its first frame).
 unsigned long g7GameWindow(void);
 
-// Gamepads (g7Pads.c): polled once a frame, looked for while there are
-// fewer than players; what player's pad holds (G7_PAD_* bits, 0: no pad).
+// Gamepads (g7Pads.c): polled once a frame, looked for while a player has
+// none (by device number, or the device [EVDEV] names in INPUT_MODE 2);
+// what player's pad holds (G7_PAD_* bits, 0: no pad).
 #define G7_MAX_PADS 4
 #define G7_PAD_UP 0x01
 #define G7_PAD_DOWN 0x02

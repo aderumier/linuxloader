@@ -3,6 +3,11 @@
 // number). A device is a pad if it has gamepad or joystick buttons
 // (BTN_GAMEPAD, BTN_JOYSTICK); they are looked for again every few seconds
 // while there are fewer than the players, so a pad can be plugged in late.
+// With evdev input ([Input] INPUT_MODE 2) and an [EVDEV] that names devices
+// in the device-node form (/dev/input/eventN:KEY:code, as g7Halo.c reads
+// it), player n's pad is instead the device named first among its PLAYER_n_
+// inputs, looked for again every few seconds while it is missing; a player
+// [EVDEV] names no device for has no pad.
 // Each pad reports, held:
 //   G7_PAD_UP/DOWN/LEFT/RIGHT  the d-pad (buttons or hat) or the left stick
 //                              past half its travel
@@ -21,6 +26,7 @@
 #include <time.h>
 #include <unistd.h>
 #include "g7.h"
+#include "../../config/iniParser.h"
 
 #define BITS_PER_LONG (8 * sizeof(unsigned long))
 #define TEST_BIT(bit, array) ((array[(bit) / BITS_PER_LONG] >> ((bit) % BITS_PER_LONG)) & 1)
@@ -36,6 +42,10 @@ static struct
     int stick, hat; // the directions they hold
 } pads[G7_MAX_PADS];
 static int padCount;
+// The device [EVDEV] names for each player ("" if none), and whether it
+// names any (-1: not read yet).
+static char evdevNode[G7_MAX_PADS][128];
+static int fromEvdev = -1;
 
 static int isPad(int fd)
 {
@@ -51,6 +61,27 @@ static int known(int number)
         if (pads[i].number == number)
             return 1;
     return 0;
+}
+
+// Player p's pad from here on: the device open on fd.
+static void openPad(int p, int fd, int number, const char *path)
+{
+    char name[128] = "";
+    struct input_absinfo abs;
+
+    memset(&pads[p], 0, sizeof(pads[p]));
+    pads[p].fd = fd;
+    pads[p].number = number;
+    for (int a = 0; a < 2; a++)
+    {
+        if (ioctl(fd, EVIOCGABS(a ? ABS_Y : ABS_X), &abs) == 0 && abs.maximum > abs.minimum)
+        {
+            pads[p].axisMid[a] = (abs.minimum + abs.maximum) / 2;
+            pads[p].axisHalf[a] = (abs.maximum - abs.minimum) / 4;
+        }
+    }
+    ioctl(fd, EVIOCGNAME(sizeof(name)), name);
+    g7Log("pad %d: %s (%s)\n", p + 1, name, path);
 }
 
 static void scan(void)
@@ -75,8 +106,7 @@ static void scan(void)
         }
     for (int i = 0; i < n && padCount < G7_MAX_PADS; i++)
     {
-        char path[64], name[128] = "";
-        struct input_absinfo abs;
+        char path[64];
         int fd;
 
         if (known(numbers[i]))
@@ -89,20 +119,50 @@ static void scan(void)
             close(fd);
             continue;
         }
-        memset(&pads[padCount], 0, sizeof(pads[padCount]));
-        pads[padCount].fd = fd;
-        pads[padCount].number = numbers[i];
-        for (int a = 0; a < 2; a++)
-        {
-            if (ioctl(fd, EVIOCGABS(a ? ABS_Y : ABS_X), &abs) == 0 && abs.maximum > abs.minimum)
-            {
-                pads[padCount].axisMid[a] = (abs.minimum + abs.maximum) / 2;
-                pads[padCount].axisHalf[a] = (abs.maximum - abs.minimum) / 4;
-            }
-        }
-        ioctl(fd, EVIOCGNAME(sizeof(name)), name);
-        g7Log("pad %d: %s (%s)\n", padCount + 1, name, path);
-        padCount++;
+        openPad(padCount++, fd, numbers[i], path);
+    }
+}
+
+// [EVDEV]'s devices, read once: how many players it names one for.
+static int readEvdev(void)
+{
+    IniSection *section = g7Config.inputMode == 2 && g7Ini() ? iniGetSection(g7Ini(), "EVDEV") : NULL;
+    int count = 0;
+
+    for (int i = 0; section && i < section->numPairs; i++)
+    {
+        const char *value = section->pairs[i].value, *end;
+        int player;
+
+        if (sscanf(section->pairs[i].key, "PLAYER_%d_", &player) != 1 || player < 1 || player > G7_MAX_PADS ||
+            evdevNode[player - 1][0] || !value || strncmp(value, "/dev/input/", 11) || !(end = strchr(value, ':')) ||
+            (size_t)(end - value) >= sizeof(evdevNode[0]))
+            continue;
+        memcpy(evdevNode[player - 1], value, (size_t)(end - value));
+        evdevNode[player - 1][end - value] = 0;
+        g7Log("player %d's pad: %s ([EVDEV] %s)\n", player, evdevNode[player - 1], section->pairs[i].key);
+        count++;
+    }
+    return count;
+}
+
+// Whether a player [EVDEV] names a device for has no pad open.
+static int evdevMissing(int players)
+{
+    for (int p = 0; p < players && p < G7_MAX_PADS; p++)
+        if (evdevNode[p][0] && pads[p].fd < 0)
+            return 1;
+    return 0;
+}
+
+static void evdevScan(int players)
+{
+    for (int p = 0; p < players && p < G7_MAX_PADS; p++)
+    {
+        int fd;
+        if (!evdevNode[p][0] || pads[p].fd >= 0 || (fd = open(evdevNode[p], O_RDONLY | O_NONBLOCK | O_CLOEXEC)) < 0)
+            continue;
+        openPad(p, fd, -1, evdevNode[p]);
     }
 }
 
@@ -160,9 +220,16 @@ static void readPad(int p)
     }
     if (errno == ENODEV)
     {
-        // Unplugged: the pads after it move up a player.
+        // Unplugged: the pads after it move up a player, unless [EVDEV]
+        // names the players' pads (then it is looked for again).
         g7Log("pad %d unplugged\n", p + 1);
         close(pads[p].fd);
+        if (fromEvdev > 0)
+        {
+            memset(&pads[p], 0, sizeof(pads[p]));
+            pads[p].fd = -1;
+            return;
+        }
         memmove(&pads[p], &pads[p + 1], (size_t)(padCount - p - 1) * sizeof(pads[0]));
         padCount--;
     }
@@ -178,12 +245,26 @@ void g7PadsPoll(int players)
     static struct timespec lastScan;
     struct timespec now;
 
+    if (fromEvdev < 0)
+    {
+        fromEvdev = readEvdev() > 0;
+        // One slot a player, empty until its device opens.
+        for (int p = 0; fromEvdev && p < G7_MAX_PADS; p++)
+            pads[p].fd = -1;
+        if (fromEvdev)
+            padCount = G7_MAX_PADS;
+    }
     clock_gettime(CLOCK_MONOTONIC, &now);
-    if (padCount < players && (!lastScan.tv_sec || now.tv_sec - lastScan.tv_sec >= RESCAN_S))
+    if ((fromEvdev ? evdevMissing(players) : padCount < players) &&
+        (!lastScan.tv_sec || now.tv_sec - lastScan.tv_sec >= RESCAN_S))
     {
         lastScan = now;
-        scan();
+        if (fromEvdev)
+            evdevScan(players);
+        else
+            scan();
     }
     for (int p = padCount - 1; p >= 0; p--)
-        readPad(p);
+        if (pads[p].fd >= 0)
+            readPad(p);
 }
