@@ -812,7 +812,10 @@ static SYSV const char *lx_inet_ntop(int af, const void *src, char *dst, unsigne
 static int hErrno;
 static SYSV int *lx_h_errno_location(void) { return &hErrno; }
 
-// select and poll: no descriptor is ever ready; they wait out their timeout.
+// select and poll: no descriptor is ever ready, but the webcams with a frame
+// (webcam64.c); they wait out their timeout.
+int lxCamIsFd(int fd);
+int lxCamWait(int fd, int ms);
 typedef struct
 {
     int64_t tv_sec, tv_usec;
@@ -820,6 +823,22 @@ typedef struct
 static SYSV int lx_select(int n, void *r, void *w, void *e, LxTimeval *tv)
 {
     size_t bytes = ((size_t)n + 63) / 64 * 8;
+    uint64_t *rs = r;
+    int cam = -1;
+    for (int fd = 0; rs && fd < n && cam < 0; fd++)
+        if (rs[fd / 64] >> (fd % 64) & 1 && lxCamIsFd(fd))
+            cam = fd;
+    if (cam >= 0)
+    {
+        int ms = tv ? (int)(tv->tv_sec * 1000 + tv->tv_usec / 1000) : -1;
+        int ready = lxCamWait(cam, ms);
+        memset(r, 0, bytes);
+        if (w) memset(w, 0, bytes);
+        if (e) memset(e, 0, bytes);
+        if (ready)
+            rs[cam / 64] |= 1ull << (cam % 64);
+        return ready;
+    }
     if (r) memset(r, 0, bytes);
     if (w) memset(w, 0, bytes);
     if (e) memset(e, 0, bytes);
@@ -838,6 +857,13 @@ static SYSV int lx_poll(LxPollfd *fds, uint64_t n, int timeout)
 {
     for (uint64_t i = 0; i < n; i++)
         fds[i].revents = 0;
+    for (uint64_t i = 0; i < n; i++)
+        if (lxCamIsFd(fds[i].fd) && (fds[i].events & 1))
+        {
+            int ready = lxCamWait(fds[i].fd, timeout);
+            fds[i].revents = ready ? 1 : 0; // POLLIN
+            return ready;
+        }
     if (timeout > 0)
         Sleep((DWORD)timeout);
     else if (timeout < 0)
