@@ -704,25 +704,31 @@ static SYSV int wizardPending(void)
 }
 
 // The LAN cabinet number ("online/LANCabNumber"), [Network] CABINET_NUMBER
-// or ATV_CABINET_NUMBER, 1..8, over the saved value (see g7NitroTrucks.c).
-// Linked play itself needs real sockets, which linuxloader64 has not.
+// or ATV_CABINET_NUMBER, 1..8, over the saved value, and "hardware/
+// webcamFlip" off (a desktop webcam is upright) unless ATV_WEBCAM_FLIP=1
+// (see g7NitroTrucks.c). Linked play itself needs real sockets, which
+// linuxloader64 has not.
 #define ADJ_GET_INT 0x54ed90 // mov %rsi,%rdx; mov %rdi,%rsi
-static int cabinetNumber;
+static int cabinetNumber, webcamFlip;
 static SYSV int (*adjGetIntOrig)(const char *, const char *);
 static SYSV int adjGetInt(const char *section, const char *name)
 {
-    if (name && section && !strcmp(name, "LANCabNumber") && !strcmp(section, "online"))
+    if (name && section && cabinetNumber && !strcmp(name, "LANCabNumber") && !strcmp(section, "online"))
         return cabinetNumber;
+    if (name && section && !strcmp(name, "webcamFlip") && !strcmp(section, "hardware"))
+        return webcamFlip;
     return adjGetIntOrig(section, name);
 }
-static void installCabinetNumber(void)
+static void installAdjustments(void)
 {
     const char *v = g7IniValue("Network", "CABINET_NUMBER");
     cabinetNumber = (int)g7GameEnv("CABINET_NUMBER", v ? atoi(v) : 0);
     if (cabinetNumber < 1 || cabinetNumber > 8)
-        return;
+        cabinetNumber = 0;
+    webcamFlip = g7GameEnv("WEBCAM_FLIP", 0) != 0;
     *(void **)&adjGetIntOrig = g7HookNear(ADJ_GET_INT, 6, adjGetInt);
-    lxLog("g7: nitro: LAN cabinet number %d\n", cabinetNumber);
+    if (cabinetNumber)
+        lxLog("g7: nitro: LAN cabinet number %d\n", cabinetNumber);
 }
 
 // FMOD's output: the game sets PulseAudio (System::setOutput(10) at
@@ -753,7 +759,7 @@ void g7NitroTrucksInstall(const G7Game *game)
     installCodeHash();
     installMainRtSize();
     installSoundOutput();
-    installCabinetNumber();
+    installAdjustments();
     *(void **)&gameFlowStartOrig = g7HookNear(GAME_FLOW_START, 5, gameFlowStart);
     if (g7GameEnv("TRACE_INPUTS", 0))
     {

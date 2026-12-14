@@ -572,6 +572,11 @@ void lxG7Setup(LxModule *exe)
     if (game->parseArgs && game->videoSettings)
         *(void **)&parseArgsOrig = g7HookNear(game->parseArgs, game->parseArgsPrologue, parseArgs);
     lxDlsymHook = dlsymHook;
+    // Webcams (webcam64.c) only for the games that use them (player photos).
+    {
+        extern int lxCamEnabled;
+        lxCamEnabled = game->webcam;
+    }
     if (game->install)
         game->install(game);
 }

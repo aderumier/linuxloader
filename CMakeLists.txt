@@ -85,7 +85,8 @@ if((WIN32 OR MINGW OR CMAKE_C_COMPILER MATCHES "mingw") AND CMAKE_SIZEOF_VOID_P 
     # runtime and winpthreads linked in.
     target_link_options(mcocwin PRIVATE -s -static -Wl,--export-all-symbols)
     # SDL 3.4.20's gamepads (libs/win64/libSDL3.a, built from its release with
-    # mingw64.cmake: static, no audio, render, GPU nor camera).
+    # mingw64.cmake: static, no audio, render nor GPU; its cameras on Media
+    # Foundation, for linuxloader64's webcams).
     target_link_libraries(mcocwin ${PROJECT_SOURCE_DIR}/libs/win64/libSDL3.a opengl32 gdi32 user32 shell32 ole32
         oleaut32 uuid ws2_32 setupapi hid imm32 version winmm cfgmgr32 advapi32)
 
