@@ -295,8 +295,18 @@ static void linkPlugins(const char *from, const char *to, const char *playerPlug
         snprintf(own, sizeof(own), "%s/%s", playerPlugins, e->d_name);
         if (stat(src, &st) == 0 && S_ISDIR(st.st_mode))
         {
-            char ownSub[PATH_MAX * 2];
-            snprintf(ownSub, sizeof(ownSub), "%s/%s", playerPlugins, e->d_name);
+            char ownSub[PATH_MAX * 2], plain[PATH_MAX * 2];
+            const char *name = e->d_name;
+            // TeknoParrot's copies rename x86_64 to x86_64_ori (NERF Arcade):
+            // linked back as x86_64, the stand-ins take the place of its
+            // librio.so and libUnityNatives.so.
+            snprintf(plain, sizeof(plain), "%s/x86_64", from);
+            if (!strcmp(name, "x86_64_ori") && access(plain, F_OK) != 0)
+            {
+                name = "x86_64";
+                snprintf(dst, sizeof(dst), "%s/%s", to, name);
+            }
+            snprintf(ownSub, sizeof(ownSub), "%s/%s", playerPlugins, name);
             linkPlugins(src, dst, ownSub);
         }
         else if (envelopedCopy(e->d_name))
