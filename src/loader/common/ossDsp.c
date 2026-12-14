@@ -131,9 +131,9 @@ static int fragmentSize = DSP_FRAGMENT_SIZE;
 
 int ossDspIsPath(const char *path)
 {
-    return (isRawThrillsGame() || isNamcoEs1Game() || isTeamplayGame()
+    return (isRawThrillsGame() || isNamcoEs1Game() || isTeamplayGame() || isIgsGame()
 #ifdef __linux__
-            || isGvrGame() || isIgsGame() || isPaokaiGame() || isItechGame() || isByoyoyoGame()
+            || isGvrGame() || isPaokaiGame() || isItechGame() || isByoyoyoGame()
 #endif
             ) &&
            path && strcmp(path, "/dev/dsp") == 0;

@@ -29,8 +29,137 @@ namespace CppBridge
         MAP("_ZNKSt9bad_alloc4whatEv", bridgeBadAllocWhat);
         MAP("_ZNKSt13bad_exception4whatEv", bridgeBadExceptionWhat);
 
-        // GCC 4.5+ (GLIBCXX_3.4.9/3.4.15) names the loader's older
-        // libstdc++.so.6 does not have (MotoGP).
+    }
+
+    // GCC 4.5+ (GLIBCXX_3.4.9/3.4.15) names the loader's older libstdc++.so.6
+    // does not have (MotoGP, Hero of Robots' Ogre): registered for every
+    // game, unlike the operators above.
+    // GCC 4.1+'s helpers behind operator>> and operator<<, each the old
+    // library's operator of the same type (the same arguments): found in it
+    // at the first call.
+    static void *oldOperator(const char *name)
+    {
+        void *f = SymbolResolver::GetInstance().FindNativeSymbol(name);
+        if (!f)
+            log_error("C++ bridge: %s not in the loader's libstdc++", name);
+        return f;
+    }
+
+#define EXTRACT(T, oldName)                                                                                            \
+    static void *extract_##T(void *is, T *v)                                                                           \
+    {                                                                                                                  \
+        typedef void *(__attribute__((cdecl)) * Fn)(void *, T *);                                                      \
+        static Fn f;                                                                                                   \
+        if (!f)                                                                                                        \
+            f = (Fn)oldOperator(oldName);                                                                              \
+        return f(is, v);                                                                                               \
+    }
+#define INSERT(N, T, oldName)                                                                                          \
+    static void *insert_##N(void *os, T v)                                                                             \
+    {                                                                                                                  \
+        typedef void *(__attribute__((cdecl)) * Fn)(void *, T);                                                        \
+        static Fn f;                                                                                                   \
+        if (!f)                                                                                                        \
+            f = (Fn)oldOperator(oldName);                                                                              \
+        return f(os, v);                                                                                               \
+    }
+    typedef unsigned int uint_;
+    typedef unsigned long ulong_;
+    typedef unsigned short ushort_;
+    EXTRACT(bool, "_ZNSirsERb")
+    EXTRACT(double, "_ZNSirsERd")
+    EXTRACT(float, "_ZNSirsERf")
+    EXTRACT(uint_, "_ZNSirsERj")
+    EXTRACT(long, "_ZNSirsERl")
+    EXTRACT(ulong_, "_ZNSirsERm")
+    EXTRACT(ushort_, "_ZNSirsERt")
+    INSERT(bool, bool, "_ZNSolsEb")
+    INSERT(double, double, "_ZNSolsEd")
+    INSERT(long, long, "_ZNSolsEl")
+    INSERT(ulong, unsigned long, "_ZNSolsEm")
+    INSERT(pointer, const void *, "_ZNSolsEPKv")
+#undef EXTRACT
+#undef INSERT
+
+    // std::tr1::hash<std::string>::operator()(std::string) const: GCC 4.x's
+    // FNV-1a over the string's bytes. The string comes by value, so as a
+    // pointer to it; the old ABI's string is a pointer to its characters,
+    // its length 12 bytes before them.
+    static unsigned int tr1StringHash(const void *self, const char *const *str)
+    {
+        (void)self;
+        const unsigned char *p = (const unsigned char *)*str;
+        unsigned int n = *(const unsigned int *)(p - 12), h = 2166136261u;
+        while (n--)
+            h = (h ^ *p++) * 16777619u;
+        return h;
+    }
+
+    // std::tr1::__detail::__prime_list (GLIBCXX_3.4.10), the bucket counts of
+    // the tr1 hash tables (GCC's 257 primes for a 32-bit size_t): data the
+    // games copy in (R_386_COPY), all zeros without it, every table then
+    // without buckets (Hero of Robots' Ogre divides by 0).
+    static const unsigned long tr1PrimeList[257] = {
+2u, 3u, 5u, 7u, 11u, 13u,
+17u, 19u, 23u, 29u, 31u, 37u,
+41u, 43u, 47u, 53u, 59u, 61u,
+67u, 71u, 73u, 79u, 83u, 89u,
+97u, 103u, 109u, 113u, 127u, 137u,
+139u, 149u, 157u, 167u, 179u, 193u,
+199u, 211u, 227u, 241u, 257u, 277u,
+293u, 313u, 337u, 359u, 383u, 409u,
+439u, 467u, 503u, 541u, 577u, 619u,
+661u, 709u, 761u, 823u, 887u, 953u,
+1031u, 1109u, 1193u, 1289u, 1381u, 1493u,
+1613u, 1741u, 1879u, 2029u, 2179u, 2357u,
+2549u, 2753u, 2971u, 3209u, 3469u, 3739u,
+4027u, 4349u, 4703u, 5087u, 5503u, 5953u,
+6427u, 6949u, 7517u, 8123u, 8783u, 9497u,
+10273u, 11113u, 12011u, 12983u, 14033u, 15173u,
+16411u, 17749u, 19183u, 20753u, 22447u, 24281u,
+26267u, 28411u, 30727u, 33223u, 35933u, 38873u,
+42043u, 45481u, 49201u, 53201u, 57557u, 62233u,
+67307u, 72817u, 78779u, 85229u, 92203u, 99733u,
+107897u, 116731u, 126271u, 136607u, 147793u, 159871u,
+172933u, 187091u, 202409u, 218971u, 236897u, 256279u,
+277261u, 299951u, 324503u, 351061u, 379787u, 410857u,
+444487u, 480881u, 520241u, 562841u, 608903u, 658753u,
+712697u, 771049u, 834181u, 902483u, 976369u, 1056323u,
+1142821u, 1236397u, 1337629u, 1447153u, 1565659u, 1693859u,
+1832561u, 1982627u, 2144977u, 2320627u, 2510653u, 2716249u,
+2938679u, 3179303u, 3439651u, 3721303u, 4026031u, 4355707u,
+4712381u, 5098259u, 5515729u, 5967347u, 6456007u, 6984629u,
+7556579u, 8175383u, 8844859u, 9569143u, 10352717u, 11200489u,
+12117689u, 13109983u, 14183539u, 15345007u, 16601593u, 17961079u,
+19431899u, 21023161u, 22744717u, 24607243u, 26622317u, 28802401u,
+31160981u, 33712729u, 36473443u, 39460231u, 42691603u, 46187573u,
+49969847u, 54061849u, 58488943u, 63278561u, 68460391u, 74066549u,
+80131819u, 86693767u, 93793069u, 101473717u, 109783337u, 118773397u,
+128499677u, 139022417u, 150406843u, 162723577u, 176048909u, 190465427u,
+206062531u, 222936881u, 241193053u, 260944219u, 282312799u, 305431229u,
+330442829u, 357502601u, 386778277u, 418451333u, 452718089u, 489790921u,
+529899637u, 573292817u, 620239453u, 671030513u, 725980837u, 785430967u,
+849749479u, 919334987u, 994618837u, 1076067617u, 1164186217u, 1259520799u,
+1362662261u, 1474249943u, 1594975441u, 1725587117u, 1866894511u, 2019773507u,
+2185171673u, 2364114217u, 2557710269u, 2767159799u, 2993761039u, 3238918481u,
+3504151727u, 3791104843u, 4101556399u, 4294967291u, 4294967291u};
+
+    void initLibstdcxxBridges()
+    {
+        MAP("_ZNSt3tr18__detail12__prime_listE", const_cast<unsigned long *>(tr1PrimeList));
+        MAP("_ZNSi10_M_extractIbEERSiRT_", extract_bool);
+        MAP("_ZNSi10_M_extractIdEERSiRT_", extract_double);
+        MAP("_ZNSi10_M_extractIfEERSiRT_", extract_float);
+        MAP("_ZNSi10_M_extractIjEERSiRT_", extract_uint_);
+        MAP("_ZNSi10_M_extractIlEERSiRT_", extract_long);
+        MAP("_ZNSi10_M_extractImEERSiRT_", extract_ulong_);
+        MAP("_ZNSi10_M_extractItEERSiRT_", extract_ushort_);
+        MAP("_ZNSo9_M_insertIbEERSoT_", insert_bool);
+        MAP("_ZNSo9_M_insertIdEERSoT_", insert_double);
+        MAP("_ZNSo9_M_insertIlEERSoT_", insert_long);
+        MAP("_ZNSo9_M_insertImEERSoT_", insert_ulong);
+        MAP("_ZNSo9_M_insertIPKvEERSoT_", insert_pointer);
+        MAP("_ZNKSt3tr14hashISsEclESs", tr1StringHash);
         MAP("_ZNSt8__detail15_List_node_base7_M_hookEPS0_", bridgeListNodeHook);
         MAP("_ZSt16__ostream_insertIcSt11char_traitsIcEERSt13basic_ostreamIT_T0_ES6_PKS3_i", bridgeOstreamInsert);
     }

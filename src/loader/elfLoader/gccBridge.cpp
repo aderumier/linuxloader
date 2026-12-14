@@ -4,6 +4,8 @@
 #include "symbolResolver.hpp"
 #include <cstdlib>
 #include <cctype>
+#include <cerrno>
+#include <cmath>
 #include <windows.h>
 
 #define MAP(name, func) SymbolResolver::GetInstance().RegisterVTable(name, reinterpret_cast<void *>(func))
@@ -82,11 +84,25 @@ namespace GccBridge
         MAP("isalpha", isalpha);
     }
 
+    // A number read as a subnormal (gradual underflow, its value kept): no
+    // ERANGE. The CRT reports one, and the old libstdc++ that reads numbers
+    // through these then fails the stream (Hero of Robots' model archives,
+    // -4.4841551e-44 among their floats: boost's "stream error"); the
+    // cabinet's own read them. Overflow and underflow to zero still say so.
+    template <typename T> static T keepSubnormal(T (*convert)(const char *, char **), const char *n, char **e)
+    {
+        int saved = errno;
+        T value = convert(n, e);
+        if (errno == ERANGE && value != 0 && std::isfinite(value))
+            errno = saved;
+        return value;
+    }
+
     extern "C"
     {
         double __strtod_internal(const char *n, char **e, int g)
         {
-            return strtod(n, e);
+            return keepSubnormal<double>(strtod, n, e);
         }
 
         long __strtol_internal(const char *n, char **e, int b, int g)
@@ -101,7 +117,7 @@ namespace GccBridge
 
         float bridge__strtof_l(const char *n, char **e, _locale_t loc)
         {
-            return strtof(n, e);
+            return keepSubnormal<float>(strtof, n, e);
         }
 
         unsigned long __strtoul_internal(const char *n, char **e, int b, int g)
@@ -116,12 +132,12 @@ namespace GccBridge
 
         double bridge__strtod_l(const char *n, char **e, _locale_t loc)
         {
-            return strtod(n, e);
+            return keepSubnormal<double>(strtod, n, e);
         }
         float bridge__strtof_internal(const char *n, char **e, int g)
         {
-            return strtof(n, e);
-        } 
+            return keepSubnormal<float>(strtof, n, e);
+        }
 
         long long __strtoll_internal(const char *n, char **e, int b, int g)
         {

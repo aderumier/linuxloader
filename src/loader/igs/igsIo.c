@@ -454,7 +454,7 @@ static uint32_t reply(int command, int argument)
         // object stands in for them: the game spawns the objects of a
         // segment and ends the stage at its end; its attribute is the boat's
         // speed there.
-        int entry = operand, word = value, far = 0, speed;
+        int entry = operand, word = value, farthest = 0, speed;
         if (entry != 0 || word > 2)
             return (uint32_t)-1;
         if (word == 0)
@@ -462,13 +462,13 @@ static uint32_t reply(int command, int argument)
         for (int i = 0; i < game->sodObjects; i++)
         {
             int depth = *(int *)(uintptr_t)(game->sodObjectDepth + (uint32_t)(i * game->sodObjectSize));
-            if (depth > far)
-                far = depth;
+            if (depth > farthest)
+                farthest = depth;
         }
-        far += SEGMENT_MARGIN;
+        farthest += SEGMENT_MARGIN;
         if (word == 1)
-            return (uint32_t)far;
-        speed = (far + SEGMENT_FRAMES - 1) / SEGMENT_FRAMES;
+            return (uint32_t)farthest;
+        speed = (farthest + SEGMENT_FRAMES - 1) / SEGMENT_FRAMES;
         return (uint32_t)(speed > SEGMENT_SPEED ? speed : SEGMENT_SPEED);
     }
     case CMD_GROUP_NEW:

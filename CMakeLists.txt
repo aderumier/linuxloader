@@ -363,6 +363,7 @@ elseif(WIN32 OR MINGW OR CMAKE_C_COMPILER MATCHES "mingw")
         src/loader/rawthrills/*.c
         src/loader/namco/*.c
         src/loader/gaelco/*.c
+        src/loader/igs/*.c
         src/loader/common/gamePath.c
         src/loader/common/alignedCall.c
         src/loader/common/desktopInput.c
@@ -389,6 +390,14 @@ elseif(WIN32 OR MINGW OR CMAKE_C_COMPILER MATCHES "mingw")
     list(FILTER SRC_FILES EXCLUDE REGEX "namcoEs1Net\\.c|namcoEs1NetServer|namcoEs1Pb|namcoEs1Card|namcoN2Card")
     # glibc's errno for the Gaelco executables: the resolver answers it here.
     list(FILTER SRC_FILES EXCLUDE REGEX "gaelcoErrno")
+    # IGS: the A36 board's games (Hero of Robots); the other boards' are
+    # not ported yet (igsWinStubs.c stands in for them), nor the card
+    # binder (ImGui).
+    list(FILTER SRC_FILES EXCLUDE REGEX "igs/igs(A27|Wedo|Ggb|Geode|Cimarron|Iq2008|Sd2|Sr1)\\.c")
+    # The IGS boards' ARM CPU, interpreted at the board's clock: optimized
+    # (the loader's own -O0 ran it too slowly for Hero of Robots' loading)
+    set_source_files_properties(src/loader/igs/igsArm7.c src/loader/igs/igsA36.c src/loader/igs/igsStm32.c
+        PROPERTIES COMPILE_OPTIONS "-O2;-fno-strict-aliasing")
 
     # Executable target
     add_executable(linuxloader ${SRC_FILES})
