@@ -13,7 +13,9 @@
 //   starts, F2 test (held a moment, the test menu), F1 service, Page Up/Down
 //   the volume (Nerf's keys; each game has its own).
 //
-// Either way Esc quits, while the game's window has the keyboard.
+// Either way Esc quits, while the game's window has the keyboard; in
+// INPUT_MODE 2 so does [EVDEV] EXIT_GAME, read as the 32-bit loader reads it
+// (evdevInput.c): a comma-separated list of sources or "+" combinations.
 //
 // Each game names its own switches (UnityGame.switches, .keys) and may
 // change a sample (.evdevState, .desktopState): Superbikes 3 rides with
@@ -65,6 +67,9 @@ static Source switchSources[UNITY_NUM_INPUTS][MAX_SOURCES];
 static Source analogSources[4]; // ANALOGUE_1..4
 static int evdevMode;
 static int relSpan[2] = {1280, 720};
+#define EXIT_COMBOS 4
+static Source exitSources[EXIT_COMBOS][MAX_SOURCES];
+static int exitKeys[EXIT_COMBOS], exitCombos;
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static UnityInput state;
@@ -148,6 +153,34 @@ static void mapSwitch(int sw, const char *key)
     }
 }
 
+static void mapExit(void)
+{
+    const char *value = unityIniValue("EVDEV", "EXIT_GAME");
+    char list[1024], *orSave, *orTok;
+    if (!value)
+        return;
+    snprintf(list, sizeof(list), "%s", value);
+    for (orTok = strtok_r(list, ",", &orSave); orTok && exitCombos < EXIT_COMBOS; orTok = strtok_r(NULL, ",", &orSave))
+    {
+        char *andSave, *andTok;
+        int n = 0, ok = 1;
+        for (andTok = strtok_r(orTok, "+", &andSave); andTok && ok; andTok = strtok_r(NULL, "+", &andSave))
+        {
+            Source *s = &exitSources[exitCombos][n];
+            while (*andTok == ' ')
+                andTok++;
+            ok = n < MAX_SOURCES && parseSource(andTok, s) && (s->type == EV_KEY || s->end);
+            if (ok)
+                n++;
+            else
+                unityLog("[EVDEV] EXIT_GAME: not a key: %s\n", andTok);
+        }
+        // A combination with a source left out would quit on less.
+        if (ok && n)
+            exitKeys[exitCombos++] = n;
+    }
+}
+
 static void evdevConfig(void)
 {
     const UnitySwitchKey *map = unityGame->switches;
@@ -167,6 +200,7 @@ static void evdevConfig(void)
         if (analogSources[a].device >= 0 && (analogSources[a].type == EV_KEY || analogSources[a].end))
             analogSources[a].device = -1;
     }
+    mapExit();
     relSpan[0] = unityIniInt("Display", "WIDTH", 0) > 0 ? unityIniInt("Display", "WIDTH", 0) : 1280;
     relSpan[1] = unityIniInt("Display", "HEIGHT", 0) > 0 ? unityIniInt("Display", "HEIGHT", 0) : 720;
     for (int i = 0; i < deviceCount; i++)
@@ -228,6 +262,20 @@ static int switchHeld(const Source *s)
     // An axis pushed past half way to its end.
     float v = axisValue(s);
     return v >= 0.f && (s->end < 0 ? v < 0.25f : v > 0.75f);
+}
+
+// Whether every source of an EXIT_GAME combination is held.
+static int exitHeld(void)
+{
+    for (int c = 0; c < exitCombos; c++)
+    {
+        int all = 1;
+        for (int k = 0; k < exitKeys[c] && all; k++)
+            all = switchHeld(&exitSources[c][k]);
+        if (all)
+            return 1;
+    }
+    return 0;
 }
 
 static void evdevState(UnityInput *in)
@@ -446,6 +494,7 @@ static void *inputThread(void *arg)
 {
     int haveX = xLoad();
     unsigned char escape = haveX ? x.keysymToKeycode(x.display, 0xff1b) : 0;
+    int exitArmed = 0; // EXIT_GAME let go once: not held from before the start
     (void)arg;
     if (!haveX)
         unityLog("no X display: no desktop input, Esc does not quit\n");
@@ -477,6 +526,13 @@ static void *inputThread(void *arg)
             for (int i = 0; i < deviceCount; i++)
                 if (devices[i].fd >= 0)
                     evdevRead(i);
+            if (!exitHeld())
+                exitArmed = 1;
+            else if (exitArmed)
+            {
+                unityLog("quit from [EVDEV] EXIT_GAME\n");
+                _exit(0);
+            }
             evdevState(&in);
             if (focused)
                 desktopKeys(&in, keys);

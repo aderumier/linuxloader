@@ -6,6 +6,7 @@
 #include <fcntl.h>
 #include <limits.h>
 #include <link.h>
+#include <poll.h>
 #include <pthread.h>
 #include <spawn.h>
 #include <stdarg.h>
@@ -22,6 +23,7 @@
 #include <netinet/in.h>
 #include <sys/ioctl.h>
 #include <linux/ethtool.h>
+#include <linux/input.h>
 #include <linux/sockios.h>
 #include <glad/gl.h>
 #include "g7.h"
@@ -957,6 +959,132 @@ static void *quitWatch(void *arg)
     return NULL;
 }
 
+// [EVDEV] EXIT_GAME in INPUT_MODE 2, as the 32-bit loader reads it
+// (evdevInput.c): a comma-separated list of keys or "+" combinations of keys,
+// each "<device>:KEY:<code>". Watched here, apart from the games' own input
+// (g7Pads.c, g7Halo.c, ...), none of which reads it.
+#define EXIT_DEVICES 8
+#define EXIT_COMBOS 4
+#define EXIT_KEYS 4
+static struct
+{
+    char path[256];
+    int fd;
+    unsigned char keys[KEY_CNT];
+} exitDevices[EXIT_DEVICES];
+static int exitDeviceCount;
+static struct
+{
+    int device, code;
+} exitCombo[EXIT_COMBOS][EXIT_KEYS];
+static int exitKeys[EXIT_COMBOS], exitCombos;
+
+static int exitKey(const char *text, int *device, int *code)
+{
+    char path[256];
+    const char *k = strstr(text, ":KEY:");
+    if (!k || k == text || (size_t)(k - text) >= sizeof(path))
+        return 0;
+    memcpy(path, text, k - text);
+    path[k - text] = 0;
+    *code = atoi(k + 5);
+    if (*code < 0 || *code >= KEY_CNT)
+        return 0;
+    for (*device = 0; *device < exitDeviceCount; (*device)++)
+        if (!strcmp(exitDevices[*device].path, path))
+            return 1;
+    if (exitDeviceCount == EXIT_DEVICES)
+        return 0;
+    snprintf(exitDevices[exitDeviceCount].path, sizeof(exitDevices[0].path), "%s", path);
+    exitDevices[exitDeviceCount].fd = -1;
+    *device = exitDeviceCount++;
+    return 1;
+}
+
+static void exitParse(const char *value)
+{
+    char list[1024], *orSave, *orTok;
+    snprintf(list, sizeof(list), "%s", value);
+    for (orTok = strtok_r(list, ",", &orSave); orTok && exitCombos < EXIT_COMBOS; orTok = strtok_r(NULL, ",", &orSave))
+    {
+        char *andSave, *andTok;
+        int n = 0, ok = 1;
+        for (andTok = strtok_r(orTok, "+", &andSave); andTok && ok; andTok = strtok_r(NULL, "+", &andSave))
+        {
+            while (*andTok == ' ')
+                andTok++;
+            ok = n < EXIT_KEYS && exitKey(andTok, &exitCombo[exitCombos][n].device, &exitCombo[exitCombos][n].code);
+            if (ok)
+                n++;
+            else
+                g7Log("[EVDEV] EXIT_GAME: not a key: %s\n", andTok);
+        }
+        // A combination with a key left out would quit on less.
+        if (ok && n)
+            exitKeys[exitCombos++] = n;
+    }
+}
+
+static int exitHeld(void)
+{
+    for (int c = 0; c < exitCombos; c++)
+    {
+        int all = 1;
+        for (int k = 0; k < exitKeys[c] && all; k++)
+            all = exitDevices[exitCombo[c][k].device].keys[exitCombo[c][k].code];
+        if (all)
+            return 1;
+    }
+    return 0;
+}
+
+static void *exitGameWatch(void *arg)
+{
+    int armed = 0; // let go once: not held from before the start
+    (void)arg;
+    for (int i = 0; i < exitDeviceCount; i++)
+        if ((exitDevices[i].fd = open(exitDevices[i].path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)) < 0)
+            g7Log("EXIT_GAME: cannot open %s\n", exitDevices[i].path);
+    for (;;)
+    {
+        struct pollfd fds[EXIT_DEVICES];
+        int nfds = 0;
+        for (int i = 0; i < exitDeviceCount; i++)
+            if (exitDevices[i].fd >= 0)
+            {
+                fds[nfds].fd = exitDevices[i].fd;
+                fds[nfds++].events = POLLIN;
+            }
+        if (!nfds)
+            return NULL;
+        poll(fds, nfds, 100);
+        for (int i = 0; i < exitDeviceCount; i++)
+        {
+            struct input_event ev[64];
+            ssize_t n;
+            if (exitDevices[i].fd < 0)
+                continue;
+            while ((n = read(exitDevices[i].fd, ev, sizeof(ev))) > 0)
+                for (size_t e = 0; e < (size_t)n / sizeof(ev[0]); e++)
+                    if (ev[e].type == EV_KEY && ev[e].code < KEY_CNT)
+                        exitDevices[i].keys[ev[e].code] = ev[e].value != 0;
+            if (n < 0 && errno == ENODEV)
+            {
+                close(exitDevices[i].fd);
+                exitDevices[i].fd = -1;
+            }
+        }
+        if (!exitHeld())
+            armed = 1;
+        else if (armed)
+        {
+            g7Log("quit from [EVDEV] EXIT_GAME\n");
+            _exit(0);
+        }
+    }
+    return NULL;
+}
+
 // ---------------------------------------------------------------------------
 
 static uintptr_t executableDynamic(void)
@@ -1099,4 +1227,10 @@ __attribute__((constructor)) static void init(void)
     pthread_t quitThread;
     if (pthread_create(&quitThread, NULL, quitWatch, NULL) == 0)
         pthread_detach(quitThread);
+    if (g7Config.inputMode == 2 && g7IniValue("EVDEV", "EXIT_GAME"))
+    {
+        exitParse(g7IniValue("EVDEV", "EXIT_GAME"));
+        if (exitCombos && pthread_create(&quitThread, NULL, exitGameWatch, NULL) == 0)
+            pthread_detach(quitThread);
+    }
 }
