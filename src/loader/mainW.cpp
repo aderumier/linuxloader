@@ -182,6 +182,13 @@ int main(int argc, char *argv[], char *envp[])
         setvbuf(stdout, NULL, _IONBF, 0);
         setvbuf(stderr, NULL, _IONBF, 0);
     }
+    // A full screen SDL 2 window stays up when another takes the focus
+    // (Galaga Assault started from a task: minimized, never seen again).
+    if (!getenv("SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS"))
+    {
+        _putenv("SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS=0");
+        SetEnvironmentVariableA("SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS", "0");
+    }
 
     char command[MAX_PATH_LENGTH] = {0};
     char originalDir[MAX_PATH_LENGTH] = {0};

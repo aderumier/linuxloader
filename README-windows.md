@@ -57,17 +57,16 @@ linuxloader\
   run-nerf.bat      games\Nerf Arcade\ (with nerf\Nerf.exe, nerfwin.dll)
   run-mgp.bat       games\MotoGP\
   run-sb3.bat       games\Super Bikes 3\ (with sb3\fnfmega.exe, sb3win.dll)
-  examples\linuxloader.ini, jp.ini
+  examples\linuxloader.ini
 ```
 
-Copy `examples\linuxloader.ini` (full screen at each game's own size, every
-other setting listed, commented out, with its default; see Settings) and
-`examples\jp.ini` (full screen at 1920x1080, plus two light guns and the
-Sinden border) next to `linuxloader.exe` once: they are kept out of the way so
-that unzipping a new release does not overwrite your settings. `run-jp.bat`
-uses `jp.ini`, the other `.bat` files `linuxloader.ini`. Without its settings
-file, a game starts with a `linuxloader.ini` in its own folder if there is
-one, else with the defaults (a window, at the game's own size).
+Copy `examples\linuxloader.ini` (full screen at the screen's resolution, every
+other setting listed, commented out, with its default; see Settings) next to
+`linuxloader.exe` once: it is kept out of the way so that unzipping a new
+release does not overwrite your settings. Every `.bat` file uses
+`linuxloader.ini`. Without it, a game starts with a `linuxloader.ini` in its
+own folder if there is one, else with the defaults (a window, at the game's own
+size).
 
 The `.bat` files take their paths from their own folder (`%~dp0`), so the
 folder can be moved:
@@ -75,7 +74,7 @@ folder can be moved:
 ```bat
 @echo off
 cd /d "%~dp0games\Jurassic Park"
-"%~dp0linuxloader.exe" -c "%~dp0jp.ini" -g "%~dp0games\Jurassic Park" > "%~dp0jp-run.log" 2>&1
+"%~dp0linuxloader.exe" -c "%~dp0linuxloader.ini" -g "%~dp0games\Jurassic Park" > "%~dp0jp-run.log" 2>&1
 ```
 
 `-c` is the settings file, `-g` the game's folder, and the output goes to
@@ -108,17 +107,11 @@ FULLSCREEN = 1
 ;KEEP_ASPECT_RATIO = 1
 ```
 
-Without `WIDTH` and `HEIGHT`, each game runs at its own size, and full screen
-stretches it to the screen:
-
-- the 32-bit games (`linuxloader.exe`) at their native size: 640x480 for most,
-  1920x1080 for Cruis'n Blast;
-- the 64-bit games (`linuxloader64.exe`: Centipede Chaos, Halo, Minecraft,
-  Nitro Trucks) at the screen's size in full screen.
-
-Set them to draw a game at another size, for example 1920x1080 for a 32-bit
-game that can render above its native size. The light gun border's settings
-are under Light guns.
+Without `WIDTH` and `HEIGHT`, full screen draws the games at the screen's
+resolution (its display mode, whatever Windows' scaling), and a window at the
+game's own size (640x480 for most, 1920x1080 for Cruis'n Blast). Set them to
+draw at another size, for example a lower one on a slow graphics card. The
+light gun border's settings are under Light guns.
 
 ### Sound
 
@@ -150,12 +143,12 @@ under Wheel.
 ## Light guns
 
 A mouse over the game's window is player 1's gun (left button the trigger,
-right button the second button). For **two guns**, read each one on its own
-through Windows Raw Input:
+right button the second button). **Two guns** are read each on its own
+through Windows Raw Input, by default:
 
 ```ini
 [Input]
-; default 0
+; default 1; 0: the Windows cursor only, player 1's gun
 ENABLE_RAW_GUNS = 1
 ; optional: which gun is which player, see below
 ;PLAYER_1_GUN = VID_16C0&PID_0F01
@@ -170,6 +163,18 @@ BORDER_ENABLED = AUTO
 WHITE_BORDER_PERCENTAGE = 2
 ; a black edge around it (default 0)
 BLACK_BORDER_PERCENTAGE = 0
+
+[CrossHairs]
+; 1: a crosshair at each gun's aim, in Big Buck HD Wild v08.40 and Big Buck
+; Hunter Reloaded (default 0): the game folder's P1.png and P2.png if there
+; are, else a ring and a cross (player 1 blue, player 2 red)
+ENABLE_CROSSHAIRS = 0
+; optional: other pictures, from the game folder when relative
+;P1_CROSSHAIR_PATH =
+;P2_CROSSHAIR_PATH =
+; their size, in pixels of a 1280x960 screen (default 64)
+;CUSTOM_CROSSHAIRS_WIDTH = 64
+;CUSTOM_CROSSHAIRS_HEIGHT = 64
 ```
 
 - The guns must be in **mouse mode with absolute positioning** (GUN4IR, Sinden).
@@ -358,8 +363,8 @@ starts it with the same settings file (Marvel's `mcoc2.exe` and Super Bikes
 folder.
 
 The mouse aims player 1; left fires and right presses the shoulder button.
-With `[Input] ENABLE_RAW_GUNS=1` two light guns aim and fire for players 1
-and 2, chosen as for the other games (`PLAYER_1_GUN`, `PLAYER_2_GUN`), and
+Two light guns (`[Input] ENABLE_RAW_GUNS`, on by default) aim and fire for
+players 1 and 2, chosen as for the other games (`PLAYER_1_GUN`, `PLAYER_2_GUN`), and
 the white border the Sinden guns track is drawn when one is plugged in
 (`[Display] BORDER_ENABLED`, AUTO by default).
 Each player's fire also starts or joins them. 5/6 add coins, 1/2 start, F2
