@@ -60,7 +60,8 @@ linuxloader\
   examples\linuxloader.ini, jp.ini
 ```
 
-Copy `examples\linuxloader.ini` (full screen, 1920x1080) and
+Copy `examples\linuxloader.ini` (full screen, every setting listed with its
+default) and
 `examples\jp.ini` (the same, plus two light guns and the Sinden border) next to
 `linuxloader.exe` once: they are kept out of the way so that unzipping a new
 release does not overwrite your settings. `run-jp.bat` uses `jp.ini`, the
@@ -95,9 +96,11 @@ line of its own.
 [Display]
 ; 0: a window
 FULLSCREEN = 1
-; the game's resolution (default 640x480)
-WIDTH = 1920
-HEIGHT = 1080
+; the game's resolution. Without it: the game's own (the 32-bit games'
+; native size, the 64-bit games' the screen's in full screen), which full
+; screen stretches to the screen
+;WIDTH = 1920
+;HEIGHT = 1080
 ```
 
 ## Light guns
@@ -332,7 +335,29 @@ Start starts and enters the menus' choices, 5/6 add coins, F2 opens test, F1
 is service, and Page Up/Down are the volume buttons, which also move through
 the test menu. The numeric keypad is the cabinet's keypad.
 
-## More Raw Thrills games
+## Nitro Trucks
+
+Run by `linuxloader64.exe`. Its folder, `games\Nitro Trucks`, is the game's
+`g7\atv` tree (`game2`, `lib`, `data`, `pmuser`...), writable: the game keeps
+its settings in `pmuser`. `run-nitrotrucks.bat` uses `linuxloader.ini`:
+
+- `[Display] FULLSCREEN`, `WIDTH`, `HEIGHT`: the race is drawn at that size.
+- `[Sound] SURROUND = 1`: the game's 5.1 sound as such, for surround
+  speakers. By default it is mixed down to stereo.
+- `[Network] CABINET_NUMBER = 1..8`: the cabinet's number in a linked game
+  (linked play itself is not done on Windows).
+
+Keys: the arrows or W A S D steer, accelerate and brake (Space too), R rams,
+1 or Enter starts, 5 adds a coin, F2 test (- and + scroll its menu), 9
+service. A gamepad: left stick steers, right trigger gas, left trigger or B
+brake, X or R1 rams, A or Start starts, Back adds a coin, R3 test, L3
+service. It rumbles with the hits and bumps. A wheel (see Wheel) gets the
+game's force feedback, and its buttons as a gamepad's.
+
+A webcam takes the players' photos (player tag, high scores), if Windows has
+one.
+
+
 
 Aliens Armageddon, Ghostbusters Arcade, and Terminator Salvation use
 `run-aa.bat`, `run-gb.bat`, and `run-t4.bat`. Keep the complete dump, including
