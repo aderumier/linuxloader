@@ -1381,6 +1381,23 @@ static const RtSymbol abSymbols[] = {
     {"ParseCommandLineArgs", 0x08076080},
     // Linked-in SDL 1.2, called by io_sdl's create_window (0x819ade7).
     {"SDL_SetVideoMode", 0x081c8f60},
+    // The rest of its entry points, sent to SDL.dll on Windows (staticSdl):
+    // MotoGP's SDL build (The Walking Dead's), each one at the same distance
+    // from SDL_SetVideoMode with the same bytes, the video state at 0x8a89488.
+    {"SDL_Init", 0x081bb920},
+    {"SDL_WasInit", 0x081bba10},
+    {"SDL_Quit", 0x081bba30},
+    {"SDL_GetError", 0x081bbdd0},
+    {"SDL_PollEvent", 0x081c0c20},
+    {"SDL_EnableKeyRepeat", 0x081c13f0},
+    {"SDL_ShowCursor", 0x081c4bd0},
+    {"SDL_FreeSurface", 0x081c69f0},
+    {"SDL_GetVideoSurface", 0x081c7210},
+    {"SDL_GetVideoInfo", 0x081c7230},
+    {"SDL_GL_SetAttribute", 0x081c7ef0},
+    {"SDL_GL_SwapBuffers", 0x081c80e0},
+    {"SDL_WM_SetCaption", 0x081c8670},
+    {"SDL_GetWMInfo", 0x081ca220},
     // The io layer (io.c), Big Buck HD Wild's functions in the same order.
     // As in Pink Panther, the engine keeps its own copy of the slots and
     // copies io.c's (0x2c byte slots from 0x8a6f900 + 0x1a28) over it after
@@ -2299,6 +2316,9 @@ static const RtGame rtGames[] = {
         .haspAnswers = "hasp",
         .rootPath = "/pm",
         .stubs = bbhdStubs,
+        // SDL 1.2 is linked in, MotoGP's build (its prologues).
+        .staticSdl = 1,
+        .staticSdlPrologues = {5, 9, 10, 11, 8},
         .resolution = 0x08d4d240,
         .aspect = 0x08d4d248,
         .fullscreenFlag = 0x08d4d25c,
