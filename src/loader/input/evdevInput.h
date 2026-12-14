@@ -33,12 +33,16 @@ typedef struct
     int minPlayer;
     int minChannel;
     int minEnabled;
+    int minIsAnalogue;
 
     char maxName[SIZE];
     int maxPlayer;
     int maxChannel;
     int maxEnabled;
+    int maxIsAnalogue;
 
+    // Each of an axis's uses is an analogue channel or a switch on its own:
+    // one axis may steer (ANALOGUE_1) and press left and right (its MIN, MAX).
     int isAnalogue;
     int isNeg; // reversed axis
 
