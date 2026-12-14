@@ -541,6 +541,17 @@ static SYSV int lx_cxa_thread_atexit_impl(void *fn, void *arg, void *dso) { (voi
 static SYSV void lx_cxa_finalize(void *dso) { (void)dso; }
 
 void lxRunFini(void);
+int lxCamShutdown(void);
+
+// The end of the process. With a webcam used (webcam64.c), without the
+// DLLs' cleanup, where Media Foundation's can hang with the camera on.
+static __attribute__((noreturn)) void endProcess(int code)
+{
+    fflush(NULL);
+    if (lxCamShutdown())
+        TerminateProcess(GetCurrentProcess(), (UINT)code);
+    ExitProcess(code);
+}
 
 void lxExit(int code)
 {
@@ -556,8 +567,7 @@ void lxExit(int code)
             atexits[nAtexit].fn(atexits[nAtexit].arg);
         lxRunFini();
     }
-    fflush(NULL);
-    ExitProcess(code);
+    endProcess(code);
 }
 
 static SYSV void lx_exit(int code)
@@ -565,12 +575,11 @@ static SYSV void lx_exit(int code)
     lxLog("exit(%d) called from %p\n", code, __builtin_return_address(0));
     lxExit(code);
 }
-static SYSV void lx__exit(int code) { fflush(NULL); ExitProcess(code); }
+static SYSV void lx__exit(int code) { endProcess(code); }
 static SYSV void lx_abort(void)
 {
     lxLog("abort()\n");
-    fflush(NULL);
-    ExitProcess(134);
+    endProcess(134);
 }
 static SYSV void lx_assert_fail(const char *a, const char *file, unsigned line, const char *fn)
 {
@@ -1018,6 +1027,8 @@ static FILE *sha1sumOutput(const char *cmd)
     return out;
 }
 
+int lxCamList(char *buf, size_t size);
+
 // The game's shell commands do not run here: popen reads nothing, but for
 // the ones answered here.
 static SYSV FILE *lx_popen(const char *cmd, const char *mode)
@@ -1025,6 +1036,14 @@ static SYSV FILE *lx_popen(const char *cmd, const char *mode)
     FILE *f;
     if (cmd && !strncmp(cmd, "sha1sum ", 8) && mode[0] == 'r' && (f = sha1sumOutput(cmd)))
         return f;
+    // The webcams (webcam64.c), for the games that have them.
+    if (cmd && strstr(cmd, "ls") && strstr(cmd, "/dev/video") && mode[0] == 'r' && (f = pipeFile()))
+    {
+        char list[512];
+        fputs(lxCamList(list, sizeof(list)) ? list : "", f);
+        rewind(f);
+        return f;
+    }
     lxLog("popen(\"%s\") reads nothing\n", cmd);
     return pipeFile();
 }
@@ -1073,6 +1092,13 @@ int lxDspIoctl(unsigned req, void *arg);
 int lxSockIsFd(int fd);
 int lxSockClose(int fd);
 int lxSockIoctl(unsigned long req, void *arg);
+int lxCamIsPath(const char *path);
+int lxCamOpen(const char *path);
+int lxCamIsFd(int fd);
+int lxCamClose(int fd);
+int lxCamIoctl(int fd, unsigned long request, void *arg);
+void *lxCamMmap(int fd, int64_t offset);
+int lxCamIsMapped(const void *addr);
 
 SYSV int lxOpen(const char *path, int flags, int mode)
 {
@@ -1081,6 +1107,8 @@ SYSV int lxOpen(const char *path, int flags, int mode)
     int fd;
     if (lxDspIsPath(path))
         return lxDspOpen();
+    if (lxCamIsPath(path))
+        return lxCamOpen(path);
     if (!strcmp(path, "/dev/urandom") || !strcmp(path, "/dev/random"))
         return RANDOM_FD;
     p = lxMapPath(path, buf, sizeof(buf));
@@ -1146,6 +1174,8 @@ static SYSV int lx_close(int fd)
         return lxDspClose();
     if (lxSockIsFd(fd))
         return lxSockClose(fd);
+    if (lxCamIsFd(fd))
+        return lxCamClose(fd);
     if (fd == RANDOM_FD)
         return 0;
     if (fd >= DIRFD_BASE && fd < DIRFD_BASE + MAX_DIRFDS)
@@ -1238,6 +1268,15 @@ static SYSV int lx_ioctl(int fd, unsigned long req, ...)
         arg = __builtin_va_arg(ap, void *);
         __builtin_sysv_va_end(ap);
         return lxSockIoctl(req, arg);
+    }
+    if (lxCamIsFd(fd))
+    {
+        __builtin_sysv_va_list ap;
+        void *arg;
+        __builtin_sysv_va_start(ap, req);
+        arg = __builtin_va_arg(ap, void *);
+        __builtin_sysv_va_end(ap);
+        return lxCamIoctl(fd, req, arg);
     }
     lxTraceLog("ioctl(%d, %#lx) refused\n", fd, req);
     lxSetErrno(25);
@@ -1569,6 +1608,13 @@ static SYSV void *lx_mmap(void *addr, size_t len, int prot, int flags, int fd, i
 {
     void *p = NULL;
     (void)prot;
+    if (!(flags & 0x20) && lxCamIsFd(fd)) // a webcam's buffer (webcam64.c)
+    {
+        if ((p = lxCamMmap(fd, off)))
+            return p;
+        lxSetErrno(22);
+        return (void *)-1;
+    }
     if (flags & 0x10)   // MAP_FIXED
         p = VirtualAlloc(addr, len, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
     if (!p)
@@ -1592,6 +1638,8 @@ static SYSV void *lx_mmap(void *addr, size_t len, int prot, int flags, int fd, i
 static SYSV int lx_munmap(void *p, size_t len)
 {
     (void)len;
+    if (lxCamIsMapped(p)) // the webcam's own, freed with it
+        return 0;
     VirtualFree(p, 0, MEM_RELEASE);
     return 0;
 }
