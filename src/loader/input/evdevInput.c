@@ -1379,7 +1379,7 @@ void *controllerThread(void *_args)
                         {
                             int channel = args->controller->absTriggers[event.code].minChannel;
 
-                            if (args->controller->absTriggers[event.code].isAnalogue)
+                            if (args->controller->absTriggers[event.code].minIsAnalogue)
                             {
                                 setAnalogue(channel, scaled < 0.2 ? 0.0 : pow(2, jvsBits) * 1.0);
                             }
@@ -1398,7 +1398,7 @@ void *controllerThread(void *_args)
                         {
                             int channel = args->controller->absTriggers[event.code].maxChannel;
 
-                            if (args->controller->absTriggers[event.code].isAnalogue)
+                            if (args->controller->absTriggers[event.code].maxIsAnalogue)
                             {
                                 setAnalogue(channel, scaled > 0.8 ? pow(2, jvsBits) : 0.0);
                             }
@@ -1620,6 +1620,8 @@ ControllerStatus startControllerThreads(Controllers *controllers)
             controllers->controller[i].absTriggers[j].shakeEnabled = 0;
             controllers->controller[i].absTriggers[j].isNeg = 0;
             controllers->controller[i].absTriggers[j].isAnalogue = 1;
+            controllers->controller[i].absTriggers[j].minIsAnalogue = 1;
+            controllers->controller[i].absTriggers[j].maxIsAnalogue = 1;
             controllers->controller[i].absTriggers[j].held = 0;
             controllers->controller[i].absTriggers[j].minHeld = 0;
             controllers->controller[i].absTriggers[j].maxHeld = 0;
@@ -1748,7 +1750,7 @@ ControllerStatus startControllerThreads(Controllers *controllers)
                             controllers->controller[i].absTriggers[controllers->controller[i].inputs[j].evCode].maxPlayer = input.player;
                             controllers->controller[i].absTriggers[controllers->controller[i].inputs[j].evCode].isNeg = negabs;
                             if (strstr(input.name, "ANALOGUE") == NULL)
-                                controllers->controller[i].absTriggers[controllers->controller[i].inputs[j].evCode].isAnalogue = 0;
+                                controllers->controller[i].absTriggers[controllers->controller[i].inputs[j].evCode].maxIsAnalogue = 0;
                         }
                         break;
 
@@ -1761,7 +1763,7 @@ ControllerStatus startControllerThreads(Controllers *controllers)
                             controllers->controller[i].absTriggers[controllers->controller[i].inputs[j].evCode].minPlayer = input.player;
                             controllers->controller[i].absTriggers[controllers->controller[i].inputs[j].evCode].isNeg = negabs;
                             if (strstr(input.name, "ANALOGUE") == NULL)
-                                controllers->controller[i].absTriggers[controllers->controller[i].inputs[j].evCode].isAnalogue = 0;
+                                controllers->controller[i].absTriggers[controllers->controller[i].inputs[j].evCode].minIsAnalogue = 0;
                         }
                         break;
 
