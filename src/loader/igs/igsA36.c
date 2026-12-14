@@ -42,12 +42,8 @@
 // to the cabinet's STM32 I/O controller there (igsStm32.c); the game's
 // scripts take another cipher mask.
 
-#include <dlfcn.h>
 #include <errno.h>
 #include <signal.h>
-#include <sys/syscall.h>
-#include <ucontext.h>
-#include <execinfo.h>
 #include <fcntl.h>
 #include <limits.h>
 #include <pthread.h>
@@ -55,9 +51,18 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/mman.h>
 #include <time.h>
+#ifdef _WIN32
+#include "igsWin.h"
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#include <sys/syscall.h>
+#include <ucontext.h>
+#include <execinfo.h>
+#include <sys/mman.h>
 #include <unistd.h>
+#endif
 
 #include "igs.h"
 #include "igsArm7.h"
@@ -706,7 +711,7 @@ static uint32_t boardRead(Arm7 *cpu, uint32_t address, int size)
         static int shown;
         static unsigned counts[64];
         static uint64_t nextShow;
-        if (getenv("IGS_GPIO_TRACE"))
+        if (envOnce("IGS_GPIO_TRACE"))
         {
             counts[(address & 0xff) >> 2]++;
             if (shown++ < 50)
@@ -864,7 +869,7 @@ static void boardWrite(Arm7 *cpu, uint32_t address, uint32_t value, int size)
     if ((address & 0xffff3e00) == 0xfffa0000 && (address & 0xc000))
     {
         static int shown;
-        if (getenv("IGS_GPIO_TRACE") && (address & 0x8000) && shown++ < 400)
+        if (envOnce("IGS_GPIO_TRACE") && (address & 0x8000) && shown++ < 400)
             say("USART1 write %03x %08x at %08x", address & 0x1ff, value, cpu->r[15]);
         return; // the USARTs' set-up
     }
@@ -1246,7 +1251,7 @@ static void *boardThread(void *arg)
 
         // IGS_RAMDUMP=path (debugging): the board's RAM, SRAM and external SRAM written
         // to path.<n> every 5 s
-        if (getenv("IGS_RAMDUMP"))
+        if (envOnce("IGS_RAMDUMP"))
         {
             static uint64_t nextDump;
             static int dumps;
@@ -1254,7 +1259,7 @@ static void *boardThread(void *arg)
             {
                 char name[PATH_MAX];
                 nextDump = nowNs() + 5000000000ull;
-                snprintf(name, sizeof(name), "%s.%d", getenv("IGS_RAMDUMP"), dumps++);
+                snprintf(name, sizeof(name), "%s.%d", envOnce("IGS_RAMDUMP"), dumps++);
                 FILE *f = fopen(name, "wb");
                 if (f)
                 {
@@ -1386,7 +1391,11 @@ static int a36Start(const char *romPath, uint32_t idleFrom, uint32_t idleTo)
         say("%s is empty", romPath);
     fclose(f);
     for (int i = 0; i < 2; i++)
+#ifdef _WIN32
+        b->bar[i] = VirtualAlloc(NULL, i ? BAR1_SIZE : BAR0_SIZE, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+#else
         b->bar[i] = mmap(NULL, i ? BAR1_SIZE : BAR0_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+#endif
 
     // The internal ROM's vectors: ldr pc, [pc, #0x18] to the external
     // ROM's (its own vector table at its start); or the dump's own.
@@ -1752,6 +1761,7 @@ __attribute__((force_align_arg_pointer)) static int pccardIoctl(int fd, unsigned
             pthread_mutex_unlock(&board->lock);
             return 0;
         }
+#ifndef _WIN32
         if (trace >= 3)
         {
             void *frames[12];
@@ -1759,6 +1769,7 @@ __attribute__((force_align_arg_pointer)) static int pccardIoctl(int fd, unsigned
             say("the PC's command from:");
             backtrace_symbols_fd(frames, n, 1);
         }
+#endif
         if (board)
         {
             pthread_mutex_lock(&board->lock);
@@ -1934,6 +1945,7 @@ __attribute__((force_align_arg_pointer)) static int luaPCall(void *L, int nargs,
     return status;
 }
 
+#ifndef _WIN32
 // IGS_TRACE (debugging): SIGRTMIN + 3 sent to a thread shows where it is (its
 // eip and the return addresses up its ebp chain).
 static void showThread(int sig, siginfo_t *info, void *context)
@@ -1988,6 +2000,7 @@ static void showThread(int sig, siginfo_t *info, void *context)
         }
     }
 }
+#endif
 
 // IGS_TRACE=3: where the game's stack check failed.
 __attribute__((force_align_arg_pointer)) static void stackCheckFailed(void)
@@ -2136,10 +2149,15 @@ static void libraryLoaded(const char *file, void *handle)
     if (!strstr(file, libraryGame->a36Library))
         return;
     // its /dev/pccard0 (its own imports, not the executable's)
+#ifdef _WIN32
+    // (a library's own imports: not on Windows yet, Crazy Shoot's plugin)
+    log_error("IGS A36: %s's board link is not available on Windows", file);
+#else
     hookLibraryImport(handle, "open", (void *)pccardOpen);
     hookLibraryImport(handle, "close", (void *)pccardClose);
     hookLibraryImport(handle, "ioctl", (void *)pccardIoctl);
     hookLibraryImport(handle, "mmap", (void *)pccardMmap);
+#endif
     // (iInit left to run: it sets up the link, P2A_Comm_iInit's table of
     // the board's functions, which the plugin calls through)
     for (int i = 1; i < 5; i++)
@@ -2224,6 +2242,7 @@ void igsA36Install(const IgsGame *game, const char *gameDir)
     }
     if (trace >= 3)
         hookExecutableImport("__stack_chk_fail", (void *)stackCheckFailed);
+#ifndef _WIN32
     if (trace)
     {
         struct sigaction sa = {0};
@@ -2231,6 +2250,7 @@ void igsA36Install(const IgsGame *game, const char *gameDir)
         sa.sa_flags = SA_SIGINFO | SA_RESTART;
         sigaction(SIGRTMIN + 3, &sa, NULL);
     }
+#endif
     // IGS_PATCH=address:hex bytes[,...] (debugging): the game's code patched
     for (const char *list = getenv("IGS_PATCH"); list && *list;)
     {

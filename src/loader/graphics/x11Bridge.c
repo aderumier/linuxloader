@@ -281,6 +281,8 @@ int bridgeXAutoRepeatOn(Display *dpy)
     return 1;
 }
 
+void (*x11WindowAttributesFilter)(unsigned long window, void *attributes);
+
 int bridgeXGetWindowAttributes(Display *dpy, Window win, XWindowAttributes *attr)
 {
     if (!attr)
@@ -293,6 +295,8 @@ int bridgeXGetWindowAttributes(Display *dpy, Window win, XWindowAttributes *attr
     attr->depth = 24;
     attr->visual = (void *)1;
     attr->map_state = 2;
+    if (x11WindowAttributesFilter)
+        x11WindowAttributesFilter(win, attr);
     return 1;
 }
 
@@ -1096,23 +1100,90 @@ int bridgeXRRSetScreenConfig(void *dpy, void *rcs, Time t, Window root, int x, i
     return 1;
 }
 
-void *bridgeXRRConfigCurrentConfiguration(void *dpy, int *mask_ret)
+// The screen's configuration as XRandR has it (Hero of Robots' Ogre lists
+// its modes so): one size, the configured one, the current; one rate.
+unsigned short bridgeXRRConfigCurrentConfiguration(void *config, unsigned short *rotation)
 {
-    static unsigned long cfg = 1;
-    if (mask_ret)
-        *mask_ret = 0;
-    return &cfg;
+    if (rotation)
+        *rotation = 1; // RR_Rotate_0
+    return 0;
 }
 
-int bridgeXRRConfigSizes(void *dpy, int *width_ret, int *height_ret, int *widths_ret)
+typedef struct
 {
-    if (width_ret)
-        *width_ret = 1;
-    if (height_ret)
-        *height_ret = 1;
-    if (widths_ret)
-        *widths_ret = 1;
+    int width, height, mwidth, mheight;
+} BridgeXRRScreenSize;
+
+void *bridgeXRRConfigSizes(void *config, int *nsizes)
+{
+    static BridgeXRRScreenSize size;
+    size.width = getConfig()->width > 0 ? getConfig()->width : 1280;
+    size.height = getConfig()->height > 0 ? getConfig()->height : 720;
+    size.mwidth = size.width / 4;
+    size.mheight = size.height / 4;
+    if (nsizes)
+        *nsizes = 1;
+    return &size;
+}
+
+short bridgeXRRConfigCurrentRate(void *config)
+{
+    return 60;
+}
+
+short *bridgeXRRConfigRates(void *config, int sizeId, int *nrates)
+{
+    static short rate = 60;
+    if (nrates)
+        *nrates = 1;
+    return &rate;
+}
+
+int bridgeXRRSetScreenConfigAndRate(void *dpy, void *config, Window draw, int sizeId, unsigned short rotation, short rate,
+                                    Time timestamp)
+{
+    return 0; // RRSetConfigSuccess
+}
+
+// No events for a window, no children, no keyboard settings.
+int bridgeXCheckWindowEvent(Display *dpy, Window w, long mask, XEvent *event)
+{
+    return 0;
+}
+
+int bridgeXCheckTypedWindowEvent(Display *dpy, Window w, int type, XEvent *event)
+{
+    return 0;
+}
+
+int bridgeXQueryTree(Display *dpy, Window w, Window *root, Window *parent, Window **children, unsigned int *nchildren)
+{
+    if (root)
+        *root = 0;
+    if (parent)
+        *parent = 0;
+    if (children)
+        *children = NULL;
+    if (nchildren)
+        *nchildren = 0;
     return 1;
+}
+
+int bridgeXGetKeyboardControl(Display *dpy, void *values)
+{
+    if (values)
+        memset(values, 0, 52); // XKeyboardState
+    return 1;
+}
+
+const char *bridgeXKeysymToString(unsigned long keysym)
+{
+    return NULL;
+}
+
+int bridgeXAllocNamedColor(Display *dpy, unsigned long colormap, const char *name, void *screenDef, void *exactDef)
+{
+    return 0;
 }
 #endif
 

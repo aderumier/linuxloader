@@ -34,15 +34,25 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/socket.h>
 #include <time.h>
+#ifdef _WIN32
+#include "igsWin.h"
+#else
+#include <sys/socket.h>
 #include <unistd.h>
+#endif
 
 #include "igsBinder.h"
 #include "igs.h"
 #include "../common/importHook.h"
 #include "../patching/flowControl.h"
 
+#ifdef _WIN32 // (winerror.h's, the same)
+#undef SCARD_S_SUCCESS
+#undef SCARD_E_INSUFFICIENT_BUFFER
+#undef SCARD_E_NO_SMARTCARD
+#undef SCARD_W_REMOVED_CARD
+#endif
 #define SCARD_S_SUCCESS 0
 #define SCARD_E_INSUFFICIENT_BUFFER 0x80100008u
 #define SCARD_E_NO_SMARTCARD 0x8010000cu
@@ -141,6 +151,111 @@ __attribute__((force_align_arg_pointer)) static int chipAuthentication(void *car
 // --- the serial devices ---
 
 enum { DEVICE_DISPENSER = 1, DEVICE_QR };
+
+#ifdef _WIN32
+// Windows: no socketpair the game's read and write could take (theirs are
+// the C runtime's fds). Its devices' pairs in memory instead, two queues
+// each, their fds past the runtime's (from CARD_FD); the loader's read,
+// write and close send the game's end here (igsCardIsFd, see
+// redirections/filesystemShared.c), the devices' threads use them directly.
+#define CARD_FD 0x6c00
+#define CARD_PAIRS 4
+
+static struct
+{
+    int used;
+    int nonblock[2]; // by end: the game's (0) as it set its port, O_NDELAY
+    size_t length[2]; // the bytes waiting for each end
+    uint8_t queue[2][1024];
+    pthread_mutex_t lock;
+    pthread_cond_t ready;
+} cardPairs[CARD_PAIRS];
+static pthread_mutex_t cardPairsLock = PTHREAD_MUTEX_INITIALIZER;
+
+static int cardSocketpair(int fds[2])
+{
+    pthread_mutex_lock(&cardPairsLock);
+    for (int i = 0; i < CARD_PAIRS; i++)
+        if (!cardPairs[i].used)
+        {
+            cardPairs[i].used = 1;
+            cardPairs[i].nonblock[0] = cardPairs[i].nonblock[1] = 0;
+            cardPairs[i].length[0] = cardPairs[i].length[1] = 0;
+            pthread_mutex_init(&cardPairs[i].lock, NULL);
+            pthread_cond_init(&cardPairs[i].ready, NULL);
+            pthread_mutex_unlock(&cardPairsLock);
+            fds[0] = CARD_FD + 2 * i;
+            fds[1] = CARD_FD + 2 * i + 1;
+            return 0;
+        }
+    pthread_mutex_unlock(&cardPairsLock);
+    return -1;
+}
+
+int igsCardIsFd(int fd)
+{
+    return fd >= CARD_FD && fd < CARD_FD + 2 * CARD_PAIRS && cardPairs[(fd - CARD_FD) / 2].used;
+}
+
+ssize_t igsCardRead(int fd, void *buffer, size_t size)
+{
+    int end = (fd - CARD_FD) & 1;
+    __typeof__(cardPairs[0]) *pair = &cardPairs[(fd - CARD_FD) / 2];
+    size_t n;
+
+    pthread_mutex_lock(&pair->lock);
+    while (!pair->length[end] && pair->used)
+    {
+        if (pair->nonblock[end])
+        {
+            pthread_mutex_unlock(&pair->lock);
+            errno = EAGAIN;
+            return -1;
+        }
+        pthread_cond_wait(&pair->ready, &pair->lock);
+    }
+    n = size < pair->length[end] ? size : pair->length[end];
+    memcpy(buffer, pair->queue[end], n);
+    memmove(pair->queue[end], pair->queue[end] + n, pair->length[end] - n);
+    pair->length[end] -= n;
+    pthread_mutex_unlock(&pair->lock);
+    return (ssize_t)n;
+}
+
+ssize_t igsCardWrite(int fd, const void *data, size_t size)
+{
+    int other = ((fd - CARD_FD) & 1) ^ 1;
+    __typeof__(cardPairs[0]) *pair = &cardPairs[(fd - CARD_FD) / 2];
+    size_t room;
+
+    pthread_mutex_lock(&pair->lock);
+    room = sizeof(pair->queue[0]) - pair->length[other];
+    if (size > room)
+        size = room; // (a full queue: the rest dropped, as a serial line would)
+    memcpy(pair->queue[other] + pair->length[other], data, size);
+    pair->length[other] += size;
+    pthread_cond_broadcast(&pair->ready);
+    pthread_mutex_unlock(&pair->lock);
+    return (ssize_t)size;
+}
+
+// Either end closed: the pair gone (its threads' reads end).
+int igsCardClose(int fd)
+{
+    __typeof__(cardPairs[0]) *pair = &cardPairs[(fd - CARD_FD) / 2];
+
+    pthread_mutex_lock(&pair->lock);
+    pair->used = 0;
+    pthread_cond_broadcast(&pair->ready);
+    pthread_mutex_unlock(&pair->lock);
+    return 0;
+}
+
+#define socketpair(domain, type, protocol, fds) cardSocketpair(fds)
+#define read igsCardRead
+#define write igsCardWrite
+#define close igsCardClose
+#endif
 
 static const IgsGame *cardGame;
 static int qrFd = -1; // the scanner's end, once open
@@ -315,7 +430,11 @@ __attribute__((force_align_arg_pointer)) static int rs232Initialize(uint8_t *por
                kind == DEVICE_DISPENSER ? "the dispenser" : kind == DEVICE_QR ? "the QR scanner" : "nothing there");
     if (!kind || socketpair(AF_UNIX, SOCK_STREAM, 0, fds) != 0)
         return 0;
+#ifdef _WIN32
+    cardPairs[(fds[0] - CARD_FD) / 2].nonblock[0] = 1; // (as the game's own: O_NDELAY)
+#else
     fcntl(fds[0], F_SETFL, O_NONBLOCK); // (as the game's own: O_NDELAY)
+#endif
     port[0] = 1;
     port[1] = 0;
     memcpy(port + 8, &fds[0], 4);

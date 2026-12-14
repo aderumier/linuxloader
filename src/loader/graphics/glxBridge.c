@@ -297,6 +297,18 @@ GLXContext bridgeGlxCreateNewContext(Display *dpy, GLXFBConfig config, int rende
         return NULL;
     }
 
+    // The game's first context, its window's: the SDL window's own, as
+    // glXCreateContext gives (the scaling's frame buffer and texture are
+    // that context's: in another, the frame was blitted black, Hero of
+    // Robots' Ogre). Contexts after it are new ones.
+    static bool windowContextGiven;
+    if (!share_list && !windowContextGiven && getSDLContext())
+    {
+        windowContextGiven = true;
+        log_info("glXCreateNewContext: the window's context %p", getSDLContext());
+        return (GLXContext)getSDLContext();
+    }
+
     SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, share_list != NULL ? 1 : 0);
 
     SDL_GLContext ctx = SDL_GL_CreateContext(getSDLWindow());
@@ -312,6 +324,108 @@ GLXContext bridgeGlxCreateNewContext(Display *dpy, GLXFBConfig config, int rende
 GLXContext bridgeGlxCreateContextWithConfigSGIX(Display *dpy, GLXFBConfig config, int render_type, GLXContext share_list, bool direct)
 {
     return bridgeGlxCreateNewContext(dpy, config, render_type, share_list, direct);
+}
+
+// --- GLX 1.3 (Hero of Robots' Ogre): the one config of
+// bridgeGlxChooseFBConfig, its windows the X11 bridge's (the SDL window). ---
+
+GLXFBConfig *bridgeGlxGetFBConfigs(Display *dpy, int screen, int *nelements)
+{
+    return bridgeGlxChooseFBConfig(dpy, screen, NULL, nelements);
+}
+
+// The config's attributes: 8-bit RGBA, 24-bit depth, 8-bit stencil, double
+// buffered, a window or pbuffer, no caveat (GLX's attribute numbers).
+int bridgeGlxGetFBConfigAttrib(Display *dpy, GLXFBConfig config, int attribute, int *value)
+{
+    int v;
+
+    switch (attribute)
+    {
+    case 2: // GLX_BUFFER_SIZE
+        v = 32;
+        break;
+    case 5: // GLX_DOUBLEBUFFER
+    case 0x8012: // GLX_X_RENDERABLE
+    case 0x800b: // GLX_VISUAL_ID
+    case 0x8013: // GLX_FBCONFIG_ID
+    case 0x8011: // GLX_RENDER_TYPE: GLX_RGBA_BIT
+        v = 1;
+        break;
+    case 8: // GLX_RED_SIZE
+    case 9:
+    case 10:
+    case 11: // GLX_ALPHA_SIZE
+    case 13: // GLX_STENCIL_SIZE
+        v = 8;
+        break;
+    case 12: // GLX_DEPTH_SIZE
+        v = 24;
+        break;
+    case 0x20: // GLX_CONFIG_CAVEAT: GLX_NONE
+    case 0x23: // GLX_TRANSPARENT_TYPE: GLX_NONE
+        v = 0x8000;
+        break;
+    case 0x22: // GLX_X_VISUAL_TYPE: GLX_TRUE_COLOR
+        v = 0x8002;
+        break;
+    case 0x8010: // GLX_DRAWABLE_TYPE: GLX_WINDOW_BIT | GLX_PBUFFER_BIT
+        v = 1 | 4;
+        break;
+    case 0x8016: // GLX_MAX_PBUFFER_WIDTH, _HEIGHT
+    case 0x8017:
+        v = 4096;
+        break;
+    case 0x8018: // GLX_MAX_PBUFFER_PIXELS
+        v = 4096 * 4096;
+        break;
+    default: // levels, aux buffers, accumulation, samples, stereo, sRGB...
+        v = 0;
+        break;
+    }
+    if (value)
+        *value = v;
+    return 0; // Success
+}
+
+GLXDrawable bridgeGlxCreateWindow(Display *dpy, GLXFBConfig config, Window win, const int *attrib_list)
+{
+    return (GLXDrawable)win;
+}
+
+void bridgeGlxDestroyWindow(Display *dpy, GLXDrawable window)
+{
+}
+
+GLXDrawable bridgeGlxCreatePixmap(Display *dpy, GLXFBConfig config, unsigned long pixmap, const int *attrib_list)
+{
+    return 0;
+}
+
+void bridgeGlxDestroyPixmap(Display *dpy, GLXDrawable pixmap)
+{
+}
+
+GLXDrawable bridgeGlxGetCurrentReadDrawable(void)
+{
+    return bridgeGlxGetCurrentDrawable();
+}
+
+int bridgeGlxQueryContext(Display *dpy, GLXContext ctx, int attribute, int *value)
+{
+    if (value)
+        *value = attribute == 0x8011 ? 0x8014 : attribute == 0x8013 ? 1 : 0; // GLX_RENDER_TYPE: GLX_RGBA_TYPE
+    return 0;
+}
+
+void bridgeGlxSelectEvent(Display *dpy, GLXDrawable draw, unsigned long event_mask)
+{
+}
+
+void bridgeGlxGetSelectedEvent(Display *dpy, GLXDrawable draw, unsigned long *event_mask)
+{
+    if (event_mask)
+        *event_mask = 0;
 }
 
 bool bridgeGlxQueryExtension(Display *dpy, const char *extList)
@@ -433,6 +547,24 @@ void bridgeGlxSwapBuffers(Display *dpy, GLXDrawable drawable)
     // If drawable is pbuffer, we do not swap.
     if (pbufferIsPbuffer(drawable))
         return;
+    // An IGS game's loading screen (a frame after each step): shown 15
+    // times a second at most, the frames between not presented (Hero of
+    // Robots' loading took 37 s on Windows, each presented frame ~5 ms)
+    if (isIgsGame() && igsLoading())
+    {
+        static LARGE_INTEGER frequency, last;
+        LARGE_INTEGER now;
+        if (!frequency.QuadPart)
+            QueryPerformanceFrequency(&frequency);
+        QueryPerformanceCounter(&now);
+        if (last.QuadPart && (now.QuadPart - last.QuadPart) * 15 < frequency.QuadPart)
+            return;
+        last = now;
+    }
+    // IGS's Ogre games: their frame stretched to the window, their card
+    // binder (see igs/igs.c), as on Linux at the game's own swap.
+    if (isIgsGame())
+        igsBeforeSwap();
 #endif
 
     if (config->borderEnabled && !ownSize)
@@ -463,7 +595,9 @@ void bridgeGlxSwapBuffers(Display *dpy, GLXDrawable drawable)
     /* Runs after the swap so the buffers it clears are the ones the new size got. */
     refreshResizedDrawable();
 
-    if (config->fpsLimiter)
+    // (not over an IGS game's loading screen: a frame after each step, the
+    // loading a minute long at 60 of them a second)
+    if (config->fpsLimiter && !(isIgsGame() && igsLoading()))
         frameTiming();
 
     static double localFps = 0.0;
