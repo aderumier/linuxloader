@@ -71,6 +71,27 @@ static const G7Game games[] = {
         .masterVolume = 40,
         .install = g7MinecraftInstall,
     },
+    {
+        // Nitro Trucks v02.02 (game2: a clean ELF, its own relocations, so
+        // no import table; game = the envelope original).
+        .name = "Nitro Trucks",
+        .dynamic = 0x17167a8,
+        .cabinetDir = "/pm/g7/atv",
+        .envPrefix = "ATV",
+        .hasp = {.login = 0xb3de40, .logout = 0xb3e290, .encrypt = 0xb3e3bd, .decrypt = 0xb3e4e5, .free = 0xb3e6c3,
+                 .sessionInfo = 0xb428bb, .read = 0xb43839, .write = 0xb4392c},
+        .defaultCabinet = 1,
+        .factorySetupDone = 1,
+        .defaultRegion = 48, // the cabinet's own dongle (US, English assets)
+        .webcam = 1,         // player photos (high scores, player tag)
+        // Command-line parser and video settings, as Minecraft's: "-f<w>x<h>"
+        // sets mode 2 and the size at 0x17e6780 (a corner window otherwise
+        // where no window manager resizes it, Batocera).
+        .parseArgs = 0x421cb0,
+        .parseArgsPrologue = 6,
+        .videoSettings = 0x17e6780,
+        .install = g7NitroTrucksInstall,
+    },
 };
 
 const G7Game *g7Find(uintptr_t dynamic)
