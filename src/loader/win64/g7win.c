@@ -312,7 +312,7 @@ static void dongleMemLoad(void)
     char image[MAX_PATH];
     dongleMem[40] = (uint8_t)g7GameEnv("FACTORY_SETUP", game->factorySetupDone);
     dongleMem[41] = (uint8_t)g7GameEnv("CABINET_TYPE", game->defaultCabinet);
-    dongleMem[42] = (uint8_t)g7GameEnv("REGION", 0);
+    dongleMem[42] = (uint8_t)g7GameEnv("REGION", game->defaultRegion);
     memcpy(dongleMem + 43, &serial, sizeof(serial));
     snprintf(image, sizeof(image), "%s\\dongle_memory.bin", dumpDir);
     if (dongleMemRead(image))
