@@ -8,11 +8,15 @@
 // (0x18) and three words the board must answer (0x1c-0x24). haspMemory is
 // that file as the game uses it: the transforms leave buffers as they are.
 
-#include <dlfcn.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include "igsWin.h"
+#else
+#include <dlfcn.h>
+#endif
 
 #include "igs.h"
 #include "../patching/flowControl.h"

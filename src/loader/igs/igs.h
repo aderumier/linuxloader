@@ -2,6 +2,7 @@
 #define IGS_H
 
 #include <stddef.h>
+#include <sys/types.h>
 
 #include "igsGame.h"
 
@@ -37,6 +38,9 @@ int igsWindowSize(int *width, int *height);
 unsigned int igsFrames(void);
 // Ogre owns SD3's GLX window; capture its frames through the GLX bridge.
 void igsBeforeSwap(void);
+// Whether the game is still loading, its swaps unsynced (Hero of Robots: the
+// loader's frame limiter left out then, as on Linux).
+int igsLoading(void);
 
 // The PLX card and the IGS036 behind it (igsIo.c): their functions
 // replaced.
@@ -60,6 +64,13 @@ void igsCardInstall(const IgsGame *game);
 void igsCameraInstall(const IgsGame *game);
 // A robot card held to the QR scanner (its code); the cards the dispenser gave.
 void igsCardScan(const char *code);
+#ifdef _WIN32
+// The card devices' ports, the game's end (Windows: in memory, igsCard.c).
+int igsCardIsFd(int fd);
+ssize_t igsCardRead(int fd, void *buffer, size_t size);
+ssize_t igsCardWrite(int fd, const void *data, size_t size);
+int igsCardClose(int fd);
+#endif
 int igsCardsDispensed(void);
 void igsSd3InputInstall(const IgsGame *game);
 void igsSd2Install(const IgsGame *game, const char *gameDir);
