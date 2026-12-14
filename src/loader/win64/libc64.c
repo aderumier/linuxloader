@@ -674,6 +674,15 @@ static SYSV int lx_clock_gettime(int clk, LxTimespec *ts)
     return 0;
 }
 
+// C11's timespec_get: TIME_UTC (1) only (Nitro Trucks' lobby clock).
+static SYSV int lx_timespec_get(LxTimespec *ts, int base)
+{
+    if (base != 1 || !ts)
+        return 0;
+    realtime(ts);
+    return base;
+}
+
 static SYSV int lx_clock_getres(int clk, LxTimespec *ts)
 {
     (void)clk;
@@ -1061,6 +1070,9 @@ int lxDspOpen(void);
 int lxDspClose(void);
 int64_t lxDspWrite(const void *buf, size_t n);
 int lxDspIoctl(unsigned req, void *arg);
+int lxSockIsFd(int fd);
+int lxSockClose(int fd);
+int lxSockIoctl(unsigned long req, void *arg);
 
 SYSV int lxOpen(const char *path, int flags, int mode)
 {
@@ -1132,6 +1144,8 @@ static SYSV int lx_close(int fd)
 {
     if (lxDspIsFd(fd))
         return lxDspClose();
+    if (lxSockIsFd(fd))
+        return lxSockClose(fd);
     if (fd == RANDOM_FD)
         return 0;
     if (fd >= DIRFD_BASE && fd < DIRFD_BASE + MAX_DIRFDS)
@@ -1215,6 +1229,15 @@ static SYSV int lx_ioctl(int fd, unsigned long req, ...)
         arg = __builtin_va_arg(ap, void *);
         __builtin_sysv_va_end(ap);
         return lxDspIoctl((unsigned)req, arg);
+    }
+    if (lxSockIsFd(fd))
+    {
+        __builtin_sysv_va_list ap;
+        void *arg;
+        __builtin_sysv_va_start(ap, req);
+        arg = __builtin_va_arg(ap, void *);
+        __builtin_sysv_va_end(ap);
+        return lxSockIoctl(req, arg);
     }
     lxTraceLog("ioctl(%d, %#lx) refused\n", fd, req);
     lxSetErrno(25);
@@ -1634,7 +1657,7 @@ static const LxSym syms[] = {
     {"quick_exit", lx__exit}, {"abort", lx_abort}, {"__assert_fail", lx_assert_fail},
     {"__stack_chk_fail", lx_stack_chk_fail}, {"__chk_fail", lx_chk_fail}, {"__fortify_fail", lx_chk_fail},
     {"__libc_start_main", lx_libc_start_main},
-    {"clock_gettime", lx_clock_gettime}, {"__clock_gettime", lx_clock_gettime}, {"clock_getres", lx_clock_getres},
+    {"clock_gettime", lx_clock_gettime}, {"__clock_gettime", lx_clock_gettime}, {"clock_getres", lx_clock_getres}, {"timespec_get", lx_timespec_get},
     {"gettimeofday", lx_gettimeofday}, {"time", lx_time}, {"clock", lx_clock}, {"nanosleep", lx_nanosleep},
     {"clock_nanosleep", lx_clock_nanosleep}, {"usleep", lx_usleep}, {"sleep", lx_sleep},
     {"sched_yield", lx_sched_yield}, {"localtime_r", lx_localtime_r}, {"localtime", lx_localtime},
