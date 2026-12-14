@@ -23,6 +23,7 @@
 #include "../common/desktopInput.h"
 #include "../config/config.h"
 #include "../graphics/frameScale.h"
+#include "../input/evdevInput.h"
 #include "../hardware/lindbergh/jvs.h"
 #include "../log/log.h"
 
@@ -381,14 +382,15 @@ static int ioLoopHook(int dt)
 #define IR_CAMERA_WIDTH 800
 #define IR_CAMERA_HEIGHT 600
 
-// Whether this gun axis comes from an absolute evdev device. A relative
+extern Controllers controllers;
+
+// Whether this gun axis comes from an absolute evdev device, by the axis its
+// [EVDEV] entry was bound to, written by device name or by path. A relative
 // mouse remains on the existing orientation even in INPUT_MODE 2.
 static int irGunAbsoluteAxis(int gun, int y)
 {
-    EmulatorConfig *config = getConfig();
-    const char *mapping = gun ? (y ? config->arcadeInputs.analogue_4 : config->arcadeInputs.analogue_3)
-                              : (y ? config->arcadeInputs.analogue_2 : config->arcadeInputs.analogue_1);
-    return !ioFromDesktop && (strstr(mapping, ":ABS:") || strstr(mapping, ":ABS_NEG:"));
+    static const char *const axes[] = {"ANALOGUE_1", "ANALOGUE_2", "ANALOGUE_3", "ANALOGUE_4"};
+    return !ioFromDesktop && getConfig()->inputMode == 2 && evdevAxisController(&controllers, axes[gun * 2 + y]);
 }
 
 // A gun's position from the loader's input, 0..1 from the top left; 0 off
