@@ -60,14 +60,14 @@ linuxloader\
   examples\linuxloader.ini, jp.ini
 ```
 
-Copy `examples\linuxloader.ini` (full screen, every setting listed with its
-default) and
-`examples\jp.ini` (the same, plus two light guns and the Sinden border) next to
-`linuxloader.exe` once: they are kept out of the way so that unzipping a new
-release does not overwrite your settings. `run-jp.bat` uses `jp.ini`, the
-other `.bat` files `linuxloader.ini`. Without its settings file, a game starts
-with a `linuxloader.ini` in its own folder if there is one, else with the
-defaults (640x480 in a window).
+Copy `examples\linuxloader.ini` (full screen at each game's own size, every
+other setting listed, commented out, with its default; see Settings) and
+`examples\jp.ini` (full screen at 1920x1080, plus two light guns and the
+Sinden border) next to `linuxloader.exe` once: they are kept out of the way so
+that unzipping a new release does not overwrite your settings. `run-jp.bat`
+uses `jp.ini`, the other `.bat` files `linuxloader.ini`. Without its settings
+file, a game starts with a `linuxloader.ini` in its own folder if there is
+one, else with the defaults (a window, at the game's own size).
 
 The `.bat` files take their paths from their own folder (`%~dp0`), so the
 folder can be moved:
@@ -90,18 +90,62 @@ DEBUG_MSGS=1
 Esc or Alt+F4 quits. In the `.ini` files, a comment (`;` or `#`) must be on a
 line of its own.
 
-## Display
+## Settings
+
+`examples\linuxloader.ini` lists them all; a line starting with `;` is off
+(remove the `;` to use it), and the value shown there is the default.
+
+### Display
 
 ```ini
 [Display]
 ; 0: a window
 FULLSCREEN = 1
-; the game's resolution. Without it: the game's own (the 32-bit games'
-; native size, the 64-bit games' the screen's in full screen), which full
-; screen stretches to the screen
+; the game's resolution
 ;WIDTH = 1920
 ;HEIGHT = 1080
+; 0: stretched to the window or screen; 1: the game's shape, with black bars
+;KEEP_ASPECT_RATIO = 1
 ```
+
+Without `WIDTH` and `HEIGHT`, each game runs at its own size, and full screen
+stretches it to the screen:
+
+- the 32-bit games (`linuxloader.exe`) at their native size: 640x480 for most,
+  1920x1080 for Cruis'n Blast;
+- the 64-bit games (`linuxloader64.exe`: Centipede Chaos, Halo, Minecraft,
+  Nitro Trucks) at the screen's size in full screen.
+
+Set them to draw a game at another size, for example 1920x1080 for a 32-bit
+game that can render above its native size. The light gun border's settings
+are under Light guns.
+
+### Sound
+
+```ini
+[Sound]
+; the 64-bit games' master level in percent (empty: the game's own; 40 for
+; Minecraft, which is mixed loud)
+;VOLUME =
+; 1: a game's surround sound as is (Nitro Trucks' 5.1), for surround
+; speakers; 0: mixed down to stereo
+;SURROUND = 0
+```
+
+### Others
+
+```ini
+[Network]
+; Nitro Trucks: the cabinet's number in a linked game, 1 to 8
+;CABINET_NUMBER =
+
+[System]
+; 1: the loader's log, in the -run.log file the .bat writes
+;DEBUG_MSGS = 0
+```
+
+`[Input]` (two light guns) is under Light guns, the wheel's own settings
+under Wheel.
 
 ## Light guns
 
@@ -212,7 +256,7 @@ service. Esc or Alt+F4 quits.
 
 ## Halo: Fireteam Raven
 
-Run by `linuxloader64.exe` too (v03.11, TeknoParrot's dump). Its folder holds
+Run by `linuxloader64.exe` too (v03.11). Its folder holds
 `game` (the dump), `game.orig` (the original, which the file check hashes),
 `lib`, `data`, `eFileMaps` and the dongle's recorded answers in `dump`.
 `run-halo.bat` uses `linuxloader.ini`: `FULLSCREEN = 1` is full screen at
@@ -230,7 +274,7 @@ Start, Back a coin, the right stick's click test, the left's service. Player
 
 ## Minecraft Dungeons Arcade
 
-Run by `linuxloader64.exe` (v05.00, TeknoParrot's dump `gamedump.exec`). Its
+Run by `linuxloader64.exe` (v05.00, the dump `gamedump.exec`). Its
 folder is the game's one with `lib`, `data`, `pmuser` and `dump`: the dongle's
 recorded answers, `dongle_memory.bin` (the cards it may dispense) and the card
 art in `dump\binder_art`. The folder must be writable (the game keeps its log
@@ -341,7 +385,8 @@ Run by `linuxloader64.exe`. Its folder, `games\Nitro Trucks`, is the game's
 `g7\atv` tree (`game2`, `lib`, `data`, `pmuser`...), writable: the game keeps
 its settings in `pmuser`. `run-nitrotrucks.bat` uses `linuxloader.ini`:
 
-- `[Display] FULLSCREEN`, `WIDTH`, `HEIGHT`: the race is drawn at that size.
+- `[Display] FULLSCREEN`, `WIDTH`, `HEIGHT`: the race is drawn at that size;
+  without them, at the screen's in full screen.
 - `[Sound] SURROUND = 1`: the game's 5.1 sound as such, for surround
   speakers. By default it is mixed down to stereo.
 - `[Network] CABINET_NUMBER = 1..8`: the cabinet's number in a linked game
