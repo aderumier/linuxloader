@@ -93,6 +93,18 @@ static DWORD WINAPI gameThread(void *arg)
     lxRunExecutable(lxExe, argc, argv, lxEnvironment());
 }
 
+// The screen in its own pixels, not the size Windows' display scaling shows
+// a program (1536x864 for 1920x1080 at 125%, then stretched): full screen at
+// the screen's resolution, as SDL makes the 32-bit loader.
+static void dpiAware(void)
+{
+    typedef BOOL(WINAPI * SetContext)(HANDLE);
+    HMODULE user = GetModuleHandleA("user32.dll");
+    SetContext set = user ? (SetContext)(void *)GetProcAddress(user, "SetProcessDpiAwarenessContext") : NULL;
+    if (!set || !set((HANDLE)-4)) // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
+        SetProcessDPIAware();
+}
+
 int main(int argc, char **argv)
 {
     const char *config = NULL, *gameDir = NULL;
@@ -101,6 +113,7 @@ int main(int argc, char **argv)
 
     if (!getenv("LL64_CHILD"))
         return relaunch();
+    dpiAware();
     setvbuf(stdout, NULL, _IONBF, 0);
     setvbuf(stderr, NULL, _IONBF, 0);
     lxTrace = getenv("LL64_TRACE") && atoi(getenv("LL64_TRACE")) > 0;
