@@ -13,6 +13,10 @@
 #ifdef __linux__
 #include "../teamplay/teamplayGame.h"
 #endif
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
 
 EmulatorConfig config = {0};
 
@@ -383,6 +387,20 @@ void applyIniConfig(EmulatorConfig *config, const IniConfig *ini)
         config->height = ((config->width * nativeHeight / nativeWidth) + 1) & ~1;
     config->boostRenderRes = getInt(ini, "Display", "BOOST_RENDER_RES", config->boostRenderRes);
     config->fullscreen = getInt(ini, "Display", "FULLSCREEN", config->fullscreen);
+#ifdef _WIN32
+    // Full screen without WIDTH and HEIGHT: the screen's own resolution (its
+    // display mode, not the size Windows' scaling shows a program), as the
+    // 64-bit loader does.
+    if (config->fullscreen && autoWidth && autoHeight)
+    {
+        DEVMODEA mode = {.dmSize = sizeof(mode)};
+        if (EnumDisplaySettingsA(NULL, ENUM_CURRENT_SETTINGS, &mode) && mode.dmPelsWidth && mode.dmPelsHeight)
+        {
+            config->width = (int)mode.dmPelsWidth;
+            config->height = (int)mode.dmPelsHeight;
+        }
+    }
+#endif
     config->displayIndex = getInt(ini, "Display", "DISPLAY_INDEX", config->displayIndex);
     // AUTO, or not set: on in gun games when a Sinden is plugged (Windows).
     if (isAuto(ini, "Display", "BORDER_ENABLED"))
