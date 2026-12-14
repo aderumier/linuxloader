@@ -46,7 +46,10 @@ if((WIN32 OR MINGW OR CMAKE_C_COMPILER MATCHES "mingw") AND CMAKE_SIZEOF_VOID_P 
     # addresses the game's executable takes (see main64.c). The C++ runtime
     # and winpthreads (the binder's) linked in: no MinGW DLL beside the exe.
     target_link_options(linuxloader64 PRIVATE -s -Wl,--stack,1048576 -static)
-    target_link_libraries(linuxloader64 bcrypt iphlpapi ws2_32 advapi32 gdi32 opengl32 winmm)
+    # SDL 3's joysticks, gamepads and haptics (libs/win64/libSDL3.a): Nitro
+    # Trucks' wheel, pads and force feedback.
+    target_link_libraries(linuxloader64 ${PROJECT_SOURCE_DIR}/libs/win64/libSDL3.a bcrypt iphlpapi ws2_32 advapi32 gdi32 opengl32
+        winmm user32 shell32 ole32 oleaut32 uuid setupapi hid imm32 version cfgmgr32)
 
     # Marvel Contest of Champions on Unity's Windows player (rawthrills/mcoc/win):
     # mcoc2.exe, the launcher in place of Unity's WindowsPlayer.exe, and
