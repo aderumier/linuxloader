@@ -1,7 +1,9 @@
 // The rest of libc (see ll64.h): 32-bit wide characters, the C locale the
 // GNU locale model of libstdc++ reads, setjmp, and what a cabinet has and a
 // Windows desktop not (sockets, udev, terminals, shared memory): refused.
+#include <winsock2.h>
 #include <windows.h>
+#include <iphlpapi.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -568,6 +570,215 @@ __asm__(".globl lxSetjmp\n"
 
 static SYSV int lx_fail(void) { lxSetErrno(38); return -1; }
 static SYSV int lx_fail_net(void) { lxSetErrno(97); return -1; }
+
+// Sockets: none, but the network card's questions. The cabinet's card is
+// eth0, and the games ask its address, mask, MAC and link with ioctls on a
+// socket (Nitro Trucks shows "Network error: no IP address detected" without
+// one, and its attract never lets START through): socket() hands out a
+// socket that only answers those, from the host's first IPv4 adapter that is
+// up (the one with the default gateway first), else 192.168.1.2/24 (as
+// g7_rt.c's on Linux). IPv6 ones too: Nitro Trucks' network loop, which also
+// runs the lobby's player states, waits for its LAN socket ([::]:28001), so
+// without one the race never starts. Linked play (real sockets) is not done.
+// Below FD_SETSIZE (1024): the games select() on them.
+static void hostAdapter(uint32_t *addr, uint32_t *mask, uint8_t mac[6]);
+#define hostAdapterInfo hostAdapter
+#define SOCKFD_BASE 960
+#define MAX_SOCKFDS 32
+static volatile LONG sockFds[MAX_SOCKFDS];
+
+static SYSV int lx_socket(int domain, int type, int protocol)
+{
+    lxTraceLog("socket(%d, %#x, %d)\n", domain, type, protocol);
+    if (domain == 2 || domain == 10) // AF_INET, AF_INET6
+        for (int i = 0; i < MAX_SOCKFDS; i++)
+            if (!InterlockedCompareExchange(&sockFds[i], 1, 0))
+                return SOCKFD_BASE + i;
+    lxSetErrno(97);
+    return -1;
+}
+
+int lxSockIsFd(int fd) { return fd >= SOCKFD_BASE && fd < SOCKFD_BASE + MAX_SOCKFDS && sockFds[fd - SOCKFD_BASE]; }
+
+// A socket on a network with nobody else on it: what it is set up with
+// succeeds, what it sends is gone, nothing ever comes (the lobby looks for
+// the other cabinets, and gives up).
+static SYSV int lx_sock_setup(int fd, int64_t a, int64_t b, int64_t c)
+{
+    lxTraceLog("socket call on %d (%#llx, %#llx, %#llx)\n", fd, (long long)a, (long long)b, (long long)c);
+    if (b > 0x10000 && c == 16)
+    {
+        const uint8_t *sa = (const uint8_t *)b;
+        lxTraceLog("  address %u.%u.%u.%u:%u\n", sa[4], sa[5], sa[6], sa[7], sa[2] << 8 | sa[3]);
+    }
+    if (!lxSockIsFd(fd))
+    {
+        lxSetErrno(9);
+        return -1;
+    }
+    return 0;
+}
+static SYSV int lx_connect(int fd)
+{
+    if (lxSockIsFd(fd))
+        lxTraceLog("connect(%d) refused\n", fd);
+    lxSetErrno(lxSockIsFd(fd) ? 101 : 9); // ENETUNREACH
+    return -1;
+}
+static SYSV int64_t lx_send(int fd, const void *buf, size_t len, int flags, const uint8_t *to)
+{
+    (void)buf;
+    lxTraceLog("send %d %zu bytes to %u.%u.%u.%u:%u\n", fd, len, to ? to[4] : 0, to ? to[5] : 0, to ? to[6] : 0, to ? to[7] : 0, to ? (to[2] << 8 | to[3]) : 0);
+    if (!lxSockIsFd(fd))
+    {
+        lxSetErrno(9);
+        return -1;
+    }
+    return (int64_t)len;
+}
+static SYSV int64_t lx_recv(int fd)
+{
+    lxSetErrno(lxSockIsFd(fd) ? 11 : 9); // EAGAIN
+    return -1;
+}
+static SYSV int lx_getsockname(int fd, void *addr, uint32_t *len)
+{
+    uint8_t mac[6];
+    uint32_t ip, mask;
+    if (!lxSockIsFd(fd) || !addr || !len || *len < 16)
+    {
+        lxSetErrno(lxSockIsFd(fd) ? 22 : 9);
+        return -1;
+    }
+    hostAdapterInfo(&ip, &mask, mac);
+    memset(addr, 0, 16);
+    *(uint16_t *)addr = 2;
+    memcpy((uint8_t *)addr + 4, &ip, 4);
+    *len = 16;
+    return 0;
+}
+
+int lxSockClose(int fd)
+{
+    InterlockedExchange(&sockFds[fd - SOCKFD_BASE], 0);
+    return 0;
+}
+
+static void hostAdapter(uint32_t *addr, uint32_t *mask, uint8_t mac[6])
+{
+    static const uint8_t fallback[6] = {0x00, 0x1b, 0x21, 0x12, 0x34, 0x56};
+    ULONG size = 0;
+    IP_ADAPTER_INFO *list, *a;
+    *addr = htonl(0xc0a80102);
+    *mask = htonl(0xffffff00);
+    memcpy(mac, fallback, 6);
+    if (GetAdaptersInfo(NULL, &size) != ERROR_BUFFER_OVERFLOW || !(list = malloc(size)))
+        return;
+    // The adapter with a default gateway first (wired or Wifi), else the
+    // first with an address.
+    if (GetAdaptersInfo(list, &size) == NO_ERROR)
+    {
+        int found = 0;
+        for (int pass = 0; pass < 2 && !found; pass++)
+            for (a = list; a && !found; a = a->Next)
+            {
+                uint32_t ip = inet_addr(a->IpAddressList.IpAddress.String);
+                uint32_t gw = inet_addr(a->GatewayList.IpAddress.String);
+                if (ip == 0 || ip == INADDR_NONE || (ntohl(ip) >> 24) == 127)
+                    continue;
+                if (pass == 0 && (gw == 0 || gw == INADDR_NONE))
+                    continue;
+                *addr = ip;
+                *mask = inet_addr(a->IpAddressList.IpMask.String);
+                if (a->AddressLength == 6)
+                    memcpy(mac, a->Address, 6);
+                found = 1;
+            }
+    }
+    free(list);
+}
+
+// struct ifreq: the name (16 bytes), then its union.
+int lxSockIoctl(unsigned long req, void *arg)
+{
+    uint8_t *ifr = arg, *u = ifr + 16, mac[6];
+    uint32_t addr, mask;
+    if (!ifr)
+    {
+        lxSetErrno(14);
+        return -1;
+    }
+    if (strncmp((const char *)ifr, "eth0", 16))
+    {
+        lxSetErrno(19); // ENODEV
+        return -1;
+    }
+    hostAdapter(&addr, &mask, mac);
+    switch (req)
+    {
+    case 0x8913: // SIOCGIFFLAGS: up, broadcast, running, multicast
+        *(int16_t *)u = 0x1 | 0x2 | 0x40 | 0x1000;
+        return 0;
+    case 0x8915: // SIOCGIFADDR
+    case 0x891b: // SIOCGIFNETMASK
+    case 0x8919: // SIOCGIFBRDADDR
+    {
+        uint32_t v = req == 0x8915 ? addr : req == 0x891b ? mask : (addr | ~mask);
+        memset(u, 0, 16);
+        *(uint16_t *)u = 2; // AF_INET
+        memcpy(u + 4, &v, 4);
+        return 0;
+    }
+    case 0x8927: // SIOCGIFHWADDR
+        memset(u, 0, 16);
+        *(uint16_t *)u = 1; // ARPHRD_ETHER
+        memcpy(u + 2, mac, 6);
+        return 0;
+    case 0x8946: // SIOCETHTOOL
+    {
+        uint32_t *cmd = *(uint32_t **)u;
+        if (!cmd)
+            return 0;
+        if (*cmd == 0x0a) // ETHTOOL_GLINK
+            cmd[1] = 1;
+        else if (*cmd == 0x01) // ETHTOOL_GSET: 1000 Mb/s, full duplex, twisted pair, autoneg
+        {
+            uint8_t *e = (uint8_t *)cmd;
+            memset(e + 4, 0, 40);
+            *(uint16_t *)(e + 12) = 1000; // speed
+            e[14] = 1;                    // duplex
+            e[15] = 0;                    // port: TP
+            e[18] = 1;                    // autoneg
+        }
+        return 0;
+    }
+    }
+    lxSetErrno(22);
+    return -1;
+}
+
+// syscall(): the few the games make directly (Nitro Trucks' HASP runtime
+// reads the clock with SYS_clock_gettime); the others refused.
+static SYSV int64_t lx_syscall(int64_t nr, int64_t a, int64_t b, int64_t c, int64_t d, int64_t e)
+{
+    (void)c; (void)d; (void)e;
+    switch (nr)
+    {
+    case 39:  // getpid
+        return GetCurrentProcessId();
+    case 186: // gettid
+        return GetCurrentThreadId();
+    case 228: // clock_gettime
+    case 229: // clock_getres
+    {
+        SYSV int (*f)(int, void *) = lxBridge(nr == 228 ? "clock_gettime" : "clock_getres");
+        return f ? f((int)a, (void *)b) : -1;
+    }
+    }
+    lxTraceLog("syscall %lld refused\n", (long long)nr);
+    lxSetErrno(38);
+    return -1;
+}
 static SYSV int lx_zero(void) { return 0; }
 static SYSV void *lx_null(void) { return NULL; }
 static SYSV int lx_getaddrinfo(const char *n, const char *s, const void *h, void **res)
@@ -675,10 +886,10 @@ static const LxSym syms[] = {
     {"textdomain", lx_textdomain}, {"iconv_open", lx_iconv_open}, {"iconv", lx_iconv}, {"iconv_close", lx_iconv_close},
     {"_setjmp", lxSetjmp}, {"setjmp", lxSetjmp}, {"__sigsetjmp", lxSetjmp}, {"sigsetjmp", lxSetjmp},
     {"longjmp", lxLongjmp}, {"_longjmp", lxLongjmp}, {"__longjmp_chk", lxLongjmp}, {"siglongjmp", lxLongjmp},
-    {"socket", lx_fail_net}, {"connect", lx_fail_net}, {"bind", lx_fail_net}, {"listen", lx_fail_net},
-    {"accept", lx_fail_net}, {"send", lx_fail_net}, {"sendto", lx_fail_net}, {"recv", lx_fail_net},
-    {"recvfrom", lx_fail_net}, {"shutdown", lx_fail_net}, {"setsockopt", lx_fail_net},
-    {"getsockopt", lx_fail_net}, {"getsockname", lx_fail_net}, {"getpeername", lx_fail_net},
+    {"socket", lx_socket}, {"connect", lx_connect}, {"bind", lx_sock_setup}, {"listen", lx_sock_setup},
+    {"accept", lx_recv}, {"send", lx_send}, {"sendto", lx_send}, {"recv", lx_recv},
+    {"recvfrom", lx_recv}, {"shutdown", lx_sock_setup}, {"setsockopt", lx_sock_setup},
+    {"getsockopt", lx_fail_net}, {"getsockname", lx_getsockname}, {"getpeername", lx_fail_net},
     {"getaddrinfo", lx_getaddrinfo}, {"freeaddrinfo", lx_zero}, {"getnameinfo", lx_fail_net},
     {"gethostbyname", lx_null}, {"getservbyname", lx_null}, {"getifaddrs", lx_fail_net}, {"freeifaddrs", lx_zero},
     {"inet_addr", lx_inet_addr}, {"inet_ntoa", lx_inet_ntoa}, {"inet_ntop", lx_inet_ntop},
@@ -700,7 +911,7 @@ static const LxSym syms[] = {
     {"cfgetispeed", lx_zero}, {"cfsetispeed", lx_zero}, {"cfsetospeed", lx_zero}, {"ttyname_r", lx_fail},
     {"shmget", lx_fail}, {"shmat", lx_fail}, {"shmdt", lx_fail}, {"shmctl", lx_fail},
     {"timerfd_create", lx_fail}, {"timerfd_settime", lx_fail}, {"eventfd", lx_fail}, {"inotify_init", lx_fail},
-    {"syscall", lx_fail},
+    {"syscall", lx_syscall},
     {"setmntent", lx_null}, {"getmntent", lx_null}, {"endmntent", lx_zero}, {"setutent", lx_zero},
     {"getutent_r", lx_fail}, {"endutent", lx_zero}, {"backtrace", lx_backtrace}, {"backtrace_symbols", lx_null},
     {"backtrace_symbols_fd", lx_zero}, {"gnu_dev_major", lx_gnu_dev_major}, {"gnu_dev_minor", lx_gnu_dev_minor},
