@@ -1696,8 +1696,11 @@ static const RtGame rtGames[] = {
         .devInputFlag = 0x08db4e38,
         // "sub $0x2c,%esp; mov 0x8db4e38,%edx"
         .gameInputMapsPrologue = 9,
-        // io_sdl_loop: "push %ebp; mov %esp,%ebp; push %esi; push %ebx; sub $0x2aa40,%esp"
-        .ioLoopPrologue = 11,
+        // The cabinet board backend runs after the SDL one and would clear
+        // the switch edges (the coins' too, so no coin counted): "push %ebp;
+        // mov %esp,%ebp; sub $0x28,%esp"
+        .ioLoopSymbol = "io_rio_loop",
+        .ioLoopPrologue = 6,
         .devMapFilters = jpDevMapFilters,
         .extraMaps = jpExtraMaps,
         .evdevMapFilters = jpEvdevMapFilters,
