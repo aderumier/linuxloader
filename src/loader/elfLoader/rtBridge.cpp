@@ -43,6 +43,8 @@
 #include "../log/log.h"
 #include "../rawthrills/rawthrills.h"
 #include "../redirections/libcShared.h"
+#include "../redirections/filesystemShared.h"
+#include "../common/gamePath.h"
 
 #define MAP(name, func) SymbolResolver::GetInstance().RegisterVTable(name, reinterpret_cast<void *>(func))
 #define MAP_FALLBACK(name, func) SymbolResolver::GetInstance().RegisterFallback(name, reinterpret_cast<void *>(func))
@@ -50,6 +52,8 @@
 // The loader's emulated semaphore (pthreadSemaphore.cpp), as the game's sem_t.
 extern "C" int emuSemTrywait(void *sem);
 extern "C" int isTeamplayGame(void);
+
+extern "C" int sharedOpen(const char *pathname, int flags, ...);
 
 namespace RtBridge
 {
@@ -500,6 +504,8 @@ namespace RtBridge
             return 1024;
         case 30: // _SC_PAGESIZE
             return 4096;
+        case 68: // _SC_THREAD_SAFE_FUNCTIONS: readdir_r and co. are there
+            return 200809; // (old boost::filesystem walks with readdir otherwise)
         case 83: // _SC_NPROCESSORS_CONF
         case 84: // _SC_NPROCESSORS_ONLN
             return (long)si.dwNumberOfProcessors;
@@ -660,23 +666,36 @@ namespace RtBridge
         return (int)GetCurrentProcessId();
     }
 
+    // Linux i386 struct passwd.
     struct RtPasswd
     {
         char *pw_name;
+        char *pw_passwd;
+        uint32_t pw_uid;
+        uint32_t pw_gid;
+        char *pw_gecos;
+        char *pw_dir;
+        char *pw_shell;
     };
 
+    // The one user: root-like ids, its home the game's folder (what a game
+    // keeps under ~ stays with it; Counter Strike NEO reads pw_dir).
     int bridgeGetPwuidR(unsigned int uid, RtPasswd *pwd, char *buf, size_t size, RtPasswd **result)
     {
         (void)buf;
         (void)size;
         (void)uid;
-        static RtPasswd pw;
-        static char name[] = "loader";
-        pw.pw_name = name;
-        if (pwd)
-            *pwd = pw;
+        static char name[] = "loader", passwd[] = "x", gecos[] = "", dir[] = ".", shell[] = "/bin/sh";
+        RtPasswd pw = {name, passwd, 0, 0, gecos, dir, shell};
+        if (!pwd)
+        {
+            if (result)
+                *result = NULL;
+            return 22; // EINVAL
+        }
+        *pwd = pw;
         if (result)
-            *result = &pw;
+            *result = pwd;
         return 0;
     }
 
@@ -1619,6 +1638,454 @@ namespace RtBridge
     // The remaining libc/libm names the 32-bit games import that MinGW
     // does not export under their Linux names.
 
+    // The Namco ES1 games' (Nirin, Tank! Tank! Tank!, Dead Heat, Maximum Heat
+    // 3D, Dead Heat Riders): threads pinned to a CPU, named, locked in RAM
+    // (all answered done), the CPU count, the disk's free space.
+    int bridgePthreadSetaffinityNp(unsigned long thread, size_t size, const void *set)
+    {
+        (void)thread, (void)size, (void)set;
+        return 0;
+    }
+
+    // Every CPU, as a mask of size bytes.
+    int bridgePthreadGetaffinityNp(unsigned long thread, size_t size, void *set)
+    {
+        (void)thread;
+        if (!set)
+            return 22; // EINVAL
+        memset(set, 0, size);
+        SYSTEM_INFO si;
+        GetSystemInfo(&si);
+        for (DWORD i = 0; i < si.dwNumberOfProcessors && i / 8 < size; i++)
+            ((unsigned char *)set)[i / 8] |= 1 << (i % 8);
+        return 0;
+    }
+
+    int bridgePthreadSetnameNp(unsigned long thread, const char *name)
+    {
+        (void)thread, (void)name;
+        return 0;
+    }
+
+    // Linux's struct sched_param: its priority only, 0 (SCHED_OTHER).
+    int bridgePthreadAttrGetschedparam(const void *attr, int *param)
+    {
+        (void)attr;
+        if (param)
+            *param = 0;
+        return 0;
+    }
+
+    int bridgeSchedGetcpu(void)
+    {
+        return (int)GetCurrentProcessorNumber();
+    }
+
+    int bridgeGetNprocs(void)
+    {
+        SYSTEM_INFO si;
+        GetSystemInfo(&si);
+        return (int)si.dwNumberOfProcessors;
+    }
+
+    int bridgeMlockall(int flags)
+    {
+        (void)flags;
+        return 0;
+    }
+
+    int bridgeMunlockall(void)
+    {
+        return 0;
+    }
+
+    int bridgeAbs(int j)
+    {
+        return j < 0 ? -j : j;
+    }
+
+    float bridgeLog2f(float x)
+    {
+        return log2f(x);
+    }
+
+    int bridgeAsprintf(char **ptr, const char *fmt, ...)
+    {
+        va_list args;
+        va_start(args, fmt);
+        int r = bridgeVasprintf(ptr, fmt, args);
+        va_end(args);
+        return r;
+    }
+
+    // No message catalogs: catgets answers its default.
+    void *bridgeCatopen(const char *name, int flag)
+    {
+        (void)name, (void)flag;
+        return (void *)-1;
+    }
+
+    char *bridgeCatgets(void *catd, int set, int number, const char *message)
+    {
+        (void)catd, (void)set, (void)number;
+        return (char *)message;
+    }
+
+    int bridgeIsoc23Sscanf(const char *s, const char *fmt, ...)
+    {
+        va_list args;
+        va_start(args, fmt);
+        int n = vsscanf(s, fmt, args);
+        va_end(args);
+        return n;
+    }
+
+    long bridgeIsoc23Strtol(const char *s, char **end, int base)
+    {
+        return strtol(s, end, base);
+    }
+
+    unsigned long bridgeIsoc23Strtoul(const char *s, char **end, int base)
+    {
+        return strtoul(s, end, base);
+    }
+
+    // No hard links: refused, as on a file system without them (EPERM).
+    int bridgeLink(const char *from, const char *to)
+    {
+        (void)from, (void)to;
+        errno = 1;
+        return -1;
+    }
+
+    // _PC_NAME_MAX 255, _PC_PATH_MAX 4096, the rest unlimited (-1).
+    long bridgePathconf(const char *path, int name)
+    {
+        (void)path;
+        if (name == 3)
+            return 255;
+        if (name == 4)
+            return 4096;
+        return -1;
+    }
+
+    // Linux i386's struct statvfs64, filled from the current drive.
+    struct LinuxStatvfs64
+    {
+        uint32_t f_bsize, f_frsize;
+        uint64_t f_blocks, f_bfree, f_bavail, f_files, f_ffree, f_favail;
+        uint32_t f_fsid, f_unused, f_flag, f_namemax;
+        int32_t spare[6];
+    };
+    static_assert(sizeof(LinuxStatvfs64) == 96, "Linux i386 statvfs64");
+
+    int bridgeStatvfs64(const char *path, LinuxStatvfs64 *buf)
+    {
+        (void)path;
+        if (!buf)
+        {
+            errno = 14; // EFAULT
+            return -1;
+        }
+        memset(buf, 0, sizeof(*buf));
+        ULARGE_INTEGER avail, total, freeBytes;
+        if (!GetDiskFreeSpaceExA(NULL, &avail, &total, &freeBytes))
+            avail.QuadPart = total.QuadPart = freeBytes.QuadPart = 64ULL << 30;
+        buf->f_bsize = buf->f_frsize = 4096;
+        buf->f_blocks = total.QuadPart / 4096;
+        buf->f_bfree = freeBytes.QuadPart / 4096;
+        buf->f_bavail = avail.QuadPart / 4096;
+        buf->f_files = buf->f_ffree = buf->f_favail = 1u << 20;
+        buf->f_namemax = 255;
+        return 0;
+    }
+
+    // A temporary file in the game's tmp folder, deleted when closed.
+    FILE *bridgeTmpfile(void)
+    {
+        char dir[MAX_PATH], name[MAX_PATH];
+        CreateDirectoryA("tmp", NULL);
+        if (!GetFullPathNameA("tmp", sizeof(dir), dir, NULL) || !GetTempFileNameA(dir, "ll", 0, name))
+            return NULL;
+        return fopen(name, "w+bD");
+    }
+
+    // The template's XXXXXX made unique, the file created there (the
+    // loader's open: the game's path is redirected as for its other files).
+    int bridgeMkstemp(char *tmpl)
+    {
+        size_t n = tmpl ? strlen(tmpl) : 0;
+        if (n < 6 || strcmp(tmpl + n - 6, "XXXXXX"))
+        {
+            errno = 22;
+            return -1;
+        }
+        static const char chars[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+        static unsigned seed;
+        if (!seed)
+            seed = GetTickCount() ^ GetCurrentProcessId();
+        for (int attempt = 0; attempt < 100; attempt++)
+        {
+            for (int i = 0; i < 6; i++)
+            {
+                seed = seed * 1103515245 + 12345;
+                tmpl[n - 6 + i] = chars[(seed >> 16) % (sizeof(chars) - 1)];
+            }
+            int fd = sharedOpen(tmpl, 2 | 0x40 | 0x80, 0600); // O_RDWR | O_CREAT | O_EXCL
+            if (fd >= 0 || errno != EEXIST)
+                return fd;
+        }
+        return -1;
+    }
+
+    // The program break (WMMT3 measures its memory with sbrk): a 64 MiB
+    // region of its own, committed as it grows.
+    static char *breakBase, *breakEnd;
+    static const size_t BREAK_SIZE = 64u << 20;
+
+    static int breakInit(void)
+    {
+        if (!breakBase)
+        {
+            breakBase = (char *)VirtualAlloc(NULL, BREAK_SIZE, MEM_RESERVE, PAGE_READWRITE);
+            breakEnd = breakBase;
+        }
+        return breakBase != NULL;
+    }
+
+    int bridgeBrk(void *addr)
+    {
+        char *end = (char *)addr;
+        if (!breakInit() || end < breakBase || end > breakBase + BREAK_SIZE)
+        {
+            errno = 12; // ENOMEM
+            return -1;
+        }
+        if (end > breakEnd && !VirtualAlloc(breakEnd, (size_t)(end - breakEnd), MEM_COMMIT, PAGE_READWRITE))
+        {
+            errno = 12;
+            return -1;
+        }
+        breakEnd = end;
+        return 0;
+    }
+
+    void *bridgeSbrk(intptr_t increment)
+    {
+        if (!breakInit())
+        {
+            errno = 12;
+            return (void *)-1;
+        }
+        char *old = breakEnd;
+        if (increment && bridgeBrk(breakEnd + increment) != 0)
+            return (void *)-1;
+        return old;
+    }
+
+    int bridgeStubZero(void)
+    {
+        return 0;
+    }
+
+    void bridgeStubVoid(void)
+    {
+    }
+
+    int bridgeFtruncate(int fd, int32_t length)
+    {
+        return _chsize(fd, length) == 0 ? 0 : -1;
+    }
+
+    int bridgeSetsid(void)
+    {
+        return (int)GetCurrentProcessId();
+    }
+
+    const char *bridgeGnuGetLibcVersion(void)
+    {
+        return "2.5";
+    }
+
+    void bridgeSetbuf(FILE *stream, char *buf)
+    {
+        setvbuf(stream, buf, buf ? _IOFBF : _IONBF, BUFSIZ);
+    }
+
+    // System V IPC keys: from the path (as glibc does from its inode and
+    // device) and the project id; -1 when the path does not exist.
+    int bridgeFtok(const char *path, int id)
+    {
+        char buf[MAX_PATH], winPath[MAX_PATH];
+        if (!path)
+            return -1;
+        path = gameRedirectPath(path, buf, sizeof(buf));
+        ConvertPath(winPath, path, sizeof(winPath));
+        if (GetFileAttributesA(winPath) == INVALID_FILE_ATTRIBUTES)
+        {
+            errno = 2; // ENOENT
+            return -1;
+        }
+        uint32_t h = 2166136261u;
+        for (const char *p = winPath; *p; p++)
+            h = (h ^ (unsigned char)tolower((unsigned char)*p)) * 16777619u;
+        return (int)((h & 0xffffff) | ((uint32_t)(id & 0xff) << 24));
+    }
+
+    // ITIMER_REAL, for the threads that sigwait() for its SIGALRM (the
+    // Namco N2 I/O thread ticks every 20 ms that way). No signal is sent:
+    // sigwait() on SIGALRM sleeps until the timer's next expiry.
+    struct LinuxTimeval
+    {
+        int32_t sec, usec;
+    };
+    struct LinuxItimerval
+    {
+        LinuxTimeval interval, value;
+    };
+
+    static SRWLOCK alarmLock = SRWLOCK_INIT;
+    static int64_t alarmNext, alarmInterval; // QPC ticks; alarmNext 0 = disarmed
+
+    static int64_t qpcNow(void)
+    {
+        LARGE_INTEGER t;
+        QueryPerformanceCounter(&t);
+        return t.QuadPart;
+    }
+
+    static int64_t qpcFreq(void)
+    {
+        static int64_t f;
+        if (!f)
+        {
+            LARGE_INTEGER t;
+            QueryPerformanceFrequency(&t);
+            f = t.QuadPart;
+        }
+        return f;
+    }
+
+    static int64_t toTicks(const LinuxTimeval &tv)
+    {
+        return ((int64_t)tv.sec * 1000000 + tv.usec) * qpcFreq() / 1000000;
+    }
+
+    static LinuxTimeval toTimeval(int64_t ticks)
+    {
+        int64_t us = ticks * 1000000 / qpcFreq();
+        return {(int32_t)(us / 1000000), (int32_t)(us % 1000000)};
+    }
+
+    static void alarmGet(LinuxItimerval *out)
+    {
+        int64_t left = alarmNext ? alarmNext - qpcNow() : 0;
+        out->interval = toTimeval(alarmInterval);
+        out->value = toTimeval(left > 0 ? left : (alarmNext ? 1 : 0));
+    }
+
+    int bridgeSetitimer(int which, const LinuxItimerval *value, LinuxItimerval *old)
+    {
+        if (which != 0) // ITIMER_VIRTUAL / ITIMER_PROF: accepted, never fire
+        {
+            if (old)
+                memset(old, 0, sizeof(*old));
+            return 0;
+        }
+        AcquireSRWLockExclusive(&alarmLock);
+        if (old)
+            alarmGet(old);
+        if (value)
+        {
+            int64_t first = toTicks(value->value);
+            alarmInterval = toTicks(value->interval);
+            alarmNext = first ? qpcNow() + first : 0;
+        }
+        ReleaseSRWLockExclusive(&alarmLock);
+        return 0;
+    }
+
+    int bridgeGetitimer(int which, LinuxItimerval *out)
+    {
+        memset(out, 0, sizeof(*out));
+        if (which == 0)
+        {
+            AcquireSRWLockShared(&alarmLock);
+            alarmGet(out);
+            ReleaseSRWLockShared(&alarmLock);
+        }
+        return 0;
+    }
+
+    // Sleeps until the QPC time, to the timer's resolution (high-resolution
+    // waitable timer, one per thread).
+    static void sleepUntil(int64_t deadline)
+    {
+        static thread_local HANDLE timer;
+        if (!timer)
+        {
+            timer = CreateWaitableTimerExW(NULL, NULL, 0x2 /* HIGH_RESOLUTION */, TIMER_ALL_ACCESS);
+            if (!timer)
+                timer = CreateWaitableTimerW(NULL, TRUE, NULL);
+        }
+        int64_t left = deadline - qpcNow();
+        if (left <= 0)
+            return;
+        LARGE_INTEGER due;
+        due.QuadPart = -(left * 10000000 / qpcFreq()); // 100 ns units, relative
+        if (timer && SetWaitableTimer(timer, &due, 0, NULL, NULL, FALSE))
+            WaitForSingleObject(timer, INFINITE);
+        else
+            Sleep((DWORD)(left * 1000 / qpcFreq()));
+    }
+
+    int bridgeSigwait(const uint32_t *set, int *sig)
+    {
+        const int SIGALRM_BIT = 1u << (14 - 1);
+        for (;;)
+        {
+            if (set && (set[0] & SIGALRM_BIT))
+            {
+                AcquireSRWLockExclusive(&alarmLock);
+                int64_t next = alarmNext;
+                ReleaseSRWLockExclusive(&alarmLock);
+                if (next)
+                {
+                    sleepUntil(next);
+                    AcquireSRWLockExclusive(&alarmLock);
+                    if (alarmNext == next) // not re-armed meanwhile
+                    {
+                        if (alarmInterval)
+                        {
+                            // The next expiry; ticks missed (a stall) are dropped.
+                            alarmNext += alarmInterval;
+                            int64_t now = qpcNow();
+                            if (alarmNext <= now)
+                                alarmNext = now + alarmInterval;
+                        }
+                        else
+                            alarmNext = 0;
+                    }
+                    ReleaseSRWLockExclusive(&alarmLock);
+                    if (sig)
+                        *sig = 14;
+                    return 0;
+                }
+            }
+            // Nothing that can arrive (no signals here): wait, checking for
+            // an alarm armed meanwhile.
+            Sleep(10);
+        }
+    }
+
+    // No sendmsg on Winsock's sockets: unsupported (ENOSYS).
+    long bridgeSendmsg(int fd, const void *msg, int flags)
+    {
+        (void)fd, (void)msg, (void)flags;
+        errno = 38;
+        return -1;
+    }
+
     char *bridgeCtime(const time_t *t)
     {
         return ctime(t);
@@ -2550,6 +3017,64 @@ namespace RtBridge
         MAP("timerfd_settime", bridgeTimerfdSettime);
         MAP("ttyname_r", bridgeTtynameR);
         MAP("vasprintf", bridgeVasprintf);
+        MAP("pthread_setaffinity_np", bridgePthreadSetaffinityNp);
+        MAP("pthread_getaffinity_np", bridgePthreadGetaffinityNp);
+        MAP("pthread_setname_np", bridgePthreadSetnameNp);
+        MAP("pthread_attr_getschedparam", bridgePthreadAttrGetschedparam);
+        MAP("sched_getcpu", bridgeSchedGetcpu);
+        MAP("get_nprocs", bridgeGetNprocs);
+        MAP("get_nprocs_conf", bridgeGetNprocs);
+        MAP("mlockall", bridgeMlockall);
+        MAP("munlockall", bridgeMunlockall);
+        MAP("abs", bridgeAbs);
+        MAP("log2f", bridgeLog2f);
+        MAP("asprintf", bridgeAsprintf);
+        MAP("catopen", bridgeCatopen);
+        MAP("catgets", bridgeCatgets);
+        MAP("__isoc23_sscanf", bridgeIsoc23Sscanf);
+        MAP("__isoc23_strtol", bridgeIsoc23Strtol);
+        MAP("__isoc23_strtoul", bridgeIsoc23Strtoul);
+        MAP("link", bridgeLink);
+        MAP("pathconf", bridgePathconf);
+        MAP("statvfs64", bridgeStatvfs64);
+        MAP("tmpfile", bridgeTmpfile);
+        MAP("mkstemp", bridgeMkstemp);
+        MAP("mkstemp64", bridgeMkstemp);
+        MAP("sendmsg", bridgeSendmsg);
+        MAP("setitimer", bridgeSetitimer);
+        MAP("getitimer", bridgeGetitimer);
+        MAP("sigwait", bridgeSigwait);
+        MAP("ftok", bridgeFtok);
+        MAP("sbrk", bridgeSbrk);
+        MAP("brk", bridgeBrk);
+        MAP("ftruncate", bridgeFtruncate);
+        MAP("mlock", bridgeStubZero);
+        MAP("munlock", bridgeStubZero);
+        MAP("msync", bridgeStubZero);
+        MAP("setsid", bridgeSetsid);
+        MAP("pthread_testcancel", bridgeStubVoid);
+        MAP("gnu_get_libc_version", bridgeGnuGetLibcVersion);
+        MAP("setbuf", bridgeSetbuf);
+        MAP("__sigsetjmp", LibcBridge::bridgeSetjmp);
+        MAP("siglongjmp", LibcBridge::bridgeLongjmp);
+        // The x87 long double is the same 12-byte type in MinGW's i686 libm.
+        MAP("logl", (long double (*)(long double))logl);
+        MAP("log10l", (long double (*)(long double))log10l);
+        MAP("expl", (long double (*)(long double))expl);
+        MAP("powl", (long double (*)(long double, long double))powl);
+        MAP("sqrtl", (long double (*)(long double))sqrtl);
+        MAP("sinl", (long double (*)(long double))sinl);
+        MAP("cosl", (long double (*)(long double))cosl);
+        MAP("sinhl", (long double (*)(long double))sinhl);
+        MAP("coshl", (long double (*)(long double))coshl);
+        MAP("atan2l", (long double (*)(long double, long double))atan2l);
+        MAP("floorl", (long double (*)(long double))floorl);
+        MAP("ceill", (long double (*)(long double))ceill);
+        MAP("fmodl", (long double (*)(long double, long double))fmodl);
+        MAP("fabsl", (long double (*)(long double))fabsl);
+        MAP("log2", (double (*)(double))log2);
+        MAP("copysign", (double (*)(double, double))copysign);
+        MAP("_longjmp", LibcBridge::bridgeLongjmp);
         MAP("wcscasecmp", bridgeWcscasecmp);
         MAP("wcscat", bridgeWcscat);
         MAP("wcsdup", bridgeWcsdup);

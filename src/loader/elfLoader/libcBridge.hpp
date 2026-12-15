@@ -92,7 +92,8 @@ namespace LibcBridge
     int bridgeNanosleep(const struct linux_timespec *req, struct linux_timespec *rem);
     int bridgeClockGettime(int clk_id, struct linux_timespec *tp);
     time_t bridgeMktime(struct tm *tm);
-    struct tm32 *bridgeGmtime_R(const time_t *timep, struct tm32 *result);
+    struct tm32 *bridgeGmtime_R(const int32_t *timep, struct tm32 *result);
+    struct tm32 *bridgeGmtime(const int32_t *timep);
     size_t bridgeStrftime(char *s, size_t maxsize, const char *format, const struct tm *timeptr);
     void bridgeFtime(struct timeb *tp);
     double bridgeDifftime(time_t time1, time_t time2);
@@ -182,6 +183,8 @@ namespace LibcBridge
     int bridgeKill(int pid, int sig);
     int bridgeWait(int *wstatus);
     int bridgeRaise(int sig);
+    int bridgePipe(int *fds);
+    int bridgePipe2(int *fds, int flags);
     int bridgePoll(struct pollfd *fds, int nfds, int timeout);
     void bridgeQsort(void *base, size_t nmemb, size_t size, int (*compar)(const void *, const void *));
     void *bridgeBsearch(const void *key, const void *base, size_t nmemb, size_t size, int (*compar)(const void *, const void *));

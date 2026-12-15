@@ -220,7 +220,8 @@ namespace NetworkBridge
         MAP("recv", bridgeRecv);
         MAP("sendto", bridgeSendto);
         MAP("recvfrom", bridgeRecvfrom);
-        MAP("shutdown", shutdown);
+        // (Winsock's is stdcall: it would pop the cdecl caller's arguments.)
+        MAP("shutdown", bridgeShutdown);
         MAP("setsockopt", bridgeSetsockopt);
         MAP("getsockopt", bridgeGetsockopt);
         MAP("getpeername", bridgeGetpeername);
@@ -283,6 +284,12 @@ namespace NetworkBridge
         return htonl(hostlong);
     }
 }; // namespace NetworkBridge
+
+// shutdown(): the Linux SHUT_RD/WR/RDWR are Winsock's SD_* values.
+extern "C" int bridgeShutdown(SOCKET s, int how)
+{
+    return shutdown(s, how) == 0 ? 0 : -1;
+}
 
 extern "C" SOCKET bridgeSocket(int af, int type, int protocol)
 {

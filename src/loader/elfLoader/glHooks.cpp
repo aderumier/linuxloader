@@ -12,6 +12,10 @@
 #include "../graphics/shaderPatches.h"
 #include "../graphics/glxBridge.h"
 #include "../rawthrills/rawthrills.h"
+// Namco ES1 (namco/namcoEs1.h has no C++ guard).
+extern "C" int isNamcoEs1Game(void);
+extern "C" void namcoEs1PatchShader(char *src);
+extern "C" char *namcoEs1ArbTranslate(const char *src, int len);
 #include "../patching/patchResolution.h"
 #include "loader/config/config.h"
 
@@ -720,6 +724,19 @@ extern "C" void __attribute__((cdecl)) wrap_glProgramStringARB(GLenum target, GL
     if (!glad_glProgramStringARB)
         return;
 
+    // Tank! Tank! Tank!'s programs, written for NVIDIA's extended profiles:
+    // rewritten as plain ARB ones, as on Linux (shaderPatches.c).
+    if (isNamcoEs1Game() && string && len > 0)
+    {
+        char *translated = namcoEs1ArbTranslate((const char *)string, (int)len);
+        if (translated)
+        {
+            glad_glProgramStringARB(target, format, (GLsizei)strlen(translated), translated);
+            free(translated);
+            return;
+        }
+    }
+
     // The game freads exactly ftell() bytes and passes that length without a terminator. Intel's
     // igxe3icd32 driver ignores the length and reads up to a NUL, running off the end of the buffer.
     static int intelDriver = -1;
@@ -904,10 +921,10 @@ extern "C" void __attribute__((cdecl)) wrap_glReadPixels(GLint x, GLint y, GLsiz
 
 extern "C" void __attribute__((cdecl)) wrap_glShaderSource(GLuint shader, GLsizei count, const GLchar *const *string, const GLint *length)
 {
-    // The Raw Thrills sources, written for NVIDIA's compiler, the way the
-    // Linux interposer does it (shaderPatches.c): concatenated, patched,
-    // and passed on as a single string.
-    if (isRawThrillsGame() && count > 0)
+    // The Raw Thrills and Namco ES1 sources, written for NVIDIA's compiler,
+    // the way the Linux interposer does it (shaderPatches.c): concatenated,
+    // patched, and passed on as a single string.
+    if ((isRawThrillsGame() || isNamcoEs1Game()) && count > 0)
     {
         size_t total = 0;
         for (GLsizei i = 0; i < count; i++)
@@ -923,7 +940,10 @@ extern "C" void __attribute__((cdecl)) wrap_glShaderSource(GLuint shader, GLsize
                 out += n;
             }
             *out = '\0';
-            rtPatchShaderSource(src);
+            if (isNamcoEs1Game())
+                namcoEs1PatchShader(src);
+            else
+                rtPatchShaderSource(src);
             if (glad_glShaderSource)
                 glad_glShaderSource(shader, 1, (const GLchar *const *)&src, NULL);
             free(src);
@@ -1340,6 +1360,30 @@ extern "C" void __attribute__((cdecl)) wrap_glBufferSubDataARB(GLenum target, GL
 extern "C" void __attribute__((cdecl)) wrap_glShaderSourceARB(GLhandleARB shader, GLsizei count, const GLcharARB **string,
                                                               const GLint *length)
 {
+    // Dead Heat's ARB_shader_objects sources: patched as glShaderSource's.
+    if (isNamcoEs1Game() && count > 0 && glad_glShaderSourceARB)
+    {
+        size_t total = 0;
+        for (GLsizei i = 0; i < count; i++)
+            total += length && length[i] >= 0 ? (size_t)length[i] : strlen(string[i]);
+        char *src = (char *)malloc(total + 256);
+        if (src)
+        {
+            char *out = src;
+            for (GLsizei i = 0; i < count; i++)
+            {
+                size_t n = length && length[i] >= 0 ? (size_t)length[i] : strlen(string[i]);
+                memcpy(out, string[i], n);
+                out += n;
+            }
+            *out = '\0';
+            namcoEs1PatchShader(src);
+            const GLcharARB *one = src;
+            glad_glShaderSourceARB(shader, 1, &one, NULL);
+            free(src);
+            return;
+        }
+    }
     if (glad_glShaderSourceARB)
         glad_glShaderSourceARB(shader, count, string, length);
 }

@@ -260,6 +260,15 @@ namespace GraphicsBridge
         MAP("XCheckWindowEvent", bridgeXCheckWindowEvent);
         MAP("XCheckTypedWindowEvent", bridgeXCheckTypedWindowEvent);
         MAP("XQueryTree", bridgeXQueryTree);
+        MAP("XFillRectangle", bridgeXFillRectangle);
+        MAP("XSetForeground", bridgeXSetForeground);
+        MAP("XUnmapWindow", bridgeXUnmapWindow);
+        MAP("XStringToKeysym", bridgeXStringToKeysym);
+        MAP("XGetScreenSaver", bridgeXGetScreenSaver);
+        MAP("XSetScreenSaver", bridgeXSetScreenSaver);
+        MAP("DPMSQueryExtension", bridgeDPMSQueryExtension);
+        MAP("DPMSDisable", bridgeDPMSDisable);
+        MAP("DPMSEnable", bridgeDPMSEnable);
         MAP("XGetKeyboardControl", bridgeXGetKeyboardControl);
         MAP("XKeysymToString", bridgeXKeysymToString);
         MAP("XAllocNamedColor", bridgeXAllocNamedColor);

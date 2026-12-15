@@ -33,9 +33,11 @@ struct DIR_Impl
     HANDLE hFind;
     WIN32_FIND_DATAA findData;
     struct linux_dirent ent;
+    struct linux_dirent64 ent64; // readdir64's
     bool first_read;
     bool finished;
     std::string path;
+    std::string search; // FindFirstFile's pattern (rewinddir)
 };
 
 #endif
@@ -204,6 +206,8 @@ extern "C"
 
     void *bridgeOpendir(const char *name);
     struct linux_dirent *bridgeReaddir(void *dirp);
+    struct linux_dirent64 *bridgeReaddir64(void *dirp);
+    void bridgeRewinddir(void *dirp);
     int bridgeReaddir_r(void *dirp, struct linux_dirent *entry, struct linux_dirent **result);
     int bridgeReaddir64_r(void *dirp, struct linux_dirent64 *entry, struct linux_dirent64 **result);
     int bridgeClosedir(void *dirp);

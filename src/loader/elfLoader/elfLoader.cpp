@@ -17,6 +17,12 @@
 #include <winnt.h>
 #include <psapi.h>
 
+namespace GsTls
+{
+    void SetMainTls(uint32_t memsz, uint32_t align, const uint8_t *image, uint32_t filesz);
+    void ScanText(uint8_t *code, size_t size);
+}
+
 using namespace ELFIO;
 
 ElfLoader *g_ElfMain = nullptr;
@@ -262,7 +268,7 @@ void ElfLoader::RegisterTlsSegment()
                                          static_cast<uint32_t>(filesz), static_cast<uint32_t>(memsz), align, image);
 
         if (!m_IsSharedObject && memsz > 0)
-            log_warn("TLS: the main ELF has a PT_TLS segment; its local-exec %fs accesses are not emulated (Windows %fs is the TEB)");
+            GsTls::SetMainTls(static_cast<uint32_t>(memsz), align, image, static_cast<uint32_t>(filesz));
         return;
     }
 
@@ -362,6 +368,13 @@ void ElfLoader::PatchStackGuardReads()
     }
     if (patched)
         log_info("Stack protector: %zu %%gs:0x14 reads redirected in %s", patched, m_Path.c_str());
+
+    // The executable's own TLS block, read through %gs (gsTls.cpp).
+    // Only the code sections: the executable segment holds .rodata too.
+    if (!m_IsSharedObject)
+        for (const auto &sec : m_Elfio->sections)
+            if (sec->get_type() == SHT_PROGBITS && (sec->get_flags() & SHF_EXECINSTR) && sec->get_address())
+                GsTls::ScanText(reinterpret_cast<uint8_t *>(sec->get_address() + m_LoadBias), (size_t)sec->get_size());
 }
 
 bool ElfLoader::MapSegmentsToMemory()

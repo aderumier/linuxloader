@@ -1681,11 +1681,12 @@ static void portraitFrame(const NamcoEs1Game *g)
     for (size_t i = 0; i < sizeof(wrapped) / sizeof(wrapped[0]); i++)
     {
         void *w = frameScaleWrapper(wrapped[i]);
-        if (w)
-            hookExecutableImport(wrapped[i], w);
+        if (w && !hookExecutableImport(wrapped[i], w))
+            log_debug("Namco: %s is not imported, not scaled", wrapped[i]);
     }
     *(void **)&realCreateWindow = hookExecutableImport("XCreateWindow", (void *)portraitCreateWindow);
     frameScaling = 1;
+    log_info("Namco: the %dx%d frame is scaled to the window", 1360, 768);
 }
 
 void namcoEs1BeforeSwap(void *dpy, unsigned long drawable)

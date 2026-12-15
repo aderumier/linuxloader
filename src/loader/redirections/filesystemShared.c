@@ -835,6 +835,14 @@ int sharedFclose(FILE *stream)
     return _fclose(stream);
 }
 
+#ifdef _WIN32
+// The loader's epoll and eventfd descriptors (elfLoader/epollBridge.cpp).
+int linuxEventIsFd(int fd);
+int linuxEventClose(int fd);
+ssize_t linuxEventRead(int fd, void *buf, size_t count);
+ssize_t linuxEventWrite(int fd, const void *buf, size_t count);
+#endif
+
 int sharedClose(int fd)
 {
 #ifdef __linux__
@@ -862,6 +870,8 @@ int sharedClose(int fd)
     if (teamplayMjIsFd(fd))
         teamplayMjClose();
 #ifdef _WIN32
+    if (linuxEventIsFd(fd))
+        return linuxEventClose(fd);
     if (igsCardIsFd(fd))
         return igsCardClose(fd);
     webcamClose(fd);
@@ -945,6 +955,8 @@ ssize_t sharedRead(int fd, void *buf, size_t count)
     if (teamplayMjIsFd(fd))
         return teamplayMjRead(buf, count);
 #ifdef _WIN32
+    if (linuxEventIsFd(fd))
+        return linuxEventRead(fd, buf, count);
     if (igsCardIsFd(fd))
         return igsCardRead(fd, buf, count);
     if (randomIsFd(fd))
@@ -1153,6 +1165,8 @@ ssize_t sharedWrite(int fd, const void *buf, size_t count)
         return namcoN2CardWrite(buf, count);
 #endif
 #ifdef _WIN32
+    if (linuxEventIsFd(fd))
+        return linuxEventWrite(fd, buf, count);
     if (igsCardIsFd(fd))
         return igsCardWrite(fd, buf, count);
     if (ossDspIsFd(fd))
@@ -1312,6 +1326,17 @@ int sharedIoctl(int fd, unsigned long int request, ...)
         return 0;
 #endif
 #ifdef _WIN32
+    // The Namco games' sockets: FIONBIO and FIONREAD are Winsock's.
+    if ((isNamcoEs1Game() || isNamcoN2Game()) && (request == 0x5421 || request == 0x541b) && argp)
+    {
+        u_long value = request == 0x5421 ? (u_long)*(int *)argp : 0;
+        if (ioctlsocket((SOCKET)(unsigned)fd, request == 0x5421 ? FIONBIO : FIONREAD, &value) == 0)
+        {
+            if (request == 0x541b)
+                *(int *)argp = (int)value;
+            return 0;
+        }
+    }
     if (ossDspIsFd(fd))
         return ossDspIoctl(request, argp);
     if (webcamIsFd(fd))
@@ -1393,6 +1418,72 @@ static int linuxFdIsSet(int nfds, int fd, const fd_set *set)
 }
 
 static int (*_select)(int nfds, fd_set *readfds, fd_set *writefds, fd_set *exceptfds, struct timeval *timeout) = NULL;
+#ifdef _WIN32
+// Winsock's fd_set with room for every descriptor a Linux fd_set holds.
+typedef struct
+{
+    u_int count;
+    SOCKET fds[1024];
+} WinsockSet;
+
+static void toWinsock(int nfds, const fd_set *linux, WinsockSet *w)
+{
+    w->count = 0;
+    if (!linux)
+        return;
+    for (int fd = 0; fd < nfds && fd < 1024; fd++)
+        if (LINUX_FD_ISSET_BIT(fd, linux))
+            w->fds[w->count++] = (SOCKET)(unsigned)fd;
+}
+
+static int fromWinsock(int nfds, fd_set *linux, const WinsockSet *w)
+{
+    if (!linux)
+        return 0;
+    memset(linux, 0, (size_t)((nfds + LINUX_NFDBITS - 1) / LINUX_NFDBITS) * sizeof(unsigned long));
+    for (u_int i = 0; i < w->count; i++)
+    {
+        unsigned fd = (unsigned)w->fds[i];
+        ((unsigned long *)linux)[fd / LINUX_NFDBITS] |= 1UL << (fd % LINUX_NFDBITS);
+    }
+    return (int)w->count;
+}
+
+// select() on sockets through Winsock: the ready count, or -1 when the
+// sets hold something that is not a socket (the caller answers then).
+static int winsockSelect(int nfds, fd_set *readfds, fd_set *writefds, fd_set *exceptfds, struct timeval *timeout)
+{
+    if (nfds > 1024)
+        nfds = 1024;
+    // On the heap: three of these do not belong on a game thread's stack.
+    WinsockSet *sets = malloc(3 * sizeof(WinsockSet));
+    if (!sets)
+        return -1;
+    WinsockSet *r = &sets[0], *w = &sets[1], *e = &sets[2];
+    toWinsock(nfds, readfds, r);
+    toWinsock(nfds, writefds, w);
+    toWinsock(nfds, exceptfds, e);
+    if (!r->count && !w->count && !e->count)
+    {
+        free(sets);
+        // Nothing to watch: a sleep, as select() is used for one.
+        if (timeout)
+            Sleep((DWORD)(timeout->tv_sec * 1000 + timeout->tv_usec / 1000));
+        return 0;
+    }
+    int n = select(0, r->count ? (fd_set *)r : NULL, w->count ? (fd_set *)w : NULL, e->count ? (fd_set *)e : NULL,
+                   (const struct timeval *)timeout);
+    if (n != SOCKET_ERROR)
+    {
+        fromWinsock(nfds, readfds, r);
+        fromWinsock(nfds, writefds, w);
+        fromWinsock(nfds, exceptfds, e);
+    }
+    free(sets);
+    return n == SOCKET_ERROR ? -1 : n;
+}
+#endif
+
 int sharedSelect(int nfds, fd_set *readfds, fd_set *writefds, fd_set *exceptfds, struct timeval *timeout)
 {
 #ifdef __linux__
@@ -1452,6 +1543,15 @@ int sharedSelect(int nfds, fd_set *readfds, fd_set *writefds, fd_set *exceptfds,
         }
         memset(readfds, 0, (size_t)((nfds + LINUX_NFDBITS - 1) / LINUX_NFDBITS) * sizeof(unsigned long));
         return 0;
+    }
+    // The Namco games' sockets (Winsock handles are their descriptors):
+    // Winsock's select, the Linux bitmaps converted both ways (Tank! Tank!
+    // Tank!'s cabinet link waits there; 0 at once made it spin on a recvfrom).
+    if (isNamcoEs1Game() || isNamcoN2Game())
+    {
+        int r = winsockSelect(nfds, readfds, writefds, exceptfds, timeout);
+        if (r >= 0)
+            return r;
     }
 #endif
     return 0;
