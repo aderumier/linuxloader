@@ -7,6 +7,9 @@
 // at start-up: empty in the file) jump to the host's.
 
 #include <SDL3/SDL.h>
+#ifdef _WIN32
+#include <glad/gl.h>
+#endif
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,6 +35,25 @@ static char *strndupCompat(const char *s, size_t n)
     return out;
 }
 #define strndup strndupCompat
+#endif
+
+// The host's GL entry points, as the game and this file call them (cdecl).
+// On Windows opengl32's are stdcall (they pop their arguments): the loader's
+// cdecl passthroughs, or a generic cdecl front for the rest (rtDump.c).
+#ifdef _WIN32
+void *GLHooks_RealGlProc(const char *name);
+void *glImportFront(const char *name);
+
+static void *hostGl(const char *name)
+{
+    void *p = GLHooks_RealGlProc(name);
+    return p ? p : glImportFront(name);
+}
+#else
+static void *hostGl(const char *name)
+{
+    return (void *)SDL_GL_GetProcAddress(name);
+}
 #endif
 
 #pragma pack(push, 1)
@@ -164,8 +186,8 @@ static void programString(unsigned target, unsigned format, int len, const void 
     if (trace)
     {
         int position = -1;
-        ((void (*)(unsigned, int *))SDL_GL_GetProcAddress("glGetIntegerv"))(GL_PROGRAM_ERROR_POSITION_ARB, &position);
-        const char *error = ((const char *(*)(unsigned))SDL_GL_GetProcAddress("glGetString"))(GL_PROGRAM_ERROR_STRING_ARB);
+        ((void (*)(unsigned, int *))hostGl("glGetIntegerv"))(GL_PROGRAM_ERROR_POSITION_ARB, &position);
+        const char *error = ((const char *(*)(unsigned))hostGl("glGetString"))(GL_PROGRAM_ERROR_STRING_ARB);
         fprintf(stderr, "Namco N2: program %.*s%s%s%s\n", (int)strcspn((const char *)string, "\n"), (const char *)string,
                 translated ? " (translated)" : "", position >= 0 ? " ERROR: " : "", position >= 0 && error ? error : "");
     }
@@ -297,10 +319,10 @@ static void *glProc(const char *name)
     for (size_t i = 0; i < sizeof(wrapped) / sizeof(wrapped[0]); i++)
         if (strcmp(name, wrapped[i].name) == 0)
         {
-            *wrapped[i].real = (void *)SDL_GL_GetProcAddress(name);
+            *wrapped[i].real = hostGl(name);
             return wrapped[i].replacement;
         }
-    return (void *)SDL_GL_GetProcAddress(name);
+    return hostGl(name);
 }
 
 // The window, its context current on the calling thread (the game's render
@@ -325,6 +347,12 @@ static AdmWindow *admCreateWindowi(void)
             log_error("Namco N2: window: %s", SDL_GetError());
             return NULL;
         }
+#ifdef _WIN32
+        // The loader's cdecl passthroughs (hostGl) call glad's pointers: set
+        // for this context before the game's first call, or they do nothing.
+        if (!gladLoadGL((GLADloadfunc)SDL_GL_GetProcAddress))
+            log_error("Namco N2: OpenGL entry points not loaded");
+#endif
         frameScaleInit((void *(*)(const char *))SDL_GL_GetProcAddress, getConfig()->keepAspectRatio);
         frameScaleSetFrame(frameWidth, frameHeight, NULL);
         int patched = namcoN2PatchEntryPoints("gl", glProc);
@@ -351,6 +379,10 @@ static int admGetDeviceAttribi(int device, int attribute, int *value)
     return 1;
 }
 
+#ifdef _WIN32
+void llShotFrame(void);
+#endif
+
 static int admSwapBuffers(AdmWindow *w)
 {
     SDL_Event e;
@@ -359,6 +391,9 @@ static int admSwapBuffers(AdmWindow *w)
     int width = 0, height = 0;
     if (SDL_GetWindowSizeInPixels(window, &width, &height) && width > 0 && height > 0)
         frameScalePresent(0, 0, width, height, 0, 0, 0);
+#ifdef _WIN32
+    llShotFrame(); // (LL_SHOT: graphics/glxBridge.c)
+#endif
     SDL_GL_SwapWindow(window);
     while (SDL_PollEvent(&e))
         if (e.type == SDL_EVENT_QUIT)

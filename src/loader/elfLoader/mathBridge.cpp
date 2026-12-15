@@ -6,6 +6,22 @@
 
 #include <math.h>
 #include <cmath>
+#include <fenv.h>
+
+// The x87 exception flags (status bits, glibc's FE_* values; Gundam tests
+// them after its float conversions).
+static int bridgeFetestexcept(int excepts)
+{
+    return fetestexcept(excepts);
+}
+static int bridgeFeclearexcept(int excepts)
+{
+    return feclearexcept(excepts);
+}
+static int bridgeFeraiseexcept(int excepts)
+{
+    return feraiseexcept(excepts);
+}
 
 #define MAP(name, func) SymbolResolver::GetInstance().RegisterVTable(name, reinterpret_cast<void *>(func))
 
@@ -13,6 +29,9 @@ namespace MathBridge
 {
     void initBridges()
     {
+        MAP("fetestexcept", bridgeFetestexcept);
+        MAP("feclearexcept", bridgeFeclearexcept);
+        MAP("feraiseexcept", bridgeFeraiseexcept);
         MAP("atan", bridge_atan);
         MAP("atan2", bridge_atan2);
         MAP("atanf", bridge_atanf);

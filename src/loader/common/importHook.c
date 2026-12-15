@@ -32,6 +32,12 @@ void *hookExecutableImport(const char *name, void *replacement)
     return bridgeHookImport(name, replacement);
 }
 
+// The slot holds the hook already there, if any: chained as it is.
+void *hookExecutableImportChained(const char *name, void *replacement)
+{
+    return hookExecutableImport(name, replacement);
+}
+
 void *bridgeResolveSymbol(const char *symbolName);
 
 // The resolver's answer: the loader's bridge of that name (its cdecl GL

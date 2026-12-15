@@ -63,6 +63,10 @@ class SymbolResolver
 
     // Register a symbol exported by a dynamically loaded Linux ELF
     void RegisterNativeSymbol(const std::string &symbolName, void *symbolPtr);
+    const std::unordered_map<std::string, void *> &NativeSymbols() const
+    {
+        return m_NativeSymbols;
+    }
 
     // The main executable's function imports, as relocated (see
     // common/elfImports.h): recorded by the loader, read by the games that
@@ -87,6 +91,7 @@ class SymbolResolver
     // a symbol it exports, by that handle (nullptr: not such a handle, or
     // not there).
     void *NativeLoaderByName(const std::string &fileName);
+    bool IsNativeLoaderHandle(void *handle);
     void *FindInNativeLoader(void *handle, const std::string &symbolName);
 
     // The main executable's copies of the libraries' objects (R_386_COPY):

@@ -26,9 +26,11 @@
 #include <pthread.h>
 #include <unistd.h>
 #include <sys/stat.h>
+#ifndef _WIN32
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
+#endif
 
 #define SRV_HTTP_PORT 18080
 #define SRV_CAB_PORT 18253

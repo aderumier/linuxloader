@@ -11,6 +11,9 @@ namespace PthreadBridge
 {
 
     int bridgePthreadSetCancelType(int mode, int *oldtype);
+    void bridgePthreadCleanupNoop(void *buffer);
+    void bridgePthreadCleanupPush(void *buffer, void (*routine)(void *), void *arg);
+    void bridgePthreadCleanupPop(void *buffer, int execute);
     int bridgePthreadTimedJoinNp(void *thread, void **thread_return, const void *abstime);
     void bridgePthreadKeyCreate(void *key, void (*destructor)(void *));
     int bridgePthreadMutexAttrSetPshared(void *attr, int pshared);
@@ -87,6 +90,8 @@ namespace PthreadBridge
         MAP("pthread_attr_destroy", PthreadEmu::pthreadAttrDestroy);
         MAP("pthread_attr_setstacksize", PthreadEmu::pthreadAttrSetstacksize);
         MAP("pthread_attr_getstacksize", PthreadEmu::pthreadAttrGetstacksize);
+        MAP("pthread_attr_setstack", PthreadEmu::pthreadAttrSetstack);
+        MAP("pthread_attr_setaffinity_np", PthreadEmu::pthreadAttrSetaffinityNp);
         MAP("pthread_attr_setdetachstate", PthreadEmu::pthreadAttrSetdetachstate);
         MAP("pthread_attr_getdetachstate", PthreadEmu::pthreadAttrGetdetachstate);
 
@@ -94,6 +99,7 @@ namespace PthreadBridge
         MAP("pthread_setschedparam", PthreadEmu::pthreadSetSchedparam);
         MAP("pthread_getschedparam", PthreadEmu::pthreadGetSchedparam);
         MAP("sched_yield", PthreadEmu::schedYield);
+        MAP("pthread_yield", PthreadEmu::schedYield);
         MAP("pthread_attr_setschedparam", LibcBridge::bridgeStubSuccess);
         MAP("pthread_attr_setschedpolicy", LibcBridge::bridgeStubSuccess);
         MAP("sched_getaffinity", LibcBridge::bridgeStubSuccess);
@@ -112,6 +118,9 @@ namespace PthreadBridge
         MAP("pthread_mutexattr_destroy", PthreadEmu::pthreadMutexattrDestroy);
         MAP("pthread_mutexattr_settype", PthreadEmu::pthreadMutexattrSettype);
         MAP("pthread_mutexattr_gettype", PthreadEmu::pthreadMutexattrGettype);
+        // The old glibc names (same kind values: fast 0, recursive 1, errorcheck 2).
+        MAP("pthread_mutexattr_setkind_np", PthreadEmu::pthreadMutexattrSettype);
+        MAP("pthread_mutexattr_getkind_np", PthreadEmu::pthreadMutexattrGettype);
 
         // Condition variable functions
         MAP("pthread_cond_init", PthreadEmu::pthreadCondInit);
@@ -124,6 +133,8 @@ namespace PthreadBridge
         // Condition variable attributes
         MAP("pthread_condattr_init", PthreadEmu::pthreadCondattrInit);
         MAP("pthread_condattr_destroy", PthreadEmu::pthreadCondattrDestroy);
+        MAP("pthread_condattr_setclock", PthreadEmu::pthreadCondattrSetclock);
+        MAP("pthread_condattr_getclock", PthreadEmu::pthreadCondattrGetclock);
 
         // Read-write lock functions
         MAP("pthread_rwlock_init", PthreadEmu::pthreadRwlockInit);
@@ -171,6 +182,16 @@ namespace PthreadBridge
         // timed join reports "not joined" so callers take their timeout path.
         MAP("pthread_setcanceltype", bridgePthreadSetCancelType);
         MAP("pthread_setcancelstate", bridgePthreadSetCancelType);
+        // pthread_cleanup_push/pop's bookkeeping (WMMT5DX+): nothing to
+        // record, a thread is never cancelled at a cancellation point here.
+        MAP("__pthread_register_cancel", bridgePthreadCleanupNoop);
+        MAP("__pthread_unregister_cancel", bridgePthreadCleanupNoop);
+        // The older form (Counter Strike NEO's GCC 3.4 code): the buffer
+        // keeps the handler, pop runs it when asked to.
+        MAP("_pthread_cleanup_push", bridgePthreadCleanupPush);
+        MAP("_pthread_cleanup_push_defer", bridgePthreadCleanupPush);
+        MAP("_pthread_cleanup_pop", bridgePthreadCleanupPop);
+        MAP("_pthread_cleanup_pop_restore", bridgePthreadCleanupPop);
         MAP("pthread_timedjoin_np", bridgePthreadTimedJoinNp);
         MAP("__pthread_key_create", bridgePthreadKeyCreate);
         MAP("pthread_mutexattr_setpshared", bridgePthreadMutexAttrSetPshared);
@@ -181,6 +202,36 @@ namespace PthreadBridge
 
     // Both pthread_setcancelstate and pthread_setcanceltype are
     // (int mode, int *oldmode): the mode is an integer, not a pointer.
+    void bridgePthreadCleanupNoop(void *buffer)
+    {
+        (void)buffer;
+    }
+
+    // glibc's struct _pthread_cleanup_buffer: routine, arg, canceltype, prev.
+    struct LinuxCleanupBuffer
+    {
+        void (*routine)(void *);
+        void *arg;
+        int canceltype;
+        void *prev;
+    };
+
+    void bridgePthreadCleanupPush(void *buffer, void (*routine)(void *), void *arg)
+    {
+        LinuxCleanupBuffer *b = (LinuxCleanupBuffer *)buffer;
+        b->routine = routine;
+        b->arg = arg;
+        b->canceltype = 0;
+        b->prev = nullptr;
+    }
+
+    void bridgePthreadCleanupPop(void *buffer, int execute)
+    {
+        LinuxCleanupBuffer *b = (LinuxCleanupBuffer *)buffer;
+        if (execute && b->routine)
+            b->routine(b->arg);
+    }
+
     int bridgePthreadSetCancelType(int mode, int *oldtype)
     {
         (void)mode;

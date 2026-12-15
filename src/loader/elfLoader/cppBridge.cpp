@@ -78,6 +78,8 @@ namespace CppBridge
     INSERT(long, long, "_ZNSolsEl")
     INSERT(ulong, unsigned long, "_ZNSolsEm")
     INSERT(pointer, const void *, "_ZNSolsEPKv")
+    INSERT(llong, long long, "_ZNSolsEx")
+    INSERT(ullong, unsigned long long, "_ZNSolsEy")
 #undef EXTRACT
 #undef INSERT
 
@@ -144,9 +146,70 @@ namespace CppBridge
 2185171673u, 2364114217u, 2557710269u, 2767159799u, 2993761039u, 3238918481u,
 3504151727u, 3791104843u, 4101556399u, 4294967291u, 4294967291u};
 
+    // GCC 4.5's std::_List_node_base members (GLIBCXX_3.4.14 only, gone from
+    // the libstdc++ in ll-deps): std::list's links (Dead Heat Riders). The
+    // node is {next, prev}; a member function takes this as its first
+    // argument, cdecl.
+    struct ListNode
+    {
+        ListNode *next, *prev;
+    };
+
+    // this goes before position.
+    static void listHook(ListNode *self, ListNode *position)
+    {
+        self->next = position;
+        self->prev = position->prev;
+        position->prev->next = self;
+        position->prev = self;
+    }
+
+    static void listUnhook(ListNode *self)
+    {
+        self->prev->next = self->next;
+        self->next->prev = self->prev;
+    }
+
+    // [first, last) moved before this.
+    static void listTransfer(ListNode *self, ListNode *first, ListNode *last)
+    {
+        if (self == last)
+            return;
+        last->prev->next = self;
+        first->prev->next = last;
+        self->prev->next = first;
+        ListNode *tmp = self->prev;
+        self->prev = last->prev;
+        last->prev = first->prev;
+        first->prev = tmp;
+    }
+
+    static void listReverse(ListNode *self)
+    {
+        ListNode *n = self;
+        do
+        {
+            ListNode *t = n->next;
+            n->next = n->prev;
+            n->prev = t;
+            n = n->prev;
+        } while (n != self);
+    }
+
+    static void ctypeWidenInit(const void *self);
+    static const char *badCastWhat(const void *self);
+    static const char *badTypeidWhat(const void *self);
+    static void *wostreamInsert(void *os, const unsigned int *s, int n);
+
     void initLibstdcxxBridges()
     {
         MAP("_ZNSt3tr18__detail12__prime_listE", const_cast<unsigned long *>(tr1PrimeList));
+        // The same table for std::unordered_map (GCC 4.5, WMMT5DX+).
+        MAP("_ZNSt8__detail12__prime_listE", const_cast<unsigned long *>(tr1PrimeList));
+        MAP("_ZNSt15_List_node_base7_M_hookEPS_", listHook);
+        MAP("_ZNSt15_List_node_base9_M_unhookEv", listUnhook);
+        MAP("_ZNSt15_List_node_base11_M_transferEPS_S0_", listTransfer);
+        MAP("_ZNSt15_List_node_base10_M_reverseEv", listReverse);
         MAP("_ZNSi10_M_extractIbEERSiRT_", extract_bool);
         MAP("_ZNSi10_M_extractIdEERSiRT_", extract_double);
         MAP("_ZNSi10_M_extractIfEERSiRT_", extract_float);
@@ -162,6 +225,76 @@ namespace CppBridge
         MAP("_ZNKSt3tr14hashISsEclESs", tr1StringHash);
         MAP("_ZNSt8__detail15_List_node_base7_M_hookEPS0_", bridgeListNodeHook);
         MAP("_ZSt16__ostream_insertIcSt11char_traitsIcEERSt13basic_ostreamIT_T0_ES6_PKS3_i", bridgeOstreamInsert);
+        // WMMT4/5DX+, Gundam (GCC 4.5).
+        MAP("_ZNSo9_M_insertIxEERSoT_", insert_llong);
+        MAP("_ZNSo9_M_insertIyEERSoT_", insert_ullong);
+        MAP("_ZSt16__ostream_insertIwSt11char_traitsIwEERSt13basic_ostreamIT_T0_ES6_PKS3_i", wostreamInsert);
+        MAP("_ZNKSt5ctypeIcE13_M_widen_initEv", ctypeWidenInit);
+        MAP("_ZNKSt8bad_cast4whatEv", badCastWhat);
+        MAP("_ZNKSt10bad_typeid4whatEv", badTypeidWhat);
+    }
+
+    // std::ctype<char>::_M_widen_init() (GLIBCXX_3.4.11), which the games'
+    // inlined widen() calls once: the cache of do_widen over the 256 chars.
+    // The old library's ctype<char> has the same fields (its constructor
+    // clears _M_widen_ok at 0x1c and _M_narrow_ok at 0x21d): _M_widen is at
+    // 0x1d; do_widen(lo, hi, to) is the vtable's eighth entry.
+    static void ctypeWidenInit(const void *self)
+    {
+        typedef const char *(__attribute__((cdecl)) * DoWiden)(const void *, const char *, const char *, char *);
+        unsigned char *ctype = (unsigned char *)self;
+        char table[256];
+        for (int i = 0; i < 256; i++)
+            table[i] = (char)i;
+        DoWiden doWiden = (DoWiden)(*(void ***)self)[7];
+        doWiden(self, table, table + 256, (char *)ctype + 0x1d);
+        ctype[0x1c] = memcmp(table, ctype + 0x1d, 256) ? 2 : 1;
+    }
+
+    static const char *badCastWhat(const void *self)
+    {
+        (void)self;
+        return "std::bad_cast";
+    }
+
+    static const char *badTypeidWhat(const void *self)
+    {
+        (void)self;
+        return "std::bad_typeid";
+    }
+
+    // std::__ostream_insert for wchar_t (glibc's 4-byte wchar_t): the old
+    // library's operator<< of a terminated copy, its write() for embedded
+    // NULs.
+    static void *wostreamInsert(void *os, const unsigned int *s, int n)
+    {
+        typedef void *(__attribute__((cdecl)) * InsertFn)(void *, const unsigned int *);
+        typedef void *(__attribute__((cdecl)) * WriteFn)(void *, const unsigned int *, int);
+        static InsertFn insert;
+        static WriteFn write;
+        int nul = 0;
+
+        if (!insert)
+            insert = (InsertFn)oldOperator("_ZStlsIwSt11char_traitsIwEERSt13basic_ostreamIT_T0_ES6_PKS3_");
+        if (!write)
+            write = (WriteFn)oldOperator("_ZNSt13basic_ostreamIwSt11char_traitsIwEE5writeEPKwi");
+        if (n < 0)
+            n = 0;
+        for (int i = 0; i < n; i++)
+            nul |= s[i] == 0;
+        if (insert && !nul)
+        {
+            unsigned int *copy = (unsigned int *)malloc(((size_t)n + 1) * sizeof(*copy));
+            if (copy)
+            {
+                memcpy(copy, s, (size_t)n * sizeof(*copy));
+                copy[n] = 0;
+                void *ret = insert(os, copy);
+                free(copy);
+                return ret;
+            }
+        }
+        return write ? write(os, s, n) : os;
     }
 
     // std::__detail::_List_node_base::_M_hook(position): links this node

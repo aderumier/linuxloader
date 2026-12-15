@@ -224,9 +224,12 @@ Display *bridgeGlxGetCurrentDisplay()
     return (Display *)&g_dummy_display_mem;
 }
 
+// The calling thread's context (the game's own of several: WMMT5DX+'s
+// render and loading threads), else the window's as before.
 GLXContext bridgeGlxGetCurrentContext()
 {
-    return (GLXContext)getSDLContext();
+    SDL_GLContext current = SDL_GL_GetCurrentContext();
+    return (GLXContext)(current ? current : getSDLContext());
 }
 
 GLXDrawable bridgeGlxGetCurrentDrawable()
@@ -288,6 +291,52 @@ XVisualInfo *bridgeGlxGetVisualFromFBConfig(Display *dpy, GLXFBConfig config)
 }
 
 
+#ifdef _WIN32
+// Contexts sharing the window's, made at its making (sdlCalls.c), where the
+// window's context is current on the calling thread: NVIDIA's driver shares
+// neither with wglShareLists after the making (ERROR_BUSY) nor at the making
+// (wglCreateContextAttribsARB, error 0xc00720dd) while the window's context is
+// current on another thread, as it is when the game makes its contexts on
+// its render and loading threads (WMMT4: unshared, black, GL_INVALID_
+// FRAMEBUFFER_OPERATION on each draw). Wine accepted both.
+#define WIN_SHARED_CONTEXTS 8
+static HGLRC winSharedContexts[WIN_SHARED_CONTEXTS];
+static int winSharedCount, winSharedNext;
+
+void glxBridgeWinContextReady(void)
+{
+    typedef HGLRC(WINAPI * CreateAttribsFn)(HDC, HGLRC, const int *);
+    HMODULE gl = GetModuleHandleA("opengl32.dll");
+    PROC(WINAPI * getProc)(LPCSTR) = gl ? (PROC(WINAPI *)(LPCSTR))(void *)GetProcAddress(gl, "wglGetProcAddress") : NULL;
+    HGLRC(WINAPI * current)(void) = gl ? (HGLRC(WINAPI *)(void))(void *)GetProcAddress(gl, "wglGetCurrentContext") : NULL;
+    HDC(WINAPI * currentDc)(void) = gl ? (HDC(WINAPI *)(void))(void *)GetProcAddress(gl, "wglGetCurrentDC") : NULL;
+    CreateAttribsFn create = getProc ? (CreateAttribsFn)(void *)getProc("wglCreateContextAttribsARB") : NULL;
+    HGLRC window = current ? current() : NULL;
+    HDC dc = currentDc ? currentDc() : NULL;
+    static const int attribs[] = {0};
+
+    if (!create || !window || !dc)
+        return;
+    while (winSharedCount < WIN_SHARED_CONTEXTS)
+    {
+        HGLRC rc = create(dc, window, attribs);
+        if (!rc)
+        {
+            log_error("Shared GL contexts: only %d (error %lu)", winSharedCount, GetLastError());
+            break;
+        }
+        winSharedContexts[winSharedCount++] = rc;
+    }
+}
+
+// The next made context sharing the window's: those all share one group.
+static HGLRC winSharedContext(void)
+{
+    int i = __atomic_fetch_add(&winSharedNext, 1, __ATOMIC_SEQ_CST);
+    return i < winSharedCount ? winSharedContexts[i] : NULL;
+}
+#endif
+
 GLXContext bridgeGlxCreateNewContext(Display *dpy, GLXFBConfig config, int render_type, GLXContext share_list, bool direct)
 {
 
@@ -309,7 +358,29 @@ GLXContext bridgeGlxCreateNewContext(Display *dpy, GLXFBConfig config, int rende
         return (GLXContext)getSDLContext();
     }
 
+#ifdef _WIN32
+    // One made sharing the window's (see winSharedContexts).
+    if (share_list)
+    {
+        HGLRC rc = winSharedContext();
+        if (rc)
+        {
+            log_info("Created GL context: %p, sharing with %p (made with the window's)", (void *)rc,
+                     (void *)share_list);
+            return (GLXContext)rc;
+        }
+    }
+
+    // Shared with the context the game names: SDL shares with the calling
+    // thread's current one, and the game makes its contexts on threads
+    // with none (WMMT5DX+: render and loading threads, sharing the
+    // window's; unshared, the loaders' textures and the render thread's
+    // framebuffers were each in a context of their own, the frame black).
+    // SDL's context is the WGL one, shared before anything is made in it.
+    SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 0);
+#else
     SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, share_list != NULL ? 1 : 0);
+#endif
 
     SDL_GLContext ctx = SDL_GL_CreateContext(getSDLWindow());
     if (!ctx)
@@ -317,7 +388,16 @@ GLXContext bridgeGlxCreateNewContext(Display *dpy, GLXFBConfig config, int rende
         log_error("Failed to create GL context: %s", SDL_GetError());
         return NULL;
     }
-    log_info("Created GL context: %p", ctx);
+#ifdef _WIN32
+    // (opengl32's, loaded by SDL: the loader is not linked with it)
+    static BOOL(WINAPI * shareLists)(HGLRC, HGLRC);
+    if (!shareLists)
+        *(FARPROC *)&shareLists = GetProcAddress(GetModuleHandleA("opengl32.dll"), "wglShareLists");
+    if (share_list && (!shareLists || !shareLists((HGLRC)share_list, (HGLRC)ctx)))
+        log_error("glXCreateNewContext: context %p not shared with %p (error %lu)", ctx, (void *)share_list,
+                  GetLastError());
+#endif
+    log_info("Created GL context: %p%s%p", ctx, share_list ? ", sharing with " : "", (void *)share_list);
     return (GLXContext)ctx;
 }
 
@@ -416,6 +496,22 @@ int bridgeGlxQueryContext(Display *dpy, GLXContext ctx, int attribute, int *valu
     if (value)
         *value = attribute == 0x8011 ? 0x8014 : attribute == 0x8013 ? 1 : 0; // GLX_RENDER_TYPE: GLX_RGBA_TYPE
     return 0;
+}
+
+void bridgeGlxWaitGL(void)
+{
+}
+
+void bridgeGlxWaitX(void)
+{
+}
+
+void bridgeGlxCopyContext(Display *dpy, GLXContext source, GLXContext destination, unsigned long mask)
+{
+    (void)dpy;
+    (void)source;
+    (void)destination;
+    (void)mask;
 }
 
 void bridgeGlxSelectEvent(Display *dpy, GLXDrawable draw, unsigned long event_mask)
@@ -534,6 +630,87 @@ int bridgegluUnProject(double winX, double winY, double winZ, const double *mode
 
 #endif
 
+#ifdef _WIN32
+// LL_SHOT=<dir>: the current GL window's back buffer, as about to be shown,
+// saved as <dir>/shot_NNNN.ppm every LL_SHOT_PERIOD seconds (4; first after
+// LL_SHOT_FROM): the frame on a remote machine without a desktop capture.
+// Called before each swap (here, and at the SDL 1.2 games' own swap).
+void llShotFrame(void)
+{
+    typedef void(WINAPI * GetIntegervFn)(GLenum, GLint *);
+    typedef void(WINAPI * ReadPixelsFn)(GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void *);
+    typedef void(WINAPI * EnumFn)(GLenum);
+    typedef void(WINAPI * PixelStoreiFn)(GLenum, GLint);
+    typedef GLenum(WINAPI * GetErrorFn)(void);
+    typedef void(APIENTRY * BindFramebufferFn)(GLenum, GLuint);
+    static const char *dir;
+    static int checked, count;
+    static ULONGLONG next;
+    static GetIntegervFn getIntegerv;
+    static ReadPixelsFn readPixels;
+    static EnumFn readBuffer;
+    static PixelStoreiFn pixelStorei;
+    static GetErrorFn getError;
+    static HDC(WINAPI * currentDc)(void);
+    static PROC(WINAPI * getProc)(LPCSTR);
+    RECT rect;
+
+    if (!checked)
+    {
+        HMODULE gl = GetModuleHandleA("opengl32.dll");
+        checked = 1;
+        dir = getenv("LL_SHOT");
+        next = GetTickCount64() + (ULONGLONG)(1000 * (getenv("LL_SHOT_FROM") ? atof(getenv("LL_SHOT_FROM")) : 4));
+        if (gl)
+        {
+            getIntegerv = (GetIntegervFn)(void *)GetProcAddress(gl, "glGetIntegerv");
+            readPixels = (ReadPixelsFn)(void *)GetProcAddress(gl, "glReadPixels");
+            readBuffer = (EnumFn)(void *)GetProcAddress(gl, "glReadBuffer");
+            pixelStorei = (PixelStoreiFn)(void *)GetProcAddress(gl, "glPixelStorei");
+            getError = (GetErrorFn)(void *)GetProcAddress(gl, "glGetError");
+            currentDc = (HDC(WINAPI *)(void))(void *)GetProcAddress(gl, "wglGetCurrentDC");
+            getProc = (PROC(WINAPI *)(LPCSTR))(void *)GetProcAddress(gl, "wglGetProcAddress");
+        }
+    }
+    if (!dir || GetTickCount64() < next || !readPixels || !currentDc || !getIntegerv)
+        return;
+    next = GetTickCount64() + (ULONGLONG)(1000 * (getenv("LL_SHOT_PERIOD") ? atof(getenv("LL_SHOT_PERIOD")) : 4));
+    HWND hwnd = currentDc() ? WindowFromDC(currentDc()) : NULL;
+    if (!hwnd || !GetClientRect(hwnd, &rect))
+        return;
+    int width = rect.right - rect.left, height = rect.bottom - rect.top;
+    if (width <= 0 || height <= 0)
+        return;
+    unsigned char *pixels = malloc((size_t)width * height * 3);
+    char path[MAX_PATH];
+    snprintf(path, sizeof(path), "%s\\shot_%04d.ppm", dir, count++);
+    FILE *f = pixels ? fopen(path, "wb") : NULL;
+    if (f)
+    {
+        BindFramebufferFn bind = getProc ? (BindFramebufferFn)(void *)getProc("glBindFramebufferEXT") : NULL;
+        GLint readFbo = 0, pack = 4, readMode = GL_BACK;
+        getIntegerv(GL_READ_FRAMEBUFFER_BINDING, &readFbo);
+        getIntegerv(GL_PACK_ALIGNMENT, &pack);
+        getIntegerv(GL_READ_BUFFER, &readMode);
+        if (readFbo && bind)
+            bind(GL_READ_FRAMEBUFFER, 0);
+        readBuffer(GL_BACK);
+        pixelStorei(GL_PACK_ALIGNMENT, 1);
+        readPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, pixels);
+        pixelStorei(GL_PACK_ALIGNMENT, pack);
+        if (readFbo && bind)
+            bind(GL_READ_FRAMEBUFFER, readFbo);
+        readBuffer(readMode);
+        fprintf(f, "P6\n%d %d\n255\n", width, height);
+        for (int y = height - 1; y >= 0; y--)
+            fwrite(pixels + (size_t)y * width * 3, 1, (size_t)width * 3, f);
+        fclose(f);
+        log_info("LL_SHOT: %s (%dx%d, GL error %#x)", path, width, height, getError ? getError() : 0);
+    }
+    free(pixels);
+}
+#endif
+
 void bridgeGlxSwapBuffers(Display *dpy, GLXDrawable drawable)
 {
     EmulatorConfig *config = getConfig();
@@ -551,6 +728,10 @@ void bridgeGlxSwapBuffers(Display *dpy, GLXDrawable drawable)
     // binder (see igs/igs.c), as on Linux at the game's own swap.
     if (isIgsGame())
         igsBeforeSwap();
+    // The windowX11 games (the Namco ES1's, with their own X window) draw
+    // into the loader's frame: scaled into the window here (a no-op for
+    // the other games).
+    namcoEs1BeforeSwap(dpy, drawable);
 #endif
 
     if (config->borderEnabled && !ownSize)
@@ -576,6 +757,9 @@ void bridgeGlxSwapBuffers(Display *dpy, GLXDrawable drawable)
 
     pollEvents();
 
+#ifdef _WIN32
+    llShotFrame();
+#endif
     SDL_GL_SwapWindow(getSDLWindow());
 
     /* Runs after the swap so the buffers it clears are the ones the new size got. */
@@ -590,7 +774,9 @@ void bridgeGlxSwapBuffers(Display *dpy, GLXDrawable drawable)
     static char windowTitle[256] = {0};
     localFps = calculateFps();
     sprintf(windowTitle, "%s - FPS: %.2f", getGameName(), localFps);
-    SDL_SetWindowTitle(getSDLWindow(), windowTitle);
+    // (by the window's thread only: see sdlOnWindowThread)
+    if (sdlOnWindowThread())
+        SDL_SetWindowTitle(getSDLWindow(), windowTitle);
     fpsOverlayUpdateFps(localFps);
 
     if (gId == QUIZ_AXA_SBMS || gId == QUIZ_AXA_SBUR_LIVE)
@@ -873,10 +1059,7 @@ extern "C"
 
     void glXSwapBuffers(Display *dpy, GLXDrawable drawable)
     {
-        // The windowX11 games (the Namco ES1's, with their own X window)
-        // draw into the loader's frame; it is scaled into the window here,
-        // before the swap (a no-op for the other games).
-        namcoEs1BeforeSwap(dpy, drawable);
+        // (The Namco ES1 frame is scaled in bridgeGlxSwapBuffers.)
         bridgeGlxSwapBuffers(dpy, drawable);
     }
 

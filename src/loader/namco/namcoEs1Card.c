@@ -6,7 +6,11 @@
 // kept in an ini file of the game's (ChipId, Serial): its server knows the
 // user by it. Each game's reader (its BngRw library) is its own.
 
+#ifdef _WIN32
+#include "namcoWin.h"
+#else
 #include <dlfcn.h>
+#endif
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>

@@ -173,6 +173,22 @@ int PthreadEmu::pthreadAttrSetstacksize(void *attr, size_t stacksize)
     return 0;
 }
 
+// The caller's stack (WMMT4/5DX+'s worker threads): its size only, the
+// thread gets one of the loader's of that size.
+int PthreadEmu::pthreadAttrSetstack(void *attr, void *stackaddr, size_t stacksize)
+{
+    (void)stackaddr;
+    return pthreadAttrSetstacksize(attr, stacksize);
+}
+
+int PthreadEmu::pthreadAttrSetaffinityNp(void *attr, size_t cpusetsize, const void *cpuset)
+{
+    (void)attr;
+    (void)cpusetsize;
+    (void)cpuset;
+    return 0;
+}
+
 int PthreadEmu::pthreadAttrGetstacksize(const void *attr, size_t *stacksize)
 {
     if (!attr || !stacksize)

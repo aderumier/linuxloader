@@ -26,11 +26,16 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/ioctl.h>
 #include <sys/stat.h>
-#include <sys/syscall.h>
 #include <time.h>
 #include <unistd.h>
+#ifndef _WIN32
+#include <sys/ioctl.h>
+#include <sys/syscall.h>
+#else
+#include <direct.h>
+#define FIONREAD 0x541b // the Linux value the game passes
+#endif
 
 #include "namcoN2.h"
 #include "../log/log.h"
@@ -115,7 +120,11 @@ static void saveCard(void)
     cardDir(dir, sizeof(dir));
     // The system call itself: the loader's mkdir() leaves paths under /home
     // alone (the Lindbergh games' /home/disk*), and the game may be there.
+#ifdef _WIN32
+    if (_mkdir(dir) != 0 && errno != EEXIST)
+#else
     if (syscall(SYS_mkdir, dir, 0755) != 0 && errno != EEXIST)
+#endif
         log_error("Namco N2 card: cannot make %s: %s", dir, strerror(errno));
     FILE *f = fopen(cardPath, "wb");
     if (!f)
@@ -395,7 +404,11 @@ int namcoN2CardOpen(int (*realOpen)(const char *, int, ...))
     pthread_mutex_lock(&lock);
     trace = getenv("NAMCO_CARD_TRACE") != NULL;
     if (cardFd < 0)
+#ifdef _WIN32
+        cardFd = realOpen("nul", O_RDWR);
+#else
         cardFd = realOpen("/dev/null", O_RDWR);
+#endif
     inputLen = outputLen = 0;
     haveCommand = 0;
     pthread_mutex_unlock(&lock);

@@ -7,13 +7,17 @@
 // cabinet empties its peer entry for the terminal each frame and fills it from
 // that frame's datagram: it is sent every 4 ms.
 
+#ifdef _WIN32
+#include "namcoWin.h"
+#else
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <sys/socket.h>
+#endif
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-#include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -150,6 +154,11 @@ static void packet(Packet *p, uint32_t frame)
 
 static void *terminalThread(void *arg)
 {
+#ifdef _WIN32
+    // (the loader's own Winsock calls: started here, it may not be yet)
+    WSADATA wsa;
+    WSAStartup(MAKEWORD(2, 2), &wsa);
+#endif
     int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     int one = 1, ttl = 255;
     struct sockaddr_in local = {0}, group = {0};
@@ -177,8 +186,10 @@ static void *terminalThread(void *arg)
     setsockopt(s, IPPROTO_IP, IP_MULTICAST_IF, &loopback, sizeof(loopback));
     setsockopt(s, IPPROTO_IP, IP_MULTICAST_LOOP, &one, sizeof(one));
     // It only sends: no copy of the group's traffic queued for it.
+#ifdef IP_MULTICAST_ALL // (Linux's)
     int zero = 0;
     setsockopt(s, IPPROTO_IP, IP_MULTICAST_ALL, &zero, sizeof(zero));
+#endif
     group.sin_family = AF_INET;
     group.sin_port = htons(PORT);
     inet_pton(AF_INET, GROUP, &group.sin_addr);

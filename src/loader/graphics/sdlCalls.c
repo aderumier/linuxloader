@@ -9,6 +9,9 @@
 #include <X11/Xlib.h>
 #include <GL/glx.h>
 #endif
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 #include <glad/gl.h>
 #include <SDL3/SDL.h>
@@ -230,6 +233,10 @@ void startSDL()
         SDL_GL_SetSwapInterval(0);
 
 #ifdef _WIN32
+    {
+        extern void glxBridgeWinContextReady(void);
+        glxBridgeWinContextReady();
+    }
     // Loaded by the GPU detection on the Lindbergh path, which the Raw
     // Thrills glut games skip.
     if (!glad_glClear)
@@ -373,6 +380,52 @@ void refreshResizedDrawable()
 SDL_Window *getSDLWindow()
 {
     return g_SdlWindow;
+}
+
+#ifdef _WIN32
+static HWND windowHandle(void)
+{
+    return g_SdlWindow ? (HWND)SDL_GetPointerProperty(SDL_GetWindowProperties(g_SdlWindow),
+                                                      SDL_PROP_WINDOW_WIN32_HWND_POINTER, NULL)
+                       : NULL;
+}
+#endif
+
+// A window's title, size and position are changed by messages its thread
+// handles: from another thread the call waits for that thread. WMMT5DX+
+// swaps on a render thread while its main thread, the window's, waits on
+// that thread: a deadlock (no first frame).
+bool sdlOnWindowThread(void)
+{
+#ifdef _WIN32
+    HWND hwnd = windowHandle();
+    return !hwnd || GetWindowThreadProcessId(hwnd, NULL) == GetCurrentThreadId();
+#else
+    return true;
+#endif
+}
+
+void sdlResizeWindow(int width, int height)
+{
+    if (!g_SdlWindow)
+        return;
+#ifdef _WIN32
+    if (!sdlOnWindowThread())
+    {
+        // (SWP_ASYNCWINDOWPOS: posted to the window's thread, no wait)
+        int w, h;
+        SDL_GetWindowSize(g_SdlWindow, &w, &h);
+        if (w == width && h == height)
+            return;
+        HWND hwnd = windowHandle();
+        RECT r = {0, 0, width, height};
+        AdjustWindowRectEx(&r, (DWORD)GetWindowLongW(hwnd, GWL_STYLE), FALSE, (DWORD)GetWindowLongW(hwnd, GWL_EXSTYLE));
+        SetWindowPos(hwnd, NULL, 0, 0, r.right - r.left, r.bottom - r.top,
+                     SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+        return;
+    }
+#endif
+    SDL_SetWindowSize(g_SdlWindow, width, height);
 }
 
 SDL_GLContext getSDLContext()
