@@ -49,6 +49,13 @@ extern int gGrp;
 // Deal or No Deal's parallel port panel (rawthrills/rtDond.c): 1 when the
 // in/out is the panel's port (0x378..0x37a), else 0.
 extern "C" int rtDondPortIo(int in, uint16_t port, uint32_t *eax);
+extern "C" void llProfileStart(void); // (common/winProfile.c)
+extern "C" void llFaultStack(uint32_t code, uint32_t eip, uint32_t esp);
+
+namespace GsTls
+{
+    bool HandleFault(CONTEXT *ctx);
+}
 
 HMODULE hGlDLL = NULL;
 
@@ -58,6 +65,23 @@ LONG CALLBACK myVectoredHandler(PEXCEPTION_POINTERS ExceptionInfo)
     PCONTEXT ctx = ExceptionInfo->ContextRecord;
 
     if (exceptionCode == EXCEPTION_ACCESS_VIOLATION || exceptionCode == EXCEPTION_PRIV_INSTRUCTION) {
+        // The main ELF's own TLS block, %gs accesses (elfLoader/gsTls.cpp).
+        if (GsTls::HandleFault(ctx))
+            return EXCEPTION_CONTINUE_EXECUTION;
+        llFaultStack(exceptionCode, ctx->Eip, ctx->Esp);
+        // A call through a null pointer: where it came from.
+        if (ctx->Eip == 0 && !IsBadReadPtr((void *)(uintptr_t)ctx->Esp, 4))
+        {
+            uint32_t from = *(uint32_t *)(uintptr_t)ctx->Esp;
+            HMODULE module = NULL;
+            char name[MAX_PATH] = "?";
+            if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                   (LPCSTR)(uintptr_t)from, &module))
+                GetModuleFileNameA(module, name, sizeof(name));
+            fprintf(stderr, "Call to address 0 from %#lx (%s+%#lx)\n", (unsigned long)from, name,
+                    (unsigned long)(from - (uint32_t)(uintptr_t)module));
+            fflush(stderr);
+        }
         uint8_t* pint = (uint8_t*)ctx->Eip;
         if (pint && !IsBadReadPtr(pint, 2)) {
             if (pint[0] == 0xCD && pint[1] == 0x80) {
@@ -142,6 +166,16 @@ LONG CALLBACK myVectoredHandler(PEXCEPTION_POINTERS ExceptionInfo)
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
+namespace EpollBridge
+{
+void initBridges();
+}
+
+namespace MqBridge
+{
+void initBridges();
+}
+
 void initBridges()
 {
     FileSystemBridge::initBridges();
@@ -157,6 +191,8 @@ void initBridges()
     RegexBridge::initBridges();
     MathBridge::initBridges();
     CppBridge::initLibstdcxxBridges();
+    EpollBridge::initBridges();
+    MqBridge::initBridges();
     // Last, so its popen/system win over the libc bridge's (see rtBridge.cpp).
     RtBridge::initBridges();
 }
@@ -319,6 +355,7 @@ int main(int argc, char *argv[], char *envp[])
     }
     final_argv_arr[final_argc] = NULL;
 
+    llProfileStart(); // LL_PROFILE=<seconds> (common/winProfile.c)
     if (!loader.Execute(final_argc, final_argv_arr, envp))
     {
         log_error("Failed to execute ELF file.");

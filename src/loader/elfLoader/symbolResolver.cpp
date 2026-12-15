@@ -110,6 +110,8 @@ static char *libcStrrchr(const char *s, int c) { return const_cast<char *>(strrc
 static char *libcStrstr(const char *s, const char *find) { return const_cast<char *>(strstr(s, find)); }
 static char *libcStrpbrk(const char *s, const char *accept) { return const_cast<char *>(strpbrk(s, accept)); }
 
+extern "C" void *glImportFront(const char *name);
+
 SymbolResolver::SymbolResolver()
 {
     m_VTables["__gmon_start__"] = reinterpret_cast<void *>(__gmon_start__);
@@ -454,6 +456,22 @@ void SymbolResolver::RecordMainImport(const std::string &symbolName, uint32_t *s
     m_MainImports.emplace_back(symbolName, slot);
 }
 
+// A replacement for a name the ELFs loaded later import (the first
+// registration of a name is the one bound).
+extern "C" void loaderRegisterNativeSymbol(const char *name, void *address)
+{
+    SymbolResolver::GetInstance().RegisterNativeSymbol(name, address);
+}
+
+// Each bound native symbol whose name starts with prefix.
+extern "C" void loaderForeachNativeSymbol(const char *prefix, void (*callback)(const char *, void *, void *), void *data)
+{
+    size_t n = strlen(prefix);
+    for (const auto &symbol : SymbolResolver::GetInstance().NativeSymbols())
+        if (symbol.first.compare(0, n, prefix) == 0)
+            callback(symbol.first.c_str(), symbol.second, data);
+}
+
 extern "C" int loaderImportSlots(const char **names, uint32_t **slots, int max)
 {
     const auto &imports = SymbolResolver::GetInstance().MainImports();
@@ -622,6 +640,16 @@ void *SymbolResolver::ResolveSymbol(const std::string &symbolName, std::string *
         if (outModuleName)
             *outModuleName = "Fallback";
         return fallbackIt->second;
+    }
+
+    // A GL function the loader has no bridge for: the ICD's, on first call
+    // (Namco ES1's glUniform*, glStencil*Separate...).
+    if (void *front = glImportFront(symbolName.c_str()))
+    {
+        log_info("Symbol %s: the ICD's, fetched on its first call", symbolName.c_str());
+        if (outModuleName)
+            *outModuleName = "GL front";
+        return front;
     }
 
     log_info("Symbol not found: %s. Generating crash stub.", symbolName.c_str());

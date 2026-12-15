@@ -12,6 +12,10 @@
 #include "../graphics/shaderPatches.h"
 #include "../graphics/glxBridge.h"
 #include "../rawthrills/rawthrills.h"
+// Namco ES1 (namco/namcoEs1.h has no C++ guard).
+extern "C" int isNamcoEs1Game(void);
+extern "C" void namcoEs1PatchShader(char *src);
+extern "C" char *namcoEs1ArbTranslate(const char *src, int len);
 #include "../patching/patchResolution.h"
 #include "loader/config/config.h"
 
@@ -720,6 +724,19 @@ extern "C" void __attribute__((cdecl)) wrap_glProgramStringARB(GLenum target, GL
     if (!glad_glProgramStringARB)
         return;
 
+    // Tank! Tank! Tank!'s programs, written for NVIDIA's extended profiles:
+    // rewritten as plain ARB ones, as on Linux (shaderPatches.c).
+    if (isNamcoEs1Game() && string && len > 0)
+    {
+        char *translated = namcoEs1ArbTranslate((const char *)string, (int)len);
+        if (translated)
+        {
+            glad_glProgramStringARB(target, format, (GLsizei)strlen(translated), translated);
+            free(translated);
+            return;
+        }
+    }
+
     // The game freads exactly ftell() bytes and passes that length without a terminator. Intel's
     // igxe3icd32 driver ignores the length and reads up to a NUL, running off the end of the buffer.
     static int intelDriver = -1;
@@ -904,10 +921,10 @@ extern "C" void __attribute__((cdecl)) wrap_glReadPixels(GLint x, GLint y, GLsiz
 
 extern "C" void __attribute__((cdecl)) wrap_glShaderSource(GLuint shader, GLsizei count, const GLchar *const *string, const GLint *length)
 {
-    // The Raw Thrills sources, written for NVIDIA's compiler, the way the
-    // Linux interposer does it (shaderPatches.c): concatenated, patched,
-    // and passed on as a single string.
-    if (isRawThrillsGame() && count > 0)
+    // The Raw Thrills and Namco ES1 sources, written for NVIDIA's compiler,
+    // the way the Linux interposer does it (shaderPatches.c): concatenated,
+    // patched, and passed on as a single string.
+    if ((isRawThrillsGame() || isNamcoEs1Game()) && count > 0)
     {
         size_t total = 0;
         for (GLsizei i = 0; i < count; i++)
@@ -923,7 +940,10 @@ extern "C" void __attribute__((cdecl)) wrap_glShaderSource(GLuint shader, GLsize
                 out += n;
             }
             *out = '\0';
-            rtPatchShaderSource(src);
+            if (isNamcoEs1Game())
+                namcoEs1PatchShader(src);
+            else
+                rtPatchShaderSource(src);
             if (glad_glShaderSource)
                 glad_glShaderSource(shader, 1, (const GLchar *const *)&src, NULL);
             free(src);
@@ -1340,6 +1360,30 @@ extern "C" void __attribute__((cdecl)) wrap_glBufferSubDataARB(GLenum target, GL
 extern "C" void __attribute__((cdecl)) wrap_glShaderSourceARB(GLhandleARB shader, GLsizei count, const GLcharARB **string,
                                                               const GLint *length)
 {
+    // Dead Heat's ARB_shader_objects sources: patched as glShaderSource's.
+    if (isNamcoEs1Game() && count > 0 && glad_glShaderSourceARB)
+    {
+        size_t total = 0;
+        for (GLsizei i = 0; i < count; i++)
+            total += length && length[i] >= 0 ? (size_t)length[i] : strlen(string[i]);
+        char *src = (char *)malloc(total + 256);
+        if (src)
+        {
+            char *out = src;
+            for (GLsizei i = 0; i < count; i++)
+            {
+                size_t n = length && length[i] >= 0 ? (size_t)length[i] : strlen(string[i]);
+                memcpy(out, string[i], n);
+                out += n;
+            }
+            *out = '\0';
+            namcoEs1PatchShader(src);
+            const GLcharARB *one = src;
+            glad_glShaderSourceARB(shader, 1, &one, NULL);
+            free(src);
+            return;
+        }
+    }
     if (glad_glShaderSourceARB)
         glad_glShaderSourceARB(shader, count, string, length);
 }
@@ -2367,6 +2411,58 @@ extern "C" void __attribute__((cdecl)) wrap_glBlitFramebuffer(GLint srcX0, GLint
 {
     if (glad_glBlitFramebuffer)
         glad_glBlitFramebuffer(srcX0, srcY0, srcX1, srcY1, dstX0, dstY0, dstX1, dstY1, mask, filter);
+}
+
+// WMMT4's (by glXGetProcAddress; it calls the stencil ones unchecked): the
+// two-sided stencil, and the EXT/NV framebuffer names as the core calls.
+extern "C" void __attribute__((cdecl)) wrap_glStencilOpSeparate(GLenum face, GLenum sfail, GLenum dpfail, GLenum dppass)
+{
+    if (glad_glStencilOpSeparate)
+        glad_glStencilOpSeparate(face, sfail, dpfail, dppass);
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glStencilFuncSeparate(GLenum face, GLenum func, GLint ref, GLuint mask)
+{
+    if (glad_glStencilFuncSeparate)
+        glad_glStencilFuncSeparate(face, func, ref, mask);
+}
+
+extern "C" GLboolean __attribute__((cdecl)) wrap_glIsFramebufferEXT(GLuint framebuffer)
+{
+    return glad_glIsFramebuffer ? glad_glIsFramebuffer(framebuffer) : GL_FALSE;
+}
+
+extern "C" GLboolean __attribute__((cdecl)) wrap_glIsRenderbufferEXT(GLuint renderbuffer)
+{
+    return glad_glIsRenderbuffer ? glad_glIsRenderbuffer(renderbuffer) : GL_FALSE;
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glGetFramebufferAttachmentParameterivEXT(GLenum target, GLenum attachment, GLenum pname, GLint *params)
+{
+    if (glad_glGetFramebufferAttachmentParameteriv)
+        glad_glGetFramebufferAttachmentParameteriv(target, attachment, pname, params);
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glRenderbufferStorageMultisampleEXT(GLenum target, GLsizei samples, GLenum internalformat, GLsizei width, GLsizei height)
+{
+    if (glad_glRenderbufferStorageMultisample)
+        glad_glRenderbufferStorageMultisample(target, samples, internalformat, width, height);
+}
+
+// (coverage samples are NVIDIA's: the color samples, as plain multisampling)
+extern "C" void __attribute__((cdecl)) wrap_glRenderbufferStorageMultisampleCoverageNV(GLenum target, GLsizei coverageSamples, GLsizei colorSamples, GLenum internalformat, GLsizei width, GLsizei height)
+{
+    (void)coverageSamples;
+    if (glad_glRenderbufferStorageMultisample)
+        glad_glRenderbufferStorageMultisample(target, colorSamples, internalformat, width, height);
+}
+
+extern "C" void __attribute__((cdecl)) wrap_glGetQueryObjectui64vEXT(GLuint id, GLenum pname, GLuint64 *params)
+{
+    if (glad_glGetQueryObjectui64v)
+        glad_glGetQueryObjectui64v(id, pname, params);
+    else if (params)
+        *params = 0;
 }
 
 extern "C" void __attribute__((cdecl)) wrap_glDrawElementsInstanced(GLenum mode, GLsizei count, GLenum type, const void * indices, GLsizei instancecount)
@@ -3941,6 +4037,24 @@ void *GLHooks_GetProcAddress(const char *procName)
         return (void *)&wrap_glBindFragDataLocation;
     if (strcmp(procName, "glBlitFramebuffer") == 0)
         return (void *)&wrap_glBlitFramebuffer;
+    if (strcmp(procName, "glBlitFramebufferEXT") == 0)
+        return (void *)&wrap_glBlitFramebuffer;
+    if (strcmp(procName, "glStencilOpSeparate") == 0)
+        return (void *)&wrap_glStencilOpSeparate;
+    if (strcmp(procName, "glStencilFuncSeparate") == 0)
+        return (void *)&wrap_glStencilFuncSeparate;
+    if (strcmp(procName, "glIsFramebufferEXT") == 0)
+        return (void *)&wrap_glIsFramebufferEXT;
+    if (strcmp(procName, "glIsRenderbufferEXT") == 0)
+        return (void *)&wrap_glIsRenderbufferEXT;
+    if (strcmp(procName, "glGetFramebufferAttachmentParameterivEXT") == 0)
+        return (void *)&wrap_glGetFramebufferAttachmentParameterivEXT;
+    if (strcmp(procName, "glRenderbufferStorageMultisampleEXT") == 0)
+        return (void *)&wrap_glRenderbufferStorageMultisampleEXT;
+    if (strcmp(procName, "glRenderbufferStorageMultisampleCoverageNV") == 0)
+        return (void *)&wrap_glRenderbufferStorageMultisampleCoverageNV;
+    if (strcmp(procName, "glGetQueryObjectui64vEXT") == 0)
+        return (void *)&wrap_glGetQueryObjectui64vEXT;
     if (strcmp(procName, "glDrawElementsInstanced") == 0)
         return (void *)&wrap_glDrawElementsInstanced;
     if (strcmp(procName, "glGenerateMipmap") == 0)

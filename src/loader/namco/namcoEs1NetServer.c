@@ -10,7 +10,11 @@
 //   service, "key=value" both ways.
 // - The game's own server (its handler, NamcoEs1NetGame): the rest.
 
+#ifdef _WIN32
+#include "namcoWin.h"
+#else
 #include <dlfcn.h>
+#endif
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>

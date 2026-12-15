@@ -472,6 +472,19 @@ int bridgeXF86VidModeQueryExtension(Display *dpy, int *event_base_return, int *e
     return 1;
 }
 
+// The one mode there is: the configured size at 60 Hz, with totals and a dot
+// clock (kHz) that make it so (Tank! Tank! Tank! divides by htotal * vtotal
+// for its refresh rate).
+static void fakeMode(unsigned short *h, unsigned short *v, unsigned short *htotal, unsigned short *vtotal,
+                     unsigned int *dotclock)
+{
+    *h = (unsigned short)getConfig()->width;
+    *v = (unsigned short)getConfig()->height;
+    *htotal = *h + 160;
+    *vtotal = *v + 45;
+    *dotclock = (unsigned int)((unsigned long long)*htotal * *vtotal * 60 / 1000);
+}
+
 int bridgeXF86VidModeGetAllModeLines(Display *dpy, int screen, int *modecount_return, XF86VidModeModeInfo ***modesinfo_return)
 {
     if (modecount_return)
@@ -484,11 +497,11 @@ int bridgeXF86VidModeGetAllModeLines(Display *dpy, int screen, int *modecount_re
         modes[0] = (XF86VidModeModeInfo *)malloc(sizeof(XF86VidModeModeInfo));
         memset(modes[0], 0, sizeof(XF86VidModeModeInfo));
 
-        modes[0]->hdisplay = (unsigned short)getConfig()->width;
-        modes[0]->vdisplay = (unsigned short)getConfig()->height;
-        modes[0]->dotclock = 60000; // Fake 60Hz dotclock
-        modes[0]->htotal = modes[0]->hdisplay + 20;
-        modes[0]->vtotal = modes[0]->vdisplay + 10;
+        fakeMode(&modes[0]->hdisplay, &modes[0]->vdisplay, &modes[0]->htotal, &modes[0]->vtotal, &modes[0]->dotclock);
+        modes[0]->hsyncstart = modes[0]->hdisplay + 48;
+        modes[0]->hsyncend = modes[0]->hdisplay + 80;
+        modes[0]->vsyncstart = modes[0]->vdisplay + 3;
+        modes[0]->vsyncend = modes[0]->vdisplay + 8;
 
         *modesinfo_return = modes;
     }
@@ -497,8 +510,21 @@ int bridgeXF86VidModeGetAllModeLines(Display *dpy, int screen, int *modecount_re
 
 int bridgeXF86VidModeGetModeLine(Display *dpy, int screen, int *dotclock_return, void *modeline)
 {
+    // XF86VidModeModeLine: hdisplay, hsyncstart, hsyncend, htotal, hskew,
+    // vdisplay, vsyncstart, vsyncend, vtotal (shorts), flags, privsize,
+    // private.
+    unsigned short h, v, htotal, vtotal;
+    unsigned int dotclock;
+    fakeMode(&h, &v, &htotal, &vtotal, &dotclock);
     if (dotclock_return)
-        *dotclock_return = 0;
+        *dotclock_return = (int)dotclock;
+    if (modeline)
+    {
+        unsigned short *m = (unsigned short *)modeline;
+        memset(modeline, 0, 32);
+        m[0] = h, m[1] = h + 48, m[2] = h + 80, m[3] = htotal;
+        m[5] = v, m[6] = v + 3, m[7] = v + 8, m[8] = vtotal;
+    }
     return 1;
 }
 
@@ -554,6 +580,14 @@ int bridgeXFreeColormap(Display *dpy, Colormap colormap)
 
 int bridgeXDefaultScreen(Display *dpy)
 {
+    return 0;
+}
+
+// The fake display's root window is 0 (WMMT4/5DX+ ask by screen).
+Window bridgeXRootWindow(Display *dpy, int screen)
+{
+    (void)dpy;
+    (void)screen;
     return 0;
 }
 
@@ -1166,6 +1200,82 @@ int bridgeXQueryTree(Display *dpy, Window w, Window *root, Window *parent, Windo
         *children = NULL;
     if (nchildren)
         *nchildren = 0;
+    return 1;
+}
+
+// The Namco ES1 games' (Tank! Tank! Tank!, Dead Heat, Maximum Heat 3D, Dead
+// Heat Riders): drawing on their window before the GL does (nothing to do,
+// the GL draws all of it), hiding it, the screen saver and DPMS (the
+// cabinet's screen kept on: none to turn off here).
+int bridgeXFillRectangle(Display *dpy, unsigned long drawable, void *gc, int x, int y, unsigned int w, unsigned int h)
+{
+    return 1;
+}
+
+int bridgeXSetForeground(Display *dpy, void *gc, unsigned long pixel)
+{
+    return 1;
+}
+
+int bridgeXUnmapWindow(Display *dpy, Window w)
+{
+    return 1;
+}
+
+// The keysym of a key's name: a letter or digit is its character; the few
+// named keys the games bind, Xlib's values; else NoSymbol.
+unsigned long bridgeXStringToKeysym(const char *name)
+{
+    static const struct
+    {
+        const char *name;
+        unsigned long keysym;
+    } keys[] = {{"space", 0x20},     {"Escape", 0xff1b}, {"Return", 0xff0d}, {"Tab", 0xff09},     {"BackSpace", 0xff08},
+                {"Left", 0xff51},    {"Up", 0xff52},     {"Right", 0xff53},  {"Down", 0xff54},    {"Shift_L", 0xffe1},
+                {"Shift_R", 0xffe2}, {"Control_L", 0xffe3}, {"Control_R", 0xffe4}, {"Alt_L", 0xffe9}, {"Alt_R", 0xffea},
+                {"F1", 0xffbe},      {"F2", 0xffbf},     {"F3", 0xffc0},     {"F4", 0xffc1},      {"F5", 0xffc2},
+                {"F6", 0xffc3},      {"F7", 0xffc4},     {"F8", 0xffc5},     {"F9", 0xffc6},      {"F10", 0xffc7},
+                {"F11", 0xffc8},     {"F12", 0xffc9}};
+    if (!name || !*name)
+        return 0;
+    if (!name[1] && (unsigned char)name[0] >= 0x20 && (unsigned char)name[0] < 0x7f)
+        return (unsigned char)name[0];
+    for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++)
+        if (!strcmp(keys[i].name, name))
+            return keys[i].keysym;
+    return 0;
+}
+
+int bridgeXGetScreenSaver(Display *dpy, int *timeout, int *interval, int *blanking, int *exposures)
+{
+    if (timeout)
+        *timeout = 0;
+    if (interval)
+        *interval = 0;
+    if (blanking)
+        *blanking = 0;
+    if (exposures)
+        *exposures = 0;
+    return 1;
+}
+
+int bridgeXSetScreenSaver(Display *dpy, int timeout, int interval, int blanking, int exposures)
+{
+    return 1;
+}
+
+int bridgeDPMSQueryExtension(Display *dpy, int *event, int *error)
+{
+    return 0;
+}
+
+int bridgeDPMSDisable(Display *dpy)
+{
+    return 1;
+}
+
+int bridgeDPMSEnable(Display *dpy)
+{
     return 1;
 }
 

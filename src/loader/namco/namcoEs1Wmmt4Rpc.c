@@ -15,6 +15,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#ifdef _WIN32
+#include "namcoWin.h"
+#endif
 #include <time.h>
 #include <unistd.h>
 

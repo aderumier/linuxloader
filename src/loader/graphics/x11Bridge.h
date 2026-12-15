@@ -123,6 +123,7 @@ extern "C" {
 
     // --- g6 (Angry Birds / The Walking Dead) + Pac-Man's fuller X11 client ---
     int bridgeXDefaultScreen(Display *dpy);
+    Window bridgeXRootWindow(Display *dpy, int screen);
     char *bridgeXDisplayName(Display *dpy);
     int bridgeXQueryExtension(Display *dpy, const char *name, int *evenbase, int *errbase);
     int bridgeXMissingExtension(Display *dpy, int *evenbase, int *errbase);
@@ -218,6 +219,15 @@ extern "C" {
     int bridgeXGetKeyboardControl(Display *dpy, void *values);
     const char *bridgeXKeysymToString(unsigned long keysym);
     int bridgeXAllocNamedColor(Display *dpy, unsigned long colormap, const char *name, void *screenDef, void *exactDef);
+    int bridgeXFillRectangle(Display *dpy, unsigned long drawable, void *gc, int x, int y, unsigned int w, unsigned int h);
+    int bridgeXSetForeground(Display *dpy, void *gc, unsigned long pixel);
+    int bridgeXUnmapWindow(Display *dpy, Window w);
+    unsigned long bridgeXStringToKeysym(const char *name);
+    int bridgeXGetScreenSaver(Display *dpy, int *timeout, int *interval, int *blanking, int *exposures);
+    int bridgeXSetScreenSaver(Display *dpy, int timeout, int interval, int blanking, int exposures);
+    int bridgeDPMSQueryExtension(Display *dpy, int *event, int *error);
+    int bridgeDPMSDisable(Display *dpy);
+    int bridgeDPMSEnable(Display *dpy);
 #ifdef __cplusplus
 }
 #endif
