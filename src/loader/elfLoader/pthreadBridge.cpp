@@ -112,6 +112,9 @@ namespace PthreadBridge
         MAP("pthread_mutexattr_destroy", PthreadEmu::pthreadMutexattrDestroy);
         MAP("pthread_mutexattr_settype", PthreadEmu::pthreadMutexattrSettype);
         MAP("pthread_mutexattr_gettype", PthreadEmu::pthreadMutexattrGettype);
+        // The old glibc names (same kind values: fast 0, recursive 1, errorcheck 2).
+        MAP("pthread_mutexattr_setkind_np", PthreadEmu::pthreadMutexattrSettype);
+        MAP("pthread_mutexattr_getkind_np", PthreadEmu::pthreadMutexattrGettype);
 
         // Condition variable functions
         MAP("pthread_cond_init", PthreadEmu::pthreadCondInit);
@@ -124,6 +127,8 @@ namespace PthreadBridge
         // Condition variable attributes
         MAP("pthread_condattr_init", PthreadEmu::pthreadCondattrInit);
         MAP("pthread_condattr_destroy", PthreadEmu::pthreadCondattrDestroy);
+        MAP("pthread_condattr_setclock", PthreadEmu::pthreadCondattrSetclock);
+        MAP("pthread_condattr_getclock", PthreadEmu::pthreadCondattrGetclock);
 
         // Read-write lock functions
         MAP("pthread_rwlock_init", PthreadEmu::pthreadRwlockInit);

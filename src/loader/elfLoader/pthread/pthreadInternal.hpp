@@ -222,6 +222,21 @@ private:
 // Utility 
 // ============================================================
 
+// A CLOCK_MONOTONIC deadline -> Windows milliseconds: the clock is the
+// performance counter, as the loader's clock_gettime gives it.
+inline DWORD MonotonicTimespecToMilliseconds(const struct timespec* ts) {
+    if (!ts) return INFINITE;
+    LARGE_INTEGER freq, now;
+    QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&now);
+    int64_t nowNs = (int64_t)(now.QuadPart / freq.QuadPart) * 1000000000LL +
+                    (int64_t)((now.QuadPart % freq.QuadPart) * 1000000000LL / freq.QuadPart);
+    int64_t target = (int64_t)ts->tv_sec * 1000000000LL + ts->tv_nsec;
+    if (target <= nowNs) return 0;
+    int64_t ms = (target - nowNs + 999999) / 1000000;
+    return ms >= 0xFFFFFFFFLL ? INFINITE : (DWORD)ms;
+}
+
 // Linux timespec -> Windows milliseconds
 inline DWORD TimespecToMilliseconds(const struct timespec* ts) {
     if (!ts) return INFINITE;

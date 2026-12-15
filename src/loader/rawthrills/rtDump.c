@@ -281,6 +281,15 @@ static int isGlName(const char *name)
     return name[0] == 'g' && name[1] == 'l' && name[2] != 'X' && !(name[2] == 'u' && name[3] == 't');
 }
 
+// Any game's GL import the loader has no bridge for (symbolResolver.cpp):
+// a front onto the ICD, fetched on its first call, instead of a crash stub.
+void *glImportFront(const char *name)
+{
+    if (!name || !isGlName(name) || name[2] < 'A' || name[2] > 'Z')
+        return NULL;
+    return glFront(name);
+}
+
 static void *rtGlProcAddress(const char *name)
 {
     void *p;

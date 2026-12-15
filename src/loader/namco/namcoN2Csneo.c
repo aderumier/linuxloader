@@ -352,14 +352,96 @@ static void *(*csneoRealDlopen)(const char *, int);
 
 static void csneoWindowsPreloadShims(void);
 
+// The engine's display manager (adm*: NVIDIA's driver, linked into the
+// engine and into libambizdev-nsl.so) builds an LDT segment for its thread
+// data (modify_ldt), which Windows has not: its imports answer "no device"
+// instead, before the engine's own definitions are registered.
+void loaderRegisterNativeSymbol(const char *name, void *address);
+#include <glad/gl.h>
+GLADapiproc gladGlLoader(const char *name);
+
+static int admZero(void)
+{
+    return 0;
+}
+
+static void *admNull(void)
+{
+    return NULL;
+}
+
+// The engine's window (SDL.dll's SDL_SetVideoMode): the loader's GL and GLU
+// bridges call glad's pointers, set for its context before the engine draws.
+static void *(*realSetVideoMode)(int, int, int, uint32_t);
+
+static void *csneoSetVideoMode(int width, int height, int bpp, uint32_t flags)
+{
+    void *surface = realSetVideoMode ? realSetVideoMode(width, height, bpp, flags) : NULL;
+    if (surface && (flags & 0x2) /* SDL_OPENGL */ && !gladLoadGL((GLADloadfunc)gladGlLoader))
+        log_error("CSNeo: OpenGL entry points not loaded");
+    return surface;
+}
+
+static void csneoWindowsAdm(void)
+{
+    HMODULE sdl = GetModuleHandleA("SDL.dll");
+    if (!sdl)
+        sdl = LoadLibraryA("SDL.dll");
+    if (sdl && (*(FARPROC *)&realSetVideoMode = GetProcAddress(sdl, "SDL_SetVideoMode")))
+        loaderRegisterNativeSymbol("SDL_SetVideoMode", (void *)csneoSetVideoMode);
+
+    static const char *const zero[] = {"admChooseFBConfigi", "admCreatePbufferi", "admDestroyContext",
+                                       "admDestroyPbuffer", "admFree", "admGetDeviceAttribi",
+                                       "admGetDrawableAttribi", "admMakeContextCurrent", "admSwapInterval"};
+    static const char *const null[] = {"admCreateGraphicsContext", "admGetCurrentContext", "admGetCurrentDrawDrawable",
+                                       "admGetCurrentReadDrawable"};
+    for (size_t i = 0; i < sizeof(zero) / sizeof(zero[0]); i++)
+        loaderRegisterNativeSymbol(zero[i], (void *)admZero);
+    for (size_t i = 0; i < sizeof(null) / sizeof(null[0]); i++)
+        loaderRegisterNativeSymbol(null[i], (void *)admNull);
+}
+
+// The engine's GL entry points are NVIDIA's driver's, filled in at its
+// start-up (empty in the file, in .writetext), and the engine's own GL calls
+// bind to them: each still-empty one jumps to a cdecl front onto the host's
+// (fetched at its first call, the window's context then current).
+void loaderForeachNativeSymbol(const char *prefix, void (*callback)(const char *, void *, void *), void *data);
+void *glImportFront(const char *name);
+
+static void csneoGlEntry(const char *name, void *address, void *data)
+{
+    static const uint8_t empty[7];
+    uint8_t *slot = (uint8_t *)address;
+    void *to;
+    DWORD old;
+
+    if (memcmp(slot, empty, sizeof(empty)) != 0 || !(to = glImportFront(name)) ||
+        !VirtualProtect(slot, 7, PAGE_EXECUTE_READWRITE, &old))
+        return;
+    slot[0] = 0xb8; // mov $to,%eax; jmp *%eax
+    memcpy(slot + 1, &to, 4);
+    slot[5] = 0xff;
+    slot[6] = 0xe0;
+    FlushInstructionCache(GetCurrentProcess(), slot, 7);
+    (*(int *)data)++;
+}
+
 static void *csneoWindowsDlopen(const char *filename, int flags)
 {
     void *handle;
     if (filename && strstr(filename, "engine_") != NULL && !csneoEngineLoaded)
+    {
+        csneoWindowsAdm();
         csneoWindowsPreloadShims();
+    }
     handle = csneoRealDlopen ? csneoRealDlopen(filename, flags) : NULL;
-    if (handle && filename && strstr(filename, "engine_") != NULL)
+    if (handle && filename && strstr(filename, "engine_") != NULL && !csneoEngineLoaded)
+    {
+        int patched = 0;
         csneoEngineLoaded = 1;
+        loaderForeachNativeSymbol("gl", csneoGlEntry, &patched);
+        log_info("CSNeo: %d of the engine's OpenGL entry points on the host's", patched);
+    }
     return handle;
 }
 
@@ -373,7 +455,7 @@ static void *csneoWindowsDlopen(const char *filename, int flags)
 static void csneoWindowsPreloadShims(void)
 {
     static const char *const shims[] = {"libSDLAdm.so", "libCgGL.so", "libSDL-1.2.so.0"};
-    const char *const *dirs[2];
+    const char *dirs[2];
     static char envDir[4096];
     int nDirs = 0;
 
@@ -384,7 +466,18 @@ static void csneoWindowsPreloadShims(void)
         envDir[sizeof(envDir) - 1] = '\0';
         dirs[nDirs++] = envDir;
     }
-    dirs[nDirs++] = "ll-deps";
+    // The loader's own ll-deps, next to the exe (the game runs in its folder).
+    static char depsDir[MAX_PATH];
+    if (!depsDir[0])
+    {
+        char *slash;
+        GetModuleFileNameA(NULL, depsDir, sizeof(depsDir) - 8);
+        if ((slash = strrchr(depsDir, '\\')) != NULL)
+            strcpy(slash + 1, "ll-deps");
+        else
+            strcpy(depsDir, "ll-deps");
+    }
+    dirs[nDirs++] = depsDir;
 
     for (size_t i = 0; i < sizeof(shims) / sizeof(shims[0]); i++)
     {
@@ -400,9 +493,9 @@ static void csneoWindowsPreloadShims(void)
                 found = 1;
             }
         }
-        if (!found && !strcmp(shims[i], "libSDL-1.2.so.0"))
-            log_warn("CSNeo: no standard SDL 1.2 (put libSDL-1.2.so.0 in CSNEO_LIBS or in ll-deps\\): "
-                     "the engine will use the cabinet's Alchemy SDL and its window will fail");
+        // (No ELF SDL 1.2: the loader's SDL.dll stands in for libSDL-1.2.so.0.)
+        if (!found && strcmp(shims[i], "libSDL-1.2.so.0") != 0)
+            log_warn("CSNeo: %s not found (CSNEO_LIBS or the loader's ll-deps)", shims[i]);
     }
 }
 
@@ -809,7 +902,7 @@ static int fsSizeReal(void *file)
         int fd = _fileno((FILE *)candidate);
         if (fd >= 0)
         {
-            struct stat st;
+            struct _stat st;
             if (_fstat(fd, &st) == 0 && st.st_size > 0)
 #else
         int fd = fileno((FILE *)candidate);

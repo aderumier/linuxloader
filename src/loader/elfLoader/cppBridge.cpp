@@ -144,9 +144,63 @@ namespace CppBridge
 2185171673u, 2364114217u, 2557710269u, 2767159799u, 2993761039u, 3238918481u,
 3504151727u, 3791104843u, 4101556399u, 4294967291u, 4294967291u};
 
+    // GCC 4.5's std::_List_node_base members (GLIBCXX_3.4.14 only, gone from
+    // the libstdc++ in ll-deps): std::list's links (Dead Heat Riders). The
+    // node is {next, prev}; a member function takes this as its first
+    // argument, cdecl.
+    struct ListNode
+    {
+        ListNode *next, *prev;
+    };
+
+    // this goes before position.
+    static void listHook(ListNode *self, ListNode *position)
+    {
+        self->next = position;
+        self->prev = position->prev;
+        position->prev->next = self;
+        position->prev = self;
+    }
+
+    static void listUnhook(ListNode *self)
+    {
+        self->prev->next = self->next;
+        self->next->prev = self->prev;
+    }
+
+    // [first, last) moved before this.
+    static void listTransfer(ListNode *self, ListNode *first, ListNode *last)
+    {
+        if (self == last)
+            return;
+        last->prev->next = self;
+        first->prev->next = last;
+        self->prev->next = first;
+        ListNode *tmp = self->prev;
+        self->prev = last->prev;
+        last->prev = first->prev;
+        first->prev = tmp;
+    }
+
+    static void listReverse(ListNode *self)
+    {
+        ListNode *n = self;
+        do
+        {
+            ListNode *t = n->next;
+            n->next = n->prev;
+            n->prev = t;
+            n = n->prev;
+        } while (n != self);
+    }
+
     void initLibstdcxxBridges()
     {
         MAP("_ZNSt3tr18__detail12__prime_listE", const_cast<unsigned long *>(tr1PrimeList));
+        MAP("_ZNSt15_List_node_base7_M_hookEPS_", listHook);
+        MAP("_ZNSt15_List_node_base9_M_unhookEv", listUnhook);
+        MAP("_ZNSt15_List_node_base11_M_transferEPS_S0_", listTransfer);
+        MAP("_ZNSt15_List_node_base10_M_reverseEv", listReverse);
         MAP("_ZNSi10_M_extractIbEERSiRT_", extract_bool);
         MAP("_ZNSi10_M_extractIdEERSiRT_", extract_double);
         MAP("_ZNSi10_M_extractIfEERSiRT_", extract_float);

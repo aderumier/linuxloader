@@ -22,6 +22,8 @@
 #include <sys/utime.h>
 #include <wctype.h>
 #include <windows.h>
+#include <fcntl.h>
+#include <io.h>
 #include <time.h>
 #include <unistd.h>
 #include <cmath>
@@ -62,6 +64,9 @@ extern "C"
 // board with 1 to 2 ms sleeps, a frame took dozens of them: 3 fps on Windows)
 extern "C" int llPreciseSleeps;
 int llPreciseSleeps;
+
+extern "C" int namcoEs1DropCommand(const char *command);
+extern "C" int namcoN2Command(const char *command, int *status);
 
 namespace LibcBridge
 {
@@ -141,7 +146,7 @@ namespace LibcBridge
         MAP("clock_gettime", bridgeClockGettime);
         MAP("mktime", bridgeMktime);
         MAP("gmtime_r", bridgeGmtime_R);
-        MAP("gmtime", gmtime);
+        MAP("gmtime", bridgeGmtime);
         MAP("asctime", asctime);
         MAP("strftime", bridgeStrftime);
         MAP("ftime", bridgeFtime);
@@ -207,7 +212,8 @@ namespace LibcBridge
         MAP("tmpnam", tmpnam);
         MAP("umask", umask);
         MAP("freopen", freopen);
-        MAP("pipe", _pipe);
+        MAP("pipe", bridgePipe);
+        MAP("pipe2", bridgePipe2);
         MAP("rmdir", rmdir);
         MAP("strtoul", strtoul);
 
@@ -1231,10 +1237,17 @@ namespace LibcBridge
         return mktime(tm);
     }
 
-    struct tm32 *bridgeGmtime_R(const time_t *timep, struct tm32 *result)
+    // The game's time_t is Linux i386's, 4 bytes (MinGW's is 8: the next 4
+    // bytes read as its high half made a date gmtime refuses, and Dead
+    // Heat's boost::date_time threw "could not convert calendar time").
+    struct tm32 *bridgeGmtime_R(const int32_t *timep, struct tm32 *result)
     {
         log_trace("Intercepted gmtime_r");
-        time_t t = *timep;
+        if (!timep || !result)
+            return nullptr;
+        time_t t = (time_t)*timep;
+        result->tm_gmtoff = 0;
+        result->tm_zone = (uint32_t)(uintptr_t)"GMT";
         struct tm *tm_ptr = gmtime(&t);
         if (tm_ptr)
         {
@@ -1250,6 +1263,12 @@ namespace LibcBridge
             return result;
         }
         return nullptr;
+    }
+
+    struct tm32 *bridgeGmtime(const int32_t *timep)
+    {
+        static struct tm32 t32;
+        return bridgeGmtime_R(timep, &t32);
     }
 
     static int lcIsoYearP(int y)
@@ -1692,6 +1711,14 @@ namespace LibcBridge
 
         if (strncmp(command, "ifconfig eth0", 11) == 0)
             return 0;
+
+        // Namco: the cabinet's shell commands (the network config, the work
+        // disk's layout, the CS NEO's freespace): answered, not run.
+        if (namcoEs1DropCommand(command))
+            return 0;
+        int n2Status;
+        if (namcoN2Command(command, &n2Status))
+            return n2Status;
 
         log_info("Intercepted system: %s", command ? command : "(null)");
         return system(command);
@@ -2315,6 +2342,21 @@ namespace LibcBridge
             g->gl_pathv = 0;
             g->gl_pathc = 0;
         }
+    }
+
+    // Linux's pipe(fds): MinGW's _pipe takes a buffer size and a mode too,
+    // which came from the stack: a text-mode pipe turned the bytes 0x0a
+    // into 0x0d 0x0a (Tank! Tank! Tank!'s job queue read back broken
+    // pointers). Binary, 64 KiB as Linux's.
+    int bridgePipe(int *fds)
+    {
+        return _pipe(fds, 65536, _O_BINARY);
+    }
+
+    int bridgePipe2(int *fds, int flags)
+    {
+        (void)flags;
+        return bridgePipe(fds);
     }
 
     int bridgePoll(struct pollfd *fds, int nfds, int timeout)

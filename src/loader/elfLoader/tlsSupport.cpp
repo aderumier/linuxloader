@@ -253,11 +253,17 @@ uint32_t Tls::GetModuleTlsOffset(uint32_t modid)
     return offset;
 }
 
+namespace GsTls
+{
+    void InitThread(void);
+}
+
 void *Tls::EnsureThreadTls()
 {
     void *existing = TlsGetValue(Slot());
     if (existing)
         return existing;
+    GsTls::InitThread(); // the main ELF's own block (gsTls.cpp)
 
     std::vector<Module> modules;
     uint32_t staticUsed;

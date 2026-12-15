@@ -140,6 +140,9 @@ int PthreadEmu::pthreadCondWait(void* cond, void* mutex) {
     return result ? 0 : LINUX_EINVAL;
 }
 
+// The game's deadlines are Linux i386 timespecs (two 4-byte fields).
+static_assert(sizeof(struct timespec) == 8, "struct timespec must be Linux i386's");
+
 int PthreadEmu::pthreadCondTimedwait(void* cond, void* mutex, 
                                         const struct timespec* abstime) {
     if (!cond || !mutex) return LINUX_EINVAL;
@@ -150,7 +153,9 @@ int PthreadEmu::pthreadCondTimedwait(void* cond, void* mutex,
     
     if (!c || !m) return LINUX_EINVAL;
     
-    DWORD timeout_ms = TimespecToMilliseconds(abstime);
+    // CLOCK_MONOTONIC (pthread_condattr_setclock, Dead Heat): the deadline
+    // is on clock_gettime's monotonic clock, the performance counter.
+    DWORD timeout_ms = c->clock_id == 1 ? MonotonicTimespecToMilliseconds(abstime) : TimespecToMilliseconds(abstime);
     
     if (m->type == LINUX_PTHREAD_MUTEX_NORMAL) {
         EnterCriticalSection(&c->wait_guard);

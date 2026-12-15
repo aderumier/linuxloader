@@ -551,6 +551,10 @@ void bridgeGlxSwapBuffers(Display *dpy, GLXDrawable drawable)
     // binder (see igs/igs.c), as on Linux at the game's own swap.
     if (isIgsGame())
         igsBeforeSwap();
+    // The windowX11 games (the Namco ES1's, with their own X window) draw
+    // into the loader's frame: scaled into the window here (a no-op for
+    // the other games).
+    namcoEs1BeforeSwap(dpy, drawable);
 #endif
 
     if (config->borderEnabled && !ownSize)
@@ -873,10 +877,7 @@ extern "C"
 
     void glXSwapBuffers(Display *dpy, GLXDrawable drawable)
     {
-        // The windowX11 games (the Namco ES1's, with their own X window)
-        // draw into the loader's frame; it is scaled into the window here,
-        // before the swap (a no-op for the other games).
-        namcoEs1BeforeSwap(dpy, drawable);
+        // (The Namco ES1 frame is scaled in bridgeGlxSwapBuffers.)
         bridgeGlxSwapBuffers(dpy, drawable);
     }
 
