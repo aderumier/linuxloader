@@ -8,26 +8,35 @@
 // GKE_SHOT=<directory> (debugging): its frames saved there as PPM, one every
 // GKE_SHOT_PERIOD milliseconds (default 500), the first 600.
 
+#include <math.h>
+#ifdef _WIN32
+#include "namcoWin.h"
+#else
 #include <dlfcn.h>
 #include <arpa/inet.h>
-#include <math.h>
 #include <netdb.h>
 #include <ifaddrs.h>
 #include <netinet/in.h>
+#include <sys/mman.h>
+#include <sys/socket.h>
+#endif
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/mman.h>
-#include <sys/socket.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
 #include <SDL3/SDL_gamepad.h>
+#ifdef _WIN32
+#include <glad/gl.h>
+#include "namcoWinX11.h"
+#else
 #include <GL/gl.h>
 #include <GL/glx.h>
 #include <X11/Xutil.h>
+#endif
 
 #include "namcoEs1Game.h"
 #include "namcoEs1Card.h"

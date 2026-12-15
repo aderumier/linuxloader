@@ -15,19 +15,28 @@
 // - a game's own protocol over TLS gets a TLS service of its own
 //   (namcoEs1TlsService).
 
-#include <arpa/inet.h>
-#include <dlfcn.h>
 #include <errno.h>
-#include <netdb.h>
-#include <netinet/in.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#ifdef _WIN32
+#include "namcoWin.h"
+#define GAME_AI_NUMERICHOST NAMCO_AI_NUMERICHOST
+#define GAME_AI_ADDRCONFIG NAMCO_AI_ADDRCONFIG
+#else
+#include <arpa/inet.h>
+#include <dlfcn.h>
+#include <netdb.h>
+#include <netinet/in.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#define GAME_AI_NUMERICHOST AI_NUMERICHOST
+#define GAME_AI_ADDRCONFIG AI_ADDRCONFIG
+#define closeSocket close
+#endif
 
 #include "namcoEs1Net.h"
 
@@ -78,7 +87,7 @@ __attribute__((force_align_arg_pointer)) static int gameGetaddrinfo(const char *
     if (hints && (local || (node && inet_pton(AF_INET, node, &literal) == 1)))
     {
         numeric = *hints;
-        numeric.ai_flags = (numeric.ai_flags & ~AI_ADDRCONFIG) | AI_NUMERICHOST;
+        numeric.ai_flags = (numeric.ai_flags & ~GAME_AI_ADDRCONFIG) | GAME_AI_NUMERICHOST;
         hints = &numeric;
     }
     int r = realGetaddrinfo(local ? SERVER_ADDRESS : node, service, hints, result);
@@ -599,7 +608,7 @@ static void *connectionThread(void *arg)
         fprintf(stderr, "Namco ES1 server: TLS handshake failed\n");
     if (c.s)
         ssl.free(c.s);
-    close(c.fd);
+    closeSocket(c.fd);
     return NULL;
 }
 
@@ -619,10 +628,13 @@ static void *listenThread(void *arg)
             log_error("Namco ES1 server: accept failed");
             return NULL;
         }
+#ifdef _WIN32
+        bridgeSocketAdopt(fd, 1); // (the game's OpenSSL reads and writes it)
+#endif
         if (pthread_create(&thread, NULL, connectionThread, (void *)(intptr_t)((fd << 1) | plain)) == 0)
             pthread_detach(thread);
         else
-            close(fd);
+            closeSocket(fd);
     }
     return NULL;
 }
@@ -644,7 +656,7 @@ static uint16_t listenOn(int plain)
         getsockname(listener, (struct sockaddr *)&address, &length) != 0 ||
         pthread_create(&thread, NULL, listenThread, (void *)(intptr_t)((listener << 1) | plain)) != 0)
     {
-        close(listener);
+        closeSocket(listener);
         return 0;
     }
     pthread_detach(thread);
@@ -691,7 +703,7 @@ static void *streamConnection(void *p)
         fprintf(stderr, "Namco ES1 server: TLS service handshake failed\n");
     if (stream.c.s)
         ssl.free(stream.c.s);
-    close(stream.c.fd);
+    closeSocket(stream.c.fd);
     return NULL;
 }
 
@@ -710,9 +722,12 @@ static void *streamListener(void *p)
                 continue;
             return NULL;
         }
+#ifdef _WIN32
+        bridgeSocketAdopt(fd, 1); // (the game's OpenSSL reads and writes it)
+#endif
         if (!(job = malloc(sizeof(*job))))
         {
-            close(fd);
+            closeSocket(fd);
             continue;
         }
         *job = service;
@@ -721,7 +736,7 @@ static void *streamListener(void *p)
             pthread_detach(thread);
         else
         {
-            close(fd);
+            closeSocket(fd);
             free(job);
         }
     }
@@ -739,7 +754,7 @@ uint16_t namcoEs1TlsService(NamcoEs1StreamServe serve, void *arg)
     if (listener < 0 || !service || !sslContext)
     {
         if (listener >= 0)
-            close(listener);
+            closeSocket(listener);
         free(service);
         return 0;
     }
@@ -752,7 +767,7 @@ uint16_t namcoEs1TlsService(NamcoEs1StreamServe serve, void *arg)
         getsockname(listener, (struct sockaddr *)&address, &length) != 0 ||
         pthread_create(&thread, NULL, streamListener, service) != 0)
     {
-        close(listener);
+        closeSocket(listener);
         free(service);
         return 0;
     }
@@ -782,6 +797,73 @@ __attribute__((force_align_arg_pointer)) static int gameSslLibraryInit(void)
     return r;
 }
 
+#ifdef _WIN32
+// No libcurl on Windows: the game's handles are the loader's own. Its
+// requests to the services are answered above (gameCurlPerform); any other
+// cannot connect.
+#define CURLE_COULDNT_CONNECT 7
+
+__attribute__((force_align_arg_pointer)) static void *winCurlInit(void)
+{
+    return calloc(1, 16);
+}
+
+__attribute__((force_align_arg_pointer)) static int winCurlGlobalInit(long flags)
+{
+    (void)flags;
+    return 0;
+}
+
+__attribute__((force_align_arg_pointer)) static void winCurlGlobalCleanup(void)
+{
+}
+
+__attribute__((force_align_arg_pointer)) static int winCurlSetopt(void *handle, int option, void *value)
+{
+    (void)handle;
+    (void)option;
+    (void)value;
+    return 0;
+}
+
+__attribute__((force_align_arg_pointer)) static int winCurlPerform(void *handle)
+{
+    (void)handle;
+    return CURLE_COULDNT_CONNECT;
+}
+
+__attribute__((force_align_arg_pointer)) static int winCurlGetinfo(void *handle, int info, void *value)
+{
+    (void)handle;
+    if (info == CURLINFO_RESPONSE_CODE && value)
+        *(long *)value = 0;
+    return 0;
+}
+
+__attribute__((force_align_arg_pointer)) static void winCurlCleanup(void *handle)
+{
+    free(handle);
+}
+
+// The stand-ins as the game's curl (every ES1 game importing it, the online
+// layer or not: WMMT5DX+ offline calls curl_global_init); the online layer
+// puts its own in front of them (namcoEs1NetInstall).
+void namcoEs1WinCurl(void)
+{
+    static int done;
+    if (done)
+        return;
+    done = 1;
+    hookExecutableImport("curl_easy_init", (void *)winCurlInit);
+    hookExecutableImport("curl_global_init", (void *)winCurlGlobalInit);
+    hookExecutableImport("curl_global_cleanup", (void *)winCurlGlobalCleanup);
+    hookExecutableImport("curl_easy_setopt", (void *)winCurlSetopt);
+    hookExecutableImport("curl_easy_perform", (void *)winCurlPerform);
+    hookExecutableImport("curl_easy_getinfo", (void *)winCurlGetinfo);
+    hookExecutableImport("curl_easy_cleanup", (void *)winCurlCleanup);
+}
+#endif
+
 const NamcoEs1NetGame *namcoEs1NetGame(void)
 {
     return game;
@@ -790,6 +872,9 @@ const NamcoEs1NetGame *namcoEs1NetGame(void)
 void namcoEs1NetInstall(const NamcoEs1NetGame *own)
 {
     game = own;
+#ifdef _WIN32
+    namcoEs1WinCurl();
+#endif
     namcoEs1NetTrace = getenv("NAMCO_NET_TRACE") != NULL || getenv("WMMT4_SERVER_TRACE") != NULL;
     *(void **)&realGetaddrinfo = hookExecutableImport("getaddrinfo", (void *)gameGetaddrinfo);
     *(void **)&realGethostbyname = hookExecutableImport("gethostbyname", (void *)gameGethostbyname);
@@ -800,4 +885,10 @@ void namcoEs1NetInstall(const NamcoEs1NetGame *own)
     *(void **)&realCurlCleanup = hookExecutableImport("curl_easy_cleanup", (void *)gameCurlCleanup);
     *(void **)&realCtxSetVerify = hookExecutableImport("SSL_CTX_set_verify", (void *)gameCtxSetVerify);
     *(void **)&realSslLibraryInit = hookExecutableImport("SSL_library_init", (void *)gameSslLibraryInit);
+#ifdef _WIN32
+    realCurlSetopt = winCurlSetopt;
+    realCurlPerform = winCurlPerform;
+    realCurlGetinfo = winCurlGetinfo;
+    realCurlCleanup = winCurlCleanup;
+#endif
 }

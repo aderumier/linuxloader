@@ -81,6 +81,9 @@ extern "C"
     GLXDrawable bridgeGlxGetCurrentReadDrawable(void);
     int bridgeGlxQueryContext(Display *dpy, GLXContext ctx, int attribute, int *value);
     void bridgeGlxSelectEvent(Display *dpy, GLXDrawable draw, unsigned long event_mask);
+    void bridgeGlxWaitGL(void);
+    void bridgeGlxWaitX(void);
+    void bridgeGlxCopyContext(Display *dpy, GLXContext source, GLXContext destination, unsigned long mask);
     void bridgeGlxGetSelectedEvent(Display *dpy, GLXDrawable draw, unsigned long *event_mask);
 
     // --- GLU Utilities ---

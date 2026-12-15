@@ -224,9 +224,12 @@ Display *bridgeGlxGetCurrentDisplay()
     return (Display *)&g_dummy_display_mem;
 }
 
+// The calling thread's context (the game's own of several: WMMT5DX+'s
+// render and loading threads), else the window's as before.
 GLXContext bridgeGlxGetCurrentContext()
 {
-    return (GLXContext)getSDLContext();
+    SDL_GLContext current = SDL_GL_GetCurrentContext();
+    return (GLXContext)(current ? current : getSDLContext());
 }
 
 GLXDrawable bridgeGlxGetCurrentDrawable()
@@ -309,7 +312,17 @@ GLXContext bridgeGlxCreateNewContext(Display *dpy, GLXFBConfig config, int rende
         return (GLXContext)getSDLContext();
     }
 
+#ifdef _WIN32
+    // Shared with the context the game names: SDL shares with the calling
+    // thread's current one, and the game makes its contexts on threads
+    // with none (WMMT5DX+: render and loading threads, sharing the
+    // window's; unshared, the loaders' textures and the render thread's
+    // framebuffers were each in a context of their own, the frame black).
+    // SDL's context is the WGL one, shared before anything is made in it.
+    SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 0);
+#else
     SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, share_list != NULL ? 1 : 0);
+#endif
 
     SDL_GLContext ctx = SDL_GL_CreateContext(getSDLWindow());
     if (!ctx)
@@ -317,7 +330,16 @@ GLXContext bridgeGlxCreateNewContext(Display *dpy, GLXFBConfig config, int rende
         log_error("Failed to create GL context: %s", SDL_GetError());
         return NULL;
     }
-    log_info("Created GL context: %p", ctx);
+#ifdef _WIN32
+    // (opengl32's, loaded by SDL: the loader is not linked with it)
+    static BOOL(WINAPI * shareLists)(HGLRC, HGLRC);
+    if (!shareLists)
+        *(FARPROC *)&shareLists = GetProcAddress(GetModuleHandleA("opengl32.dll"), "wglShareLists");
+    if (share_list && (!shareLists || !shareLists((HGLRC)share_list, (HGLRC)ctx)))
+        log_error("glXCreateNewContext: context %p not shared with %p (error %lu)", ctx, (void *)share_list,
+                  GetLastError());
+#endif
+    log_info("Created GL context: %p%s%p", ctx, share_list ? ", sharing with " : "", (void *)share_list);
     return (GLXContext)ctx;
 }
 
@@ -416,6 +438,22 @@ int bridgeGlxQueryContext(Display *dpy, GLXContext ctx, int attribute, int *valu
     if (value)
         *value = attribute == 0x8011 ? 0x8014 : attribute == 0x8013 ? 1 : 0; // GLX_RENDER_TYPE: GLX_RGBA_TYPE
     return 0;
+}
+
+void bridgeGlxWaitGL(void)
+{
+}
+
+void bridgeGlxWaitX(void)
+{
+}
+
+void bridgeGlxCopyContext(Display *dpy, GLXContext source, GLXContext destination, unsigned long mask)
+{
+    (void)dpy;
+    (void)source;
+    (void)destination;
+    (void)mask;
 }
 
 void bridgeGlxSelectEvent(Display *dpy, GLXDrawable draw, unsigned long event_mask)
@@ -551,6 +589,10 @@ void bridgeGlxSwapBuffers(Display *dpy, GLXDrawable drawable)
     // binder (see igs/igs.c), as on Linux at the game's own swap.
     if (isIgsGame())
         igsBeforeSwap();
+    // The windowX11 games (the Namco ES1's, with their own X window) draw
+    // into the loader's frame: scaled into the window here (a no-op for
+    // the other games).
+    namcoEs1BeforeSwap(dpy, drawable);
 #endif
 
     if (config->borderEnabled && !ownSize)
@@ -590,7 +632,9 @@ void bridgeGlxSwapBuffers(Display *dpy, GLXDrawable drawable)
     static char windowTitle[256] = {0};
     localFps = calculateFps();
     sprintf(windowTitle, "%s - FPS: %.2f", getGameName(), localFps);
-    SDL_SetWindowTitle(getSDLWindow(), windowTitle);
+    // (by the window's thread only: see sdlOnWindowThread)
+    if (sdlOnWindowThread())
+        SDL_SetWindowTitle(getSDLWindow(), windowTitle);
     fpsOverlayUpdateFps(localFps);
 
     if (gId == QUIZ_AXA_SBMS || gId == QUIZ_AXA_SBUR_LIVE)
@@ -873,10 +917,7 @@ extern "C"
 
     void glXSwapBuffers(Display *dpy, GLXDrawable drawable)
     {
-        // The windowX11 games (the Namco ES1's, with their own X window)
-        // draw into the loader's frame; it is scaled into the window here,
-        // before the swap (a no-op for the other games).
-        namcoEs1BeforeSwap(dpy, drawable);
+        // (The Namco ES1 frame is scaled in bridgeGlxSwapBuffers.)
         bridgeGlxSwapBuffers(dpy, drawable);
     }
 

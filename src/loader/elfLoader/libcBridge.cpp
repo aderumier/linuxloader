@@ -1,4 +1,5 @@
 #if defined(_WIN32) || defined(__MINGW32__)
+#include <winsock2.h>
 #include "../redirections/filesystemShared.h"
 #include "memoryManager.hpp"
 #include "libcBridge.hpp"
@@ -22,9 +23,14 @@
 #include <sys/utime.h>
 #include <wctype.h>
 #include <windows.h>
+#include <fcntl.h>
+#include <io.h>
 #include <time.h>
 #include <unistd.h>
 #include <cmath>
+
+// The game's sockets (networkBridge.cpp).
+extern "C" int bridgeIsSocket(int fd);
 
 #define MAP(name, func) SymbolResolver::GetInstance().RegisterVTable(name, reinterpret_cast<void *>(func))
 #define MAP_WITH_ORIG(name, func, origPtr)                                                                             \
@@ -62,6 +68,9 @@ extern "C"
 // board with 1 to 2 ms sleeps, a frame took dozens of them: 3 fps on Windows)
 extern "C" int llPreciseSleeps;
 int llPreciseSleeps;
+
+extern "C" int namcoEs1DropCommand(const char *command);
+extern "C" int namcoN2Command(const char *command, int *status);
 
 namespace LibcBridge
 {
@@ -141,7 +150,7 @@ namespace LibcBridge
         MAP("clock_gettime", bridgeClockGettime);
         MAP("mktime", bridgeMktime);
         MAP("gmtime_r", bridgeGmtime_R);
-        MAP("gmtime", gmtime);
+        MAP("gmtime", bridgeGmtime);
         MAP("asctime", asctime);
         MAP("strftime", bridgeStrftime);
         MAP("ftime", bridgeFtime);
@@ -170,6 +179,24 @@ namespace LibcBridge
         MAP("__uselocale", bridgeUselocale);
         MAP("localeconv", bridgeLocaleconv);
         MAP("__localeconv", bridgeLocaleconv);
+        // A newer libstdc++'s (GCC 5+, the gnu locale model) names for them.
+        MAP("duplocale", bridgeDuplocale);
+        MAP("__duplocale", bridgeDuplocale);
+        MAP("__strcoll_l", bridgeStrcollL);
+        MAP("strcoll_l", bridgeStrcollL);
+        MAP("__strxfrm_l", bridgeStrxfrmL);
+        MAP("strxfrm_l", bridgeStrxfrmL);
+        MAP("__wcscoll_l", bridgeWcscoll_l);
+        MAP("__wcsxfrm_l", bridgeWcsxfrm_l);
+        MAP("__towlower_l", bridgeTowlower_l);
+        MAP("__towupper_l", bridgeTowupper_l);
+        MAP("__nl_langinfo_l", bridgeNlLanginfoL);
+        MAP("nl_langinfo_l", bridgeNlLanginfoL);
+        MAP("__strftime_l", bridgeStrftimeL);
+        MAP("strftime_l", bridgeStrftimeL);
+        MAP("__wcsftime_l", bridgeWcsftimeL);
+        MAP("wcsftime_l", bridgeWcsftimeL);
+        MAP("secure_getenv", sharedGetenv);
 
         // wide character functions
         MAP("__wctype_l", bridgeWctypeL);
@@ -207,7 +234,8 @@ namespace LibcBridge
         MAP("tmpnam", tmpnam);
         MAP("umask", umask);
         MAP("freopen", freopen);
-        MAP("pipe", _pipe);
+        MAP("pipe", bridgePipe);
+        MAP("pipe2", bridgePipe2);
         MAP("rmdir", rmdir);
         MAP("strtoul", strtoul);
 
@@ -593,6 +621,42 @@ namespace LibcBridge
 
     void bridgeFreelocale(void *loc)
     {
+    }
+
+    void *bridgeDuplocale(void *loc)
+    {
+        (void)loc;
+        return GetFakeLocale();
+    }
+
+    int bridgeStrcollL(const char *s1, const char *s2, void *loc)
+    {
+        (void)loc;
+        return MemoryManager::customStrcoll(s1, s2);
+    }
+
+    size_t bridgeStrxfrmL(char *dest, const char *src, size_t n, void *loc)
+    {
+        (void)loc;
+        return MemoryManager::customStrxfrm(dest, src, n);
+    }
+
+    char *bridgeNlLanginfoL(int item, void *loc)
+    {
+        (void)loc;
+        return bridgeNlLanginfo(item);
+    }
+
+    size_t bridgeStrftimeL(char *s, size_t maxsize, const char *format, const struct tm *timeptr, void *loc)
+    {
+        (void)loc;
+        return bridgeStrftime(s, maxsize, format, timeptr);
+    }
+
+    size_t bridgeWcsftimeL(uint32_t *s, size_t maxsize, const uint32_t *format, const struct tm *timeptr, void *loc)
+    {
+        (void)loc;
+        return bridgeWcsftime(s, maxsize, format, timeptr);
     }
 
     void *bridgeUselocale(void *loc)
@@ -1231,10 +1295,17 @@ namespace LibcBridge
         return mktime(tm);
     }
 
-    struct tm32 *bridgeGmtime_R(const time_t *timep, struct tm32 *result)
+    // The game's time_t is Linux i386's, 4 bytes (MinGW's is 8: the next 4
+    // bytes read as its high half made a date gmtime refuses, and Dead
+    // Heat's boost::date_time threw "could not convert calendar time").
+    struct tm32 *bridgeGmtime_R(const int32_t *timep, struct tm32 *result)
     {
         log_trace("Intercepted gmtime_r");
-        time_t t = *timep;
+        if (!timep || !result)
+            return nullptr;
+        time_t t = (time_t)*timep;
+        result->tm_gmtoff = 0;
+        result->tm_zone = (uint32_t)(uintptr_t)"GMT";
         struct tm *tm_ptr = gmtime(&t);
         if (tm_ptr)
         {
@@ -1250,6 +1321,12 @@ namespace LibcBridge
             return result;
         }
         return nullptr;
+    }
+
+    struct tm32 *bridgeGmtime(const int32_t *timep)
+    {
+        static struct tm32 t32;
+        return bridgeGmtime_R(timep, &t32);
     }
 
     static int lcIsoYearP(int y)
@@ -1692,6 +1769,14 @@ namespace LibcBridge
 
         if (strncmp(command, "ifconfig eth0", 11) == 0)
             return 0;
+
+        // Namco: the cabinet's shell commands (the network config, the work
+        // disk's layout, the CS NEO's freespace): answered, not run.
+        if (namcoEs1DropCommand(command))
+            return 0;
+        int n2Status;
+        if (namcoN2Command(command, &n2Status))
+            return n2Status;
 
         log_info("Intercepted system: %s", command ? command : "(null)");
         return system(command);
@@ -2317,20 +2402,72 @@ namespace LibcBridge
         }
     }
 
+    // Linux's pipe(fds): MinGW's _pipe takes a buffer size and a mode too,
+    // which came from the stack: a text-mode pipe turned the bytes 0x0a
+    // into 0x0d 0x0a (Tank! Tank! Tank!'s job queue read back broken
+    // pointers). Binary, 64 KiB as Linux's.
+    int bridgePipe(int *fds)
+    {
+        return _pipe(fds, 65536, _O_BINARY);
+    }
+
+    int bridgePipe2(int *fds, int flags)
+    {
+        (void)flags;
+        return bridgePipe(fds);
+    }
+
     int bridgePoll(struct pollfd *fds, int nfds, int timeout)
     {
         log_trace("Intercepted poll");
 
-        // Only the emulated /dev/urandom is ever ready (filesystemShared.c).
-        // Linux's POLLIN (1), not Winsock's (0x300).
-        const short linuxPollin = 0x001;
-        int ready = 0;
+        // The emulated /dev/urandom is always ready (filesystemShared.c),
+        // the game's sockets when Winsock says so (WSAPoll, within the
+        // timeout); nothing else ever is. Linux's POLLIN (1), not
+        // Winsock's (0x300).
+        const short linuxPollin = 0x001, linuxPollout = 0x004, linuxPollerr = 0x008, linuxPollhup = 0x010;
+        int ready = 0, sockets = 0;
         for (int i = 0; i < nfds; i++)
         {
             fds[i].revents = 0;
             if (randomIsFd((int)fds[i].fd) && (fds[i].events & linuxPollin))
             {
                 fds[i].revents = linuxPollin;
+                ready++;
+            }
+            else if (bridgeIsSocket((int)fds[i].fd))
+                sockets++;
+        }
+        if (!sockets)
+            return ready;
+
+        WSAPOLLFD polled[64];
+        int index[64], n = 0;
+        for (int i = 0; i < nfds && n < 64; i++)
+            if (bridgeIsSocket((int)fds[i].fd))
+            {
+                polled[n].fd = (SOCKET)fds[i].fd;
+                polled[n].events = (short)(((fds[i].events & linuxPollin) ? POLLRDNORM : 0) |
+                                           ((fds[i].events & linuxPollout) ? POLLWRNORM : 0));
+                polled[n].revents = 0;
+                index[n++] = i;
+            }
+        if (WSAPoll(polled, (ULONG)n, ready ? 0 : timeout) < 0)
+            return ready ? ready : -1;
+        for (int k = 0; k < n; k++)
+        {
+            short r = polled[k].revents, out = 0;
+            if (r & (POLLRDNORM | POLLRDBAND))
+                out |= linuxPollin;
+            if (r & POLLWRNORM)
+                out |= linuxPollout;
+            if (r & POLLERR)
+                out |= linuxPollerr;
+            if (r & POLLHUP)
+                out |= linuxPollhup | (fds[index[k]].events & linuxPollin); // readable: 0, end of stream
+            if (out)
+            {
+                fds[index[k]].revents = out;
                 ready++;
             }
         }

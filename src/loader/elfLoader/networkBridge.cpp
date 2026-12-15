@@ -110,100 +110,109 @@ static std::mutex g_net_mutex;
 #define EREMOTE EINVAL
 #endif
 
+// Winsock's error as the game's errno: glibc's i386 numbers (the game reads
+// errno as a Linux program; MinGW's differ from 35 up: its EINPROGRESS is
+// 112, Linux's EHOSTDOWN).
 static int mapWSAErrorToErrno(int wsaError)
 {
     switch (wsaError)
     {
         case WSAEINTR:
-            return EINTR;
+            return 4;
         case WSAEBADF:
-            return EBADF;
+            return 9;
         case WSAEACCES:
-            return EACCES;
+            return 13;
         case WSAEFAULT:
-            return EFAULT;
+            return 14;
         case WSAEINVAL:
-            return EINVAL;
+            return 22;
         case WSAEMFILE:
-            return EMFILE;
+            return 24;
         case WSAEWOULDBLOCK:
-            return EAGAIN;
+            return 11;
         case WSAEINPROGRESS:
-            return EINPROGRESS;
+            return 115;
         case WSAEALREADY:
-            return EALREADY;
+            return 114;
         case WSAENOTSOCK:
-            return ENOTSOCK;
+            return 88;
         case WSAEDESTADDRREQ:
-            return EDESTADDRREQ;
+            return 89;
         case WSAEMSGSIZE:
-            return EMSGSIZE;
+            return 90;
         case WSAEPROTOTYPE:
-            return EPROTOTYPE;
+            return 91;
         case WSAENOPROTOOPT:
-            return ENOPROTOOPT;
+            return 92;
         case WSAEPROTONOSUPPORT:
-            return EPROTONOSUPPORT;
+            return 93;
         case WSAESOCKTNOSUPPORT:
-            return ESOCKTNOSUPPORT;
+            return 94;
         case WSAEOPNOTSUPP:
-            return EOPNOTSUPP;
+            return 95;
         case WSAEPFNOSUPPORT:
-            return EPFNOSUPPORT;
+            return 96;
         case WSAEAFNOSUPPORT:
-            return EAFNOSUPPORT;
+            return 97;
         case WSAEADDRINUSE:
-            return EADDRINUSE;
+            return 98;
         case WSAEADDRNOTAVAIL:
-            return EADDRNOTAVAIL;
+            return 99;
         case WSAENETDOWN:
-            return ENETDOWN;
+            return 100;
         case WSAENETUNREACH:
-            return ENETUNREACH;
+            return 101;
         case WSAENETRESET:
-            return ENETRESET;
+            return 102;
         case WSAECONNABORTED:
-            return ECONNABORTED;
+            return 103;
         case WSAECONNRESET:
-            return ECONNRESET;
+            return 104;
         case WSAENOBUFS:
-            return ENOBUFS;
+            return 105;
         case WSAEISCONN:
-            return EISCONN;
+            return 106;
         case WSAENOTCONN:
-            return ENOTCONN;
+            return 107;
         case WSAESHUTDOWN:
-            return ESHUTDOWN;
+            return 108;
         case WSAETOOMANYREFS:
-            return ETOOMANYREFS;
+            return 109;
         case WSAETIMEDOUT:
-            return ETIMEDOUT;
+            return 110;
         case WSAECONNREFUSED:
-            return ECONNREFUSED;
+            return 111;
         case WSAELOOP:
-            return ELOOP;
+            return 40;
         case WSAENAMETOOLONG:
-            return ENAMETOOLONG;
+            return 36;
         case WSAEHOSTDOWN:
-            return EHOSTDOWN;
+            return 112;
         case WSAEHOSTUNREACH:
-            return EHOSTUNREACH;
+            return 113;
         case WSAENOTEMPTY:
-            return ENOTEMPTY;
+            return 39;
         case WSAEPROCLIM:
-            return EPROCLIM;
+            return 11;
         case WSAEUSERS:
-            return EUSERS;
+            return 87;
         case WSAEDQUOT:
-            return EDQUOT;
+            return 122;
         case WSAESTALE:
-            return ESTALE;
+            return 116;
         case WSAEREMOTE:
-            return EREMOTE;
+            return 66;
         default:
-            return EINVAL;
+            return 22; // EINVAL
     }
 }
+
+struct LinuxMsghdr;
+extern "C" long bridgeRecvmsg(int fd, LinuxMsghdr *msg, int flags);
+extern "C" long bridgeSendmsg(int fd, const LinuxMsghdr *msg, int flags);
+extern "C" int bridgeIsSocket(int fd);
+extern "C" void linuxEpollRearm(int fd, unsigned bits); // (EPOLLIN 1, EPOLLOUT 4)
 
 namespace NetworkBridge
 {
@@ -220,7 +229,10 @@ namespace NetworkBridge
         MAP("recv", bridgeRecv);
         MAP("sendto", bridgeSendto);
         MAP("recvfrom", bridgeRecvfrom);
-        MAP("shutdown", shutdown);
+        MAP("recvmsg", bridgeRecvmsg);
+        MAP("sendmsg", bridgeSendmsg);
+        // (Winsock's is stdcall: it would pop the cdecl caller's arguments.)
+        MAP("shutdown", bridgeShutdown);
         MAP("setsockopt", bridgeSetsockopt);
         MAP("getsockopt", bridgeGetsockopt);
         MAP("getpeername", bridgeGetpeername);
@@ -284,6 +296,83 @@ namespace NetworkBridge
     }
 }; // namespace NetworkBridge
 
+// shutdown(): the Linux SHUT_RD/WR/RDWR are Winsock's SD_* values.
+// The game's sockets, by handle (multiples of 4): its read, write, close
+// and poll on one are Winsock's (redirections/filesystemShared.c,
+// libcBridge.cpp); the C runtime's take only its own descriptors. OpenSSL's
+// socket BIO reads and writes its connections so.
+static const unsigned socketHandleLimit = 1u << 22;
+static volatile LONG socketBits[socketHandleLimit / 4 / 32];
+
+static void socketMark(SOCKET s, int on)
+{
+    unsigned i = (unsigned)s / 4;
+    if ((unsigned)s >= socketHandleLimit)
+        return;
+    if (on)
+        InterlockedOr(&socketBits[i / 32], (LONG)(1u << (i % 32)));
+    else
+        InterlockedAnd(&socketBits[i / 32], (LONG) ~(1u << (i % 32)));
+}
+
+// A socket the loader's own code made (the Namco ES1 server's), handed to
+// the game's code (its OpenSSL reads and writes it): one of the game's.
+extern "C" void bridgeSocketAdopt(int fd, int on)
+{
+    if (fd > 2)
+        socketMark((SOCKET)(unsigned)fd, on);
+}
+
+extern "C" int bridgeIsSocket(int fd)
+{
+    unsigned i = (unsigned)fd / 4;
+    return fd > 2 && (unsigned)fd < socketHandleLimit && (fd & 3) == 0 &&
+           (socketBits[i / 32] & (LONG)(1u << (i % 32))) != 0;
+}
+
+extern "C" long bridgeSocketRead(int fd, void *buffer, size_t count)
+{
+    linuxEpollRearm(fd, 1);
+    int n = recv((SOCKET)(unsigned)fd, (char *)buffer, (int)count, 0);
+    if (n == SOCKET_ERROR)
+    {
+        errno = mapWSAErrorToErrno(WSAGetLastError());
+        return -1;
+    }
+    return n;
+}
+
+extern "C" long bridgeSocketWrite(int fd, const void *buffer, size_t count)
+{
+    linuxEpollRearm(fd, 4);
+    int n = send((SOCKET)(unsigned)fd, (const char *)buffer, (int)count, 0);
+    if (n == SOCKET_ERROR)
+    {
+        errno = mapWSAErrorToErrno(WSAGetLastError());
+        return -1;
+    }
+    return n;
+}
+
+extern "C" void linuxEpollForget(int fd);
+
+extern "C" int bridgeSocketClose(int fd)
+{
+    socketMark((SOCKET)(unsigned)fd, 0);
+    linuxEpollForget(fd);
+    if (closesocket((SOCKET)(unsigned)fd) == SOCKET_ERROR)
+    {
+        errno = mapWSAErrorToErrno(WSAGetLastError());
+        return -1;
+    }
+    return 0;
+}
+
+extern "C" int bridgeShutdown(SOCKET s, int how)
+{
+    return shutdown(s, how) == 0 ? 0 : -1;
+}
+
 extern "C" SOCKET bridgeSocket(int af, int type, int protocol)
 {
     log_info(">>> socket called: af=%d, type=%d, protocol=%d", af, type, protocol);
@@ -303,6 +392,7 @@ extern "C" SOCKET bridgeSocket(int af, int type, int protocol)
         u_long on = 1;
         ioctlsocket(s, FIONBIO, &on);
     }
+    socketMark(s, 1);
     log_info(">>> socket EXIT: returning %lld", (long long)s);
     return s;
 }
@@ -313,7 +403,9 @@ extern "C" int bridgeConnect(SOCKET s, const struct sockaddr *name, int namelen)
     int ret = connect(s, name, namelen);
     if (ret == SOCKET_ERROR)
     {
-        errno = mapWSAErrorToErrno(WSAGetLastError());
+        int error = WSAGetLastError();
+        // (a non-blocking socket's connection under way: Linux says EINPROGRESS)
+        errno = error == WSAEWOULDBLOCK ? 115 : mapWSAErrorToErrno(error);
     }
     log_info(">>> connect EXIT: returning %d (WSAError=%d)", ret, ret < 0 ? WSAGetLastError() : 0);
     return ret;
@@ -345,6 +437,7 @@ extern "C" int bridgeListen(SOCKET s, int backlog)
 
 extern "C" SOCKET bridgeAccept(SOCKET s, struct sockaddr *addr, int *addrlen)
 {
+    linuxEpollRearm((int)s, 1);
     log_info(">>> accept ENTRY: socket=%lld (THIS MAY BLOCK!)", (long long)s);
     SOCKET ret = accept(s, addr, addrlen);
     if (ret == INVALID_SOCKET)
@@ -352,12 +445,14 @@ extern "C" SOCKET bridgeAccept(SOCKET s, struct sockaddr *addr, int *addrlen)
         errno = mapWSAErrorToErrno(WSAGetLastError());
         return (SOCKET)-1;
     }
+    socketMark(ret, 1);
     log_info(">>> accept EXIT: returning %lld (WSAError=%d)", (long long)ret, ret == INVALID_SOCKET ? WSAGetLastError() : 0);
     return ret;
 }
 
 extern "C" int bridgeRecv(SOCKET s, char *buf, int len, int flags)
 {
+    linuxEpollRearm((int)s, 1);
     log_info(">>> recv ENTRY: socket=%lld, len=%d (THIS MAY BLOCK!)", (long long)s, len);
 
     if (flags & 0x40)
@@ -376,6 +471,7 @@ extern "C" int bridgeRecv(SOCKET s, char *buf, int len, int flags)
 
 extern "C" int bridgeSend(SOCKET s, const char *buf, int len, int flags)
 {
+    linuxEpollRearm((int)s, 4);
     log_info(">>> send called: socket=%lld, len=%d", (long long)s, len);
 
     flags &= ~(0x4000 | 0x40);
@@ -391,6 +487,7 @@ extern "C" int bridgeSend(SOCKET s, const char *buf, int len, int flags)
 
 extern "C" int bridgeRecvfrom(SOCKET s, char *buf, int len, int flags, struct sockaddr *from, int *fromlen)
 {
+    linuxEpollRearm((int)s, 1);
     log_info(">>> recvfrom ENTRY: socket=%lld, len=%d (THIS MAY BLOCK!)", (long long)s, len);
     if (flags & 0x40)
         flags &= ~0x40;
@@ -405,6 +502,7 @@ extern "C" int bridgeRecvfrom(SOCKET s, char *buf, int len, int flags, struct so
 
 extern "C" int bridgeSendto(SOCKET s, const char *buf, int len, int flags, const struct sockaddr *to, int tolen)
 {
+    linuxEpollRearm((int)s, 4);
     log_info(">>> sendto called: socket=%lld, len=%d", (long long)s, len);
     flags &= ~(0x4000 | 0x40);
     int ret = sendto(s, buf, len, flags, to, tolen);
@@ -416,15 +514,214 @@ extern "C" int bridgeSendto(SOCKET s, const char *buf, int len, int flags, const
     return ret;
 }
 
+// recvmsg and sendmsg (boost::asio's datagram and stream sockets: WMMT5DX+'s
+// cabinet LAN, its terminal) in glibc's i386 layout: the iovecs as WSABUFs,
+// the address as Winsock's (AF_INET6 10 here, 23 there). A datagram larger
+// than the buffers comes back cut (MSG_TRUNC), as on Linux; a "connection
+// reset" on a datagram socket (an earlier send's ICMP port unreachable,
+// which Linux keeps to connected sockets) is passed over.
+struct LinuxIovec
+{
+    void *base;
+    uint32_t length;
+};
+
+struct LinuxMsghdr
+{
+    void *name;
+    uint32_t nameLength;
+    LinuxIovec *iov;
+    uint32_t iovCount;
+    void *control;
+    uint32_t controlLength;
+    int flags;
+};
+
+enum
+{
+    L_MSG_OOB = 0x1,
+    L_MSG_PEEK = 0x2,
+    L_MSG_TRUNC = 0x20,
+    L_AF_INET6 = 10,
+    L_ENOTSOCK = 88,
+    L_EMSGSIZE = 90,
+};
+
+static bool toWsaBufs(const LinuxMsghdr *msg, WSABUF *bufs, DWORD max, DWORD *count, size_t *total)
+{
+    if (!msg || msg->iovCount > max || (msg->iovCount && !msg->iov))
+        return false;
+    *total = 0;
+    for (DWORD i = 0; i < msg->iovCount; i++)
+    {
+        bufs[i].buf = (char *)msg->iov[i].base;
+        bufs[i].len = msg->iov[i].length;
+        *total += msg->iov[i].length;
+    }
+    *count = msg->iovCount;
+    return true;
+}
+
+static uint16_t *addressFamily(void *address)
+{
+    return (uint16_t *)address;
+}
+
+extern "C" long bridgeRecvmsg(int fd, LinuxMsghdr *msg, int flags)
+{
+    linuxEpollRearm(fd, 1);
+    WSABUF bufs[64];
+    DWORD count = 0, got = 0, wsaFlags = (DWORD)(flags & (L_MSG_OOB | L_MSG_PEEK));
+    size_t total = 0;
+    if (!bridgeIsSocket(fd))
+    {
+        errno = L_ENOTSOCK;
+        return -1;
+    }
+    if (!toWsaBufs(msg, bufs, 64, &count, &total))
+    {
+        errno = L_EMSGSIZE;
+        return -1;
+    }
+    for (;;)
+    {
+        sockaddr_storage from = {};
+        int fromLength = sizeof(from);
+        DWORD callFlags = wsaFlags;
+        int ret = WSARecvFrom((SOCKET)(unsigned)fd, bufs, count, &got, &callFlags,
+                              msg->name ? (sockaddr *)&from : NULL, msg->name ? &fromLength : NULL, NULL, NULL);
+        int error = ret == SOCKET_ERROR ? WSAGetLastError() : 0;
+        if (error == WSAECONNRESET)
+        {
+            int type = 0, typeLength = sizeof(type);
+            if (getsockopt((SOCKET)(unsigned)fd, SOL_SOCKET, SO_TYPE, (char *)&type, &typeLength) == 0 &&
+                type == SOCK_DGRAM)
+                continue;
+        }
+        msg->flags = 0;
+        if (error == WSAEMSGSIZE)
+        {
+            got = (DWORD)total;
+            msg->flags = L_MSG_TRUNC;
+        }
+        else if (error)
+        {
+            errno = mapWSAErrorToErrno(error);
+            return -1;
+        }
+        if (msg->name)
+        {
+            if (from.ss_family == AF_INET6)
+                from.ss_family = L_AF_INET6;
+            uint32_t n = (uint32_t)fromLength < msg->nameLength ? (uint32_t)fromLength : msg->nameLength;
+            memcpy(msg->name, &from, n);
+            msg->nameLength = (uint32_t)fromLength;
+        }
+        msg->controlLength = 0;
+        return (long)got;
+    }
+}
+
+extern "C" long bridgeSendmsg(int fd, const LinuxMsghdr *msg, int flags)
+{
+    linuxEpollRearm(fd, 4);
+    WSABUF bufs[64];
+    DWORD count = 0, sent = 0;
+    size_t total = 0;
+    (void)flags; // (MSG_NOSIGNAL, MSG_DONTWAIT: Winsock's sockets have neither)
+    if (!bridgeIsSocket(fd))
+    {
+        errno = L_ENOTSOCK;
+        return -1;
+    }
+    if (!toWsaBufs(msg, bufs, 64, &count, &total))
+    {
+        errno = L_EMSGSIZE;
+        return -1;
+    }
+    sockaddr_storage to = {};
+    int toLength = 0;
+    if (msg->name && msg->nameLength)
+    {
+        toLength = msg->nameLength < sizeof(to) ? (int)msg->nameLength : (int)sizeof(to);
+        memcpy(&to, msg->name, toLength);
+        if (*addressFamily(&to) == L_AF_INET6)
+            to.ss_family = AF_INET6;
+    }
+    if (WSASendTo((SOCKET)(unsigned)fd, bufs, count, &sent, (DWORD)(flags & L_MSG_OOB),
+                  toLength ? (sockaddr *)&to : NULL, toLength, NULL, NULL) == SOCKET_ERROR)
+    {
+        errno = mapWSAErrorToErrno(WSAGetLastError());
+        return -1;
+    }
+    return (long)sent;
+}
+
+// The Linux socket options a game passes (glibc's values), as Winsock's.
+// Linux SOL_SOCKET is 1, IPPROTO_IP 0, IPPROTO_TCP 6 (TCP_NODELAY 1 on
+// both). Returns 0 for an option Winsock has no counterpart of.
+static int linuxSocketOption(int *level, int *optname)
+{
+    if (*level == 1) // SOL_SOCKET
+    {
+        *level = SOL_SOCKET;
+        switch (*optname)
+        {
+        case 2: *optname = SO_REUSEADDR; return 1;
+        case 3: *optname = SO_TYPE; return 1;
+        case 4: *optname = SO_ERROR; return 1;
+        case 5: *optname = SO_DONTROUTE; return 1;
+        case 6: *optname = SO_BROADCAST; return 1;
+        case 7: *optname = SO_SNDBUF; return 1;
+        case 8: *optname = SO_RCVBUF; return 1;
+        case 9: *optname = SO_KEEPALIVE; return 1;
+        case 10: *optname = SO_OOBINLINE; return 1;
+        case 13: *optname = SO_LINGER; return 1;
+        case 20: *optname = SO_RCVTIMEO; return 1;
+        case 21: *optname = SO_SNDTIMEO; return 1;
+        default: return 0; // SO_REUSEPORT, SO_PRIORITY, SO_BINDTODEVICE...
+        }
+    }
+    if (*level == IPPROTO_IP)
+    {
+        switch (*optname)
+        {
+        case 1: *optname = IP_TOS; return 1;
+        case 2: *optname = IP_TTL; return 1;
+        case 32: *optname = IP_MULTICAST_IF; return 1;
+        case 33: *optname = IP_MULTICAST_TTL; return 1;
+        case 34: *optname = IP_MULTICAST_LOOP; return 1;
+        case 35: *optname = IP_ADD_MEMBERSHIP; return 1;
+        case 36: *optname = IP_DROP_MEMBERSHIP; return 1;
+        default: return 0; // IP_MULTICAST_ALL, IP_PKTINFO...
+        }
+    }
+    return 1; // IPPROTO_TCP and the rest as they are
+}
+
 extern "C" int bridgeSetsockopt(SOCKET s, int level, int optname, const char *optval, int optlen)
 {
     log_info(">>> setsockopt called: socket=%lld, level=%d, optname=%d", (long long)s, level, optname);
 
-    if (level == 1)
+    if (!linuxSocketOption(&level, &optname))
+        return 0;
+    // Linux's timeouts are a struct timeval (two 32-bit longs), Winsock's a
+    // DWORD of milliseconds; its multicast TTL and loop may be a byte,
+    // Winsock wants a DWORD.
+    DWORD value;
+    if (level == SOL_SOCKET && (optname == SO_RCVTIMEO || optname == SO_SNDTIMEO) && optval && optlen >= 8)
     {
-        level = 0xFFFF;
-        if (optname == 2)
-            optname = 0x0004;
+        const int32_t *tv = (const int32_t *)optval;
+        value = (DWORD)tv[0] * 1000 + (DWORD)tv[1] / 1000;
+        optval = (const char *)&value;
+        optlen = sizeof(value);
+    }
+    else if (level == IPPROTO_IP && (optname == IP_MULTICAST_TTL || optname == IP_MULTICAST_LOOP) && optval &&
+             optlen == 1)
+    {
+        value = (unsigned char)optval[0];
+        optval = (const char *)&value;
+        optlen = sizeof(value);
     }
 
     int ret = setsockopt(s, level, optname, optval, optlen);
@@ -440,40 +737,42 @@ extern "C" int bridgeGetsockopt(SOCKET s, int level, int optname, char *optval, 
 {
     log_info(">>> getsockopt called: socket=%lld, level=%d, optname=%d", (long long)s, level, optname);
 
-    if (level == 1)
+    if (!linuxSocketOption(&level, &optname))
     {
-        level = 0xFFFF;
-        if (optname == 2)
-            optname = 0x0004;
+        errno = 92; // ENOPROTOOPT (Linux)
+        return -1;
     }
-
     int ret = getsockopt(s, level, optname, optval, optlen);
     if (ret == SOCKET_ERROR)
     {
         errno = mapWSAErrorToErrno(WSAGetLastError());
     }
+    // SO_ERROR's value: a Winsock error, the game reads an errno.
+    else if (level == SOL_SOCKET && optname == SO_ERROR && optval && optlen && *optlen >= 4 && *(int *)optval)
+        *(int *)optval = mapWSAErrorToErrno(*(int *)optval);
     log_info(">>> getsockopt EXIT: returning %d", ret);
     return ret;
 }
 
-// The cabinet has no network (the games' are single player's): the
-// failure, as glibc's would on a non socket's.
 extern "C" int bridgeGetpeername(SOCKET s, struct sockaddr *addr, int *addrlen)
 {
-    (void)s;
-    (void)addr;
-    (void)addrlen;
-    errno = 98; // ENOTSOCK
-    return -1;
+    if (getpeername(s, addr, addrlen) == SOCKET_ERROR)
+    {
+        errno = mapWSAErrorToErrno(WSAGetLastError());
+        return -1;
+    }
+    return 0;
 }
 
+// (boost::asio's local_endpoint(): WMMT5DX+'s UDP sockets.)
 extern "C" int bridgeGetsockname(SOCKET s, struct sockaddr *addr, int *addrlen)
 {
-    (void)s;
-    (void)addr;
-    (void)addrlen;
-    errno = 98; // ENOTSOCK
-    return -1;
+    if (getsockname(s, addr, addrlen) == SOCKET_ERROR)
+    {
+        errno = mapWSAErrorToErrno(WSAGetLastError());
+        return -1;
+    }
+    return 0;
 }
 
 // glibc's i386 struct hostent and struct servent: int fields where Winsock's

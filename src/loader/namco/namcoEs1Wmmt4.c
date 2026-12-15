@@ -4,27 +4,32 @@
 // statically: these are found addresses, valid for this build only (the
 // launcher knows it by its file CRC).
 
-#include <arpa/inet.h>
-#include <dlfcn.h>
 #include <limits.h>
-#include <netdb.h>
-#include <netinet/in.h>
-#include <sys/socket.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <pthread.h>
-#include <sys/mman.h>
 #include <sys/stat.h>
 #include <time.h>
 
 #include <glad/gl.h>
+#ifdef _WIN32
+#include "namcoWin.h"
+#include "namcoWinX11.h"
+#else
+#include <arpa/inet.h>
+#include <dlfcn.h>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <sys/mman.h>
 #include <GL/glx.h>
 #include <X11/Xatom.h>
 #include <X11/Xlib.h>
 #include <unistd.h>
+#endif
 
 #include "namcoEs1.h"
 #include "namcoEs1Wmmt4Server.h"
@@ -529,8 +534,10 @@ __attribute__((force_align_arg_pointer)) static Window createWindow(Display *dpy
     if (topLevel && !getConfig()->fullscreen)
     {
         windowSize(&width, &height);
+#ifndef _WIN32 // (no window manager there; the fake XSetWindowAttributes has no such field)
         if (attributes)
             attributes->override_redirect = False;
+#endif
         mask &= ~CWOverrideRedirect;
     }
     Window window = realCreateWindow(dpy, parent, x, y, width, height, border, depth, cls, visual, mask, attributes);
@@ -748,6 +755,17 @@ __attribute__((force_align_arg_pointer)) static void depthRanged(double nearValu
     glad_glDepthRange(clampDepth(nearValue), clampDepth(farValue));
 }
 
+#ifdef _WIN32
+// (the frame on Windows: see frameFboMake)
+static void (*realBindFramebufferEXT)(GLenum, GLuint);
+static void (*realDrawBuffers)(GLsizei, const GLenum *);
+static void bindFramebufferEXT(GLenum target, GLuint framebuffer);
+static void drawBuffers(GLsizei n, const GLenum *buffers);
+static void frameToWindow(void);
+static void frameRebind(void);
+static void frameBind(void);
+#endif
+
 static void *(*realGetProcAddress)(const char *);
 
 __attribute__((force_align_arg_pointer)) static void *getProcAddress(const char *name)
@@ -766,6 +784,18 @@ __attribute__((force_align_arg_pointer)) static void *getProcAddress(const char 
             realStorageMultisample = (RenderbufferStorageMultisampleFn)realGetProcAddress("glRenderbufferStorageMultisample");
         return realStorageMultisample ? (void *)storageMultisampleCoverage : NULL;
     }
+#ifdef _WIN32
+    if (name && !strcmp(name, "glBindFramebufferEXT"))
+    {
+        *(void **)&realBindFramebufferEXT = realGetProcAddress(name);
+        return realBindFramebufferEXT ? (void *)bindFramebufferEXT : NULL;
+    }
+    if (name && (!strcmp(name, "glDrawBuffers") || !strcmp(name, "glDrawBuffersARB")))
+    {
+        *(void **)&realDrawBuffers = realGetProcAddress(name);
+        return realDrawBuffers ? (void *)drawBuffers : NULL;
+    }
+#endif
     if (name && !strcmp(name, "glXGetVideoSyncSGI"))
         return (void *)getVideoSync;
     if (name && !strcmp(name, "glXWaitVideoSyncSGI"))
@@ -785,12 +815,24 @@ __attribute__((force_align_arg_pointer)) static void *getProcAddress(const char 
 
 static int (*realSetsockopt)(int, int, int, const void *, socklen_t);
 
+// The game's (Linux) option values, which the import's target takes too
+// (the Windows network bridge translates them).
+#ifdef _WIN32
+#define GAME_IP_MULTICAST_IF 32
+#define GAME_IP_MULTICAST_LOOP 34
+#define GAME_IP_ADD_MEMBERSHIP 35
+#else
+#define GAME_IP_MULTICAST_IF IP_MULTICAST_IF
+#define GAME_IP_MULTICAST_LOOP IP_MULTICAST_LOOP
+#define GAME_IP_ADD_MEMBERSHIP IP_ADD_MEMBERSHIP
+#endif
+
 __attribute__((force_align_arg_pointer)) static int gameSetsockopt(int fd, int level, int name, const void *value,
                                                                    socklen_t length)
 {
     int result = realSetsockopt(fd, level, name, value, length);
 
-    if (result == 0 && level == IPPROTO_IP && name == IP_ADD_MEMBERSHIP && value && length >= sizeof(struct ip_mreq))
+    if (result == 0 && level == IPPROTO_IP && name == GAME_IP_ADD_MEMBERSHIP && value && length >= sizeof(struct ip_mreq))
     {
         struct ip_mreq request = *(const struct ip_mreq *)value;
         struct in_addr loopback = {htonl(INADDR_LOOPBACK)};
@@ -798,10 +840,10 @@ __attribute__((force_align_arg_pointer)) static int gameSetsockopt(int fd, int l
         if (request.imr_interface.s_addr != loopback.s_addr)
         {
             request.imr_interface = loopback;
-            realSetsockopt(fd, IPPROTO_IP, IP_ADD_MEMBERSHIP, &request, sizeof(request));
+            realSetsockopt(fd, IPPROTO_IP, GAME_IP_ADD_MEMBERSHIP, &request, sizeof(request));
         }
-        realSetsockopt(fd, IPPROTO_IP, IP_MULTICAST_IF, &loopback, sizeof(loopback));
-        realSetsockopt(fd, IPPROTO_IP, IP_MULTICAST_LOOP, &one, sizeof(one));
+        realSetsockopt(fd, IPPROTO_IP, GAME_IP_MULTICAST_IF, &loopback, sizeof(loopback));
+        realSetsockopt(fd, IPPROTO_IP, GAME_IP_MULTICAST_LOOP, &one, sizeof(one));
     }
     return result;
 }
@@ -824,8 +866,8 @@ static void lanSource(struct sockaddr_in *from, const uint8_t *data, ssize_t n)
     from->sin_addr.s_addr = htonl(0xc0a85c0b + data[1]); // 192.168.92.11 + PCB id
 }
 
-static ssize_t (*realRecvmsg)(int, struct msghdr *, int);
 static ssize_t (*realRecvfrom)(int, void *, size_t, int, struct sockaddr *, socklen_t *);
+static ssize_t (*realRecvmsg)(int, struct msghdr *, int);
 
 __attribute__((force_align_arg_pointer)) static ssize_t gameRecvmsg(int fd, struct msghdr *msg, int flags)
 {
@@ -1106,12 +1148,27 @@ static void (*realSwapBuffers)(Display *, GLXDrawable);
 __attribute__((force_align_arg_pointer)) static void swapBuffers(Display *dpy, GLXDrawable drawable)
 {
 
+#ifdef _WIN32
+    // (Windows: the game draws into the loader's frame, scaled into the
+    // window at the bridge's swap as the other ES1 games': the window's own
+    // buffer, read here, holds nothing.)
+    int scaled = 0;
+    (void)scaleFrame;
+#else
     int scaled = !getConfig()->fullscreen && scaleFrame(dpy, drawable);
+#endif
+#ifdef _WIN32
+    glad_glFlush();
+    frameToWindow();
+#endif
     if (shotDir)
         shot(dpy, drawable);
     realSwapBuffers(dpy, drawable);
     if (scaled)
         drawFrame(0, 0, FRAME_WIDTH, FRAME_HEIGHT, 1);
+#ifdef _WIN32
+    frameRebind();
+#endif
 }
 
 // ---------------------------------------------------------------------------
@@ -1428,6 +1485,144 @@ __attribute__((force_align_arg_pointer)) static GLXFBConfig *chooseFBConfig(Disp
     return c;
 }
 
+#ifdef _WIN32
+// The frame on Windows: the game draws it on its render thread's context into
+// the window's back buffer and swaps on another thread's (main, 0x8432a70).
+// Under Wine each context has its own back buffer for the window: the swap
+// showed one nothing drew into (black). The game's framebuffer 0 is instead
+// one of the loader's (an EXT framebuffer: Mesa shares those within the share
+// group, as the game's own), copied into the swapping context's back buffer at
+// each swap.
+#define WIN_GL_FRAMEBUFFER_EXT 0x8D40
+#define WIN_GL_READ_FRAMEBUFFER 0x8CA8
+#define WIN_GL_DRAW_FRAMEBUFFER 0x8CA9
+#define WIN_GL_RENDERBUFFER_EXT 0x8D41
+#define WIN_GL_COLOR_ATTACHMENT0 0x8CE0
+#define WIN_GL_DEPTH_ATTACHMENT 0x8D00
+#define WIN_GL_STENCIL_ATTACHMENT 0x8D20
+#define WIN_GL_DEPTH24_STENCIL8 0x88F0
+
+static GLuint frameFbo;
+static unsigned frameWidth, frameHeight;
+static void (*realReadBuffer)(GLenum);
+
+static void frameFboMake(void)
+{
+    GLuint color, depth;
+    GLint drawFbo = 0, readFbo = 0, renderbuffer = 0;
+
+    if (frameFbo || !glad_glGenFramebuffersEXT || !glad_glGenRenderbuffersEXT)
+        return;
+    // (the game draws at 1360x768 whatever its window's size)
+    frameWidth = FRAME_WIDTH;
+    frameHeight = FRAME_HEIGHT;
+    glad_glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &drawFbo);
+    glad_glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &readFbo);
+    glad_glGetIntegerv(GL_RENDERBUFFER_BINDING, &renderbuffer);
+    glad_glGenRenderbuffersEXT(1, &color);
+    glad_glBindRenderbufferEXT(WIN_GL_RENDERBUFFER_EXT, color);
+    glad_glRenderbufferStorageEXT(WIN_GL_RENDERBUFFER_EXT, GL_RGBA8, frameWidth, frameHeight);
+    glad_glGenRenderbuffersEXT(1, &depth);
+    glad_glBindRenderbufferEXT(WIN_GL_RENDERBUFFER_EXT, depth);
+    glad_glRenderbufferStorageEXT(WIN_GL_RENDERBUFFER_EXT, WIN_GL_DEPTH24_STENCIL8, frameWidth, frameHeight);
+    glad_glGenFramebuffersEXT(1, &frameFbo);
+    glad_glBindFramebufferEXT(WIN_GL_FRAMEBUFFER_EXT, frameFbo);
+    glad_glFramebufferRenderbufferEXT(WIN_GL_FRAMEBUFFER_EXT, WIN_GL_COLOR_ATTACHMENT0, WIN_GL_RENDERBUFFER_EXT, color);
+    glad_glFramebufferRenderbufferEXT(WIN_GL_FRAMEBUFFER_EXT, WIN_GL_DEPTH_ATTACHMENT, WIN_GL_RENDERBUFFER_EXT, depth);
+    glad_glFramebufferRenderbufferEXT(WIN_GL_FRAMEBUFFER_EXT, WIN_GL_STENCIL_ATTACHMENT, WIN_GL_RENDERBUFFER_EXT, depth);
+    glad_glDrawBuffer(WIN_GL_COLOR_ATTACHMENT0);
+    glad_glReadBuffer(WIN_GL_COLOR_ATTACHMENT0);
+    glad_glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+    GLenum status = glad_glCheckFramebufferStatusEXT(WIN_GL_FRAMEBUFFER_EXT);
+    glad_glBindRenderbufferEXT(WIN_GL_RENDERBUFFER_EXT, renderbuffer);
+    glad_glBindFramebufferEXT(WIN_GL_DRAW_FRAMEBUFFER, drawFbo);
+    glad_glBindFramebufferEXT(WIN_GL_READ_FRAMEBUFFER, readFbo);
+    log_info("Wangan: the game's frame is framebuffer %u (%ux%u, status %#x)", frameFbo, frameWidth, frameHeight, status);
+}
+
+static GLuint frameTarget(GLuint framebuffer)
+{
+    return framebuffer == 0 && frameFbo ? frameFbo : framebuffer;
+}
+
+__attribute__((force_align_arg_pointer)) static void bindFramebufferEXT(GLenum target, GLuint framebuffer)
+{
+    realBindFramebufferEXT(target, frameTarget(framebuffer));
+}
+
+static int frameBound(GLenum binding)
+{
+    GLint fbo = 0;
+    glad_glGetIntegerv(binding, &fbo);
+    return frameFbo && (GLuint)fbo == frameFbo;
+}
+
+static GLenum frameBuffer(GLenum mode)
+{
+    return mode == GL_BACK || mode == GL_FRONT || mode == GL_BACK_LEFT || mode == GL_FRONT_LEFT ? WIN_GL_COLOR_ATTACHMENT0
+                                                                                              : mode;
+}
+
+__attribute__((force_align_arg_pointer)) static void drawBuffers(GLsizei n, const GLenum *buffers)
+{
+    GLenum own[16];
+    if (n > 0 && n <= 16 && buffers && frameBound(GL_DRAW_FRAMEBUFFER_BINDING))
+    {
+        for (GLsizei i = 0; i < n; i++)
+            own[i] = frameBuffer(buffers[i]);
+        buffers = own;
+    }
+    realDrawBuffers(n, buffers);
+}
+
+__attribute__((force_align_arg_pointer)) static void readBuffer(GLenum mode)
+{
+    if (frameBound(GL_READ_FRAMEBUFFER_BINDING))
+        mode = frameBuffer(mode);
+    realReadBuffer(mode);
+}
+
+// A context made current on the window: its framebuffer 0 is the frame.
+static void frameBind(void)
+{
+    frameFboMake();
+    if (!frameFbo)
+        return;
+    glad_glBindFramebufferEXT(WIN_GL_FRAMEBUFFER_EXT, frameFbo);
+}
+
+// At the swap, in the swapping context: the frame into its back buffer.
+static void frameToWindow(void)
+{
+    GLboolean scissor = glad_glIsEnabled(GL_SCISSOR_TEST), mask[4];
+    unsigned width, height;
+
+    if (!frameFbo || !glad_glBlitFramebufferEXT)
+        return;
+    glad_glGetBooleanv(GL_COLOR_WRITEMASK, mask);
+    glad_glDisable(GL_SCISSOR_TEST);
+    glad_glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glad_glBindFramebufferEXT(WIN_GL_READ_FRAMEBUFFER, frameFbo);
+    glad_glBindFramebufferEXT(WIN_GL_DRAW_FRAMEBUFFER, 0);
+    glad_glDrawBuffer(GL_BACK);
+    windowSize(&width, &height);
+    glad_glBlitFramebufferEXT(0, 0, frameWidth, frameHeight, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+    // (the bridge's swap reads the window's back buffer: left bound)
+    glad_glColorMask(mask[0], mask[1], mask[2], mask[3]);
+    if (scissor)
+        glad_glEnable(GL_SCISSOR_TEST);
+}
+
+// After the swap: the frame again as the swapping context's framebuffer 0.
+static void frameRebind(void)
+{
+    if (frameFbo)
+        glad_glBindFramebufferEXT(WIN_GL_FRAMEBUFFER_EXT, frameFbo);
+}
+#endif
+
+
+
 // The game's contexts. 5DX+ asks for any config (GLX_FBCONFIG_ID
 // GLX_DONT_CARE) and makes its contexts with the first: on Mesa a
 // single-buffered one, its contexts drawing into the window's front buffer,
@@ -1444,6 +1639,10 @@ __attribute__((force_align_arg_pointer)) static Bool makeContextCurrent(Display 
                                                                      GLXContext c)
 {
     Bool ok = realMakeContextCurrent(dpy, draw, read, c);
+#ifdef _WIN32
+    if (ok && c && draw != None)
+        frameBind();
+#endif
     if (ok && c && gameWindow && draw == gameWindow && glad_glDrawBuffer)
     {
         GLint drawBuffer = 0, fbo = 0;
@@ -1459,6 +1658,84 @@ __attribute__((force_align_arg_pointer)) static Bool makeContextCurrent(Display 
     }
     return ok;
 }
+
+#ifdef _WIN32
+// main() forks first (0x80612df) and runs the game in the parent; each frame
+// it polls the child with waitpid(WNOHANG) and shuts the game down once that
+// reports it gone (0x8061448). No fork on Windows: the loader's fake child
+// (pid 1000) never exits.
+__attribute__((force_align_arg_pointer)) static int winWaitpid(int pid, int *status, int options)
+{
+    (void)pid;
+    if (status)
+        *status = 0;
+    if (options & 1) // WNOHANG
+        return 0;
+    errno = ECHILD;
+    return -1;
+}
+#endif
+
+#ifdef _WIN32
+// The child is the system monitor's server: a singleton made then served
+// (WMMT4's main at 0x806151c: 0x8284b30 then 0x8284e90; 5DX+'s at 0x805a496:
+// 0x81ac8d0 then 0x81acbc0, after a thread watching its parent, not needed
+// here), the game's client talking to it over the POSIX queues
+// /Sys.Monitor.Command and /Sys.Monitor.Reply (network cable, date,
+// shutdown...). Here it runs on a thread of the game's (its pthread_create:
+// the game's TLS), on the memory as it is at the fork, before main made
+// anything. Each game's two calls are checked where its child makes them.
+typedef struct
+{
+    uintptr_t site; // the child's call of the constructor; the server's 8 bytes on
+    uintptr_t make, serve;
+} MonitorServer;
+
+static const MonitorServer monitorServers[] = {
+    {0x08061526, 0x08284b30, 0x08284e90}, // WMMT4
+    {0x0805a496, 0x081ac8d0, 0x081acbc0}, // WMMT5DX+
+};
+
+static const MonitorServer *monitorServerHere(void)
+{
+    for (size_t i = 0; i < sizeof(monitorServers) / sizeof(monitorServers[0]); i++)
+    {
+        const MonitorServer *m = &monitorServers[i];
+        const uint8_t *call = (const uint8_t *)m->site;
+        // call make; mov %ebx,(%esp) (3 bytes); call serve
+        if (call[0] == 0xe8 && m->site + 5 + *(const int32_t *)(call + 1) == m->make && call[8] == 0xe8 &&
+            m->site + 13 + *(const int32_t *)(call + 9) == m->serve)
+            return m;
+    }
+    return NULL;
+}
+
+__attribute__((force_align_arg_pointer)) static void *monitorServer(void *arg)
+{
+    const MonitorServer *m = arg;
+    uint32_t holder[2] = {0, 0}; // (its shared_ptr)
+
+    ((void (*)(void *))m->make)(holder);
+    ((void (*)(void *))m->serve)(holder); // (returns: its own threads serve)
+    log_info("Wangan: the monitor server is running");
+    return NULL;
+}
+
+__attribute__((force_align_arg_pointer)) static int winFork(void)
+{
+    static int started;
+    int (*createThread)(pthread_t *, const void *, void *(*)(void *), void *) =
+        (int (*)(pthread_t *, const void *, void *(*)(void *), void *))loaderBridgedSymbol("pthread_create");
+    const MonitorServer *m = monitorServerHere();
+    pthread_t thread;
+
+    if (!started && m && createThread && createThread(&thread, NULL, monitorServer, (void *)m) == 0)
+        started = 1;
+    if (!started)
+        log_error("Wangan: the monitor server did not start");
+    return 1000; // (the parent: the game)
+}
+#endif
 
 // ---------------------------------------------------------------------------
 // What the Wangan games share, at no address of theirs (WMMT4 and 5DX+): the
@@ -1478,6 +1755,11 @@ void namcoEs1Wangan(const char *title)
         windowTitle = title;
     loadGlEntryPoints();
     *(void **)&realOpenDisplay = hookExecutableImport("XOpenDisplay", (void *)openDisplay);
+#ifdef _WIN32
+    hookExecutableImport("waitpid", (void *)winWaitpid);
+    hookExecutableImport("fork", (void *)winFork);
+    *(void **)&realReadBuffer = hookExecutableImport("glReadBuffer", (void *)readBuffer);
+#endif
     hookExecutableImport("glXChooseVisual", (void *)chooseVisual);
     *(void **)&realMakeContextCurrent = hookExecutableImport("glXMakeContextCurrent", (void *)makeContextCurrent);
     hookExecutableImport("glXChooseFBConfig", (void *)chooseFBConfig);

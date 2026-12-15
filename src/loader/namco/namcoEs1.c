@@ -37,6 +37,7 @@
 #endif
 
 #include "namcoEs1.h"
+#include "namcoEs1Net.h"
 #include "namcoN2.h"
 #include "../config/config.h"
 #include "../hardware/lindbergh/jvs.h"
@@ -75,14 +76,36 @@ typedef struct
 } LinuxSockaddr;
 typedef struct
 {
+    unsigned short sin_family;
+    unsigned short sin_port;
+    uint32_t sin_addr;
+    unsigned char sin_zero[8];
+} LinuxSockaddrIn;
+typedef struct
+{
     char ifr_name[16];
     union
     {
         LinuxSockaddr ifr_hwaddr;
-        unsigned char pad[30];
+        LinuxSockaddr ifr_addr;
+        short ifr_flags;
+        unsigned char pad[16];
     };
 } LinuxIfreq;
 #define namco_ifreq LinuxIfreq
+typedef struct
+{
+    int ifc_len;
+    LinuxIfreq *ifc_req;
+} LinuxIfconf;
+
+// glibc's interface requests and flags, as the game passes them.
+#define SIOCGIFCONF 0x8912
+#define SIOCGIFFLAGS 0x8913
+#define SIOCGIFADDR 0x8915
+#define SIOCGIFBRDADDR 0x8919
+#define SIOCGIFNETMASK 0x891b
+#define LINUX_IFF_FLAGS (0x1 | 0x2 | 0x40 | 0x1000) // up, broadcast, running, multicast
 
 // Intel compiler's CPU check (see intelCpuIndicator), as <cpuid.h> on Linux.
 static int getcpuid(int leaf, unsigned int *eax, unsigned int *ebx, unsigned int *ecx, unsigned int *edx)
@@ -1317,10 +1340,36 @@ int namcoEs1DropCommand(const char *command)
 int namcoEs1Eth0(unsigned long request, void *arg)
 {
 #ifdef _WIN32
-    // WMMT4 only, not ported to Windows.
-    (void)request;
-    (void)arg;
-    return -1;
+    // No host interface here: eth0 is the game's own.
+    const NamcoEs1Game *g = namcoEs1CurrentGame();
+    LinuxIfreq *ifr = arg;
+    LinuxSockaddrIn *in = (LinuxSockaddrIn *)&ifr->ifr_addr;
+    uint8_t value[4];
+
+    if (!g || !g->eth0 || !ifr || strcmp(ifr->ifr_name, "eth0") != 0)
+        return -1;
+    switch (request)
+    {
+    case SIOCGIFFLAGS:
+        ifr->ifr_flags = LINUX_IFF_FLAGS;
+        return 0;
+    case SIOCGIFADDR:
+        memcpy(value, g->eth0, 4);
+        break;
+    case SIOCGIFNETMASK:
+        memcpy(value, g->eth0 + 4, 4);
+        break;
+    case SIOCGIFBRDADDR:
+        for (int i = 0; i < 4; i++)
+            value[i] = g->eth0[i] | ~g->eth0[4 + i];
+        break;
+    default:
+        return -1;
+    }
+    memset(in, 0, sizeof(*in));
+    in->sin_family = 2; // AF_INET
+    memcpy(&in->sin_addr, value, 4);
+    return 0;
 #else
     const NamcoEs1Game *g = namcoEs1CurrentGame();
     struct ifreq *ifr = arg;
@@ -1367,8 +1416,16 @@ int namcoEs1Eth0Always(void)
 void namcoEs1IfConf(void *arg, int capacity)
 {
 #ifdef _WIN32
-    (void)arg;
-    (void)capacity;   // Gundam's, Linux-only
+    // The list is eth0 alone (no host interface here).
+    const NamcoEs1Game *g = namcoEs1CurrentGame();
+    LinuxIfconf *ifc = arg;
+
+    if (!g || !g->eth0 || !ifc || !ifc->ifc_req || capacity < (int)sizeof(LinuxIfreq))
+        return;
+    memset(&ifc->ifc_req[0], 0, sizeof(LinuxIfreq));
+    snprintf(ifc->ifc_req[0].ifr_name, sizeof(ifc->ifc_req[0].ifr_name), "eth0");
+    namcoEs1Eth0(SIOCGIFADDR, &ifc->ifc_req[0]);
+    ifc->ifc_len = sizeof(LinuxIfreq);
 #else
     const NamcoEs1Game *g = namcoEs1CurrentGame();
     struct ifconf *ifc = arg;
@@ -1681,11 +1738,12 @@ static void portraitFrame(const NamcoEs1Game *g)
     for (size_t i = 0; i < sizeof(wrapped) / sizeof(wrapped[0]); i++)
     {
         void *w = frameScaleWrapper(wrapped[i]);
-        if (w)
-            hookExecutableImport(wrapped[i], w);
+        if (w && !hookExecutableImport(wrapped[i], w))
+            log_debug("Namco: %s is not imported, not scaled", wrapped[i]);
     }
     *(void **)&realCreateWindow = hookExecutableImport("XCreateWindow", (void *)portraitCreateWindow);
     frameScaling = 1;
+    log_info("Namco: the %dx%d frame is scaled to the window", 1360, 768);
 }
 
 void namcoEs1BeforeSwap(void *dpy, unsigned long drawable)
@@ -1845,6 +1903,9 @@ int namcoEs1Init(void)
         log_info("Namco: the live camera is the webcam");
     }
 
+#ifdef _WIN32
+    namcoEs1WinCurl();
+#endif
     if (g->windowX11)
     {
         // DHR: no SDL. The game opens its own X11/GLX window (InitSystem ->

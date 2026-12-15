@@ -44,6 +44,10 @@ typedef struct
 // The redirections to the loader's server, the server itself, for game
 // (kept: static).
 void namcoEs1NetInstall(const NamcoEs1NetGame *game);
+#ifdef _WIN32
+// No libcurl on Windows: the game's curl calls answered (namcoEs1Net.c).
+void namcoEs1WinCurl(void);
+#endif
 
 // The game installed (namcoEs1NetServer.c's dispatch).
 const NamcoEs1NetGame *namcoEs1NetGame(void);
