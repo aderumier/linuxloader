@@ -43,6 +43,13 @@ extern "C"
         sprintf(mapName, "Global\\Windy_SHM_%d", key);
 
         HANDLE hMap = CreateFileMappingA(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, (DWORD)size, mapName);
+        // Global\ takes SeCreateGlobalPrivilege, which a user's session has
+        // not (access denied; Wine never asks): the session's own namespace.
+        if (!hMap && GetLastError() == ERROR_ACCESS_DENIED)
+        {
+            sprintf(mapName, "Local\\Windy_SHM_%d", key);
+            hMap = CreateFileMappingA(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, (DWORD)size, mapName);
+        }
 
         if (!hMap)
         {

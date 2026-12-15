@@ -65,6 +65,7 @@
 
 #include "../common/importHook.h"
 #include "namcoN2.h"
+#include "../config/config.h"
 #include "../log/log.h"
 
 #ifdef _WIN32
@@ -141,8 +142,14 @@ const char *csneoMapFreespace(const char *path, int flags, char *buf, size_t siz
             snprintf(buf, size, "%s/valve/%s", workDir, rest + 16);
     }
     else if (!strncmp(rest, "contents2/", 10))
+    {
         // freespace/contents2/<config> -> <workdir>/TeknoParrot/<config>
         snprintf(buf, size, "%s/TeknoParrot/%s", workDir, rest + 10);
+#ifdef _WIN32
+        if (!strcmp(rest + 10, "setting.ini"))
+            csneoFreeplay(buf);
+#endif
+    }
     else
         snprintf(buf, size, "%s/TeknoParrot/%s", workDir, rest);
     return buf;
@@ -352,14 +359,532 @@ static void *(*csneoRealDlopen)(const char *, int);
 
 static void csneoWindowsPreloadShims(void);
 
+// The engine's display manager (adm*: NVIDIA's driver, linked into the
+// engine and into libambizdev-nsl.so) builds an LDT segment for its thread
+// data (modify_ldt), which Windows has not: its imports answer "no device"
+// instead, before the engine's own definitions are registered.
+void loaderRegisterNativeSymbol(const char *name, void *address);
+#include <glad/gl.h>
+GLADapiproc gladGlLoader(const char *name);
+
+// The ADM calls the engine makes outside that driver (the Linux shim's,
+// libs/linux_x86/csneo_display.c): SDL_ADM_GetDevice, the video memory
+// queries, the swap interval, and the Neo renderer's render-to-texture
+// (CNeoPixelBufferADMImpl: a pbuffer it draws into on a context of its own,
+// then copies into a texture with the window's context made current on it).
+// Here all in the one context SDL.dll gave the window: each pbuffer is a
+// framebuffer object, "making a context current" on it binds it, on the
+// window binds framebuffer 0; the engine's own contexts are that context.
+#define ADM_WIDTH 0x802
+#define ADM_HEIGHT 0x803
+#define ADM_WINDOW 0x57494e44u // the window's drawable (pbuffers: their slot + 1)
+#define ADM_CONTEXT 0x43545831u
+#define ADM_PBUFFERS 32
+#define ADM_FRAMEBUFFER 0x8D40
+#define ADM_RENDERBUFFER 0x8D41
+#define ADM_COLOR0 0x8CE0
+#define ADM_DEPTH 0x8D00
+#define ADM_STENCIL 0x8D20
+#define ADM_DEPTH24_STENCIL8 0x88F0
+
+typedef struct
+{
+    int used, width, height;
+    GLuint fbo, color, depth;
+} AdmPbuffer;
+
+static AdmPbuffer admPbuffers[ADM_PBUFFERS];
+static uint32_t admDraw = ADM_WINDOW;
+static int admTrace = -1;
+
+static int admTraced(void)
+{
+    if (admTrace < 0)
+        admTrace = getenv("CSNEO_TRACE") != NULL;
+    return admTrace;
+}
+
+static struct
+{
+    int pad[6];
+    uint32_t context; // +0x18: the window's graphics context
+} admWindow = {{0}, ADM_CONTEXT};
+
+static struct
+{
+    int magic;
+    void *device; // +4
+    void *window; // +8
+} admDevice = {0x49564544, &admDevice, &admWindow};
+
+#define ADM __attribute__((force_align_arg_pointer))
+
+ADM static void *admGetDevice(int index)
+{
+    (void)index;
+    return &admDevice;
+}
+
+ADM static void *admChooseFBConfigi(void *dev, int n, const int *attribs, int max, int *count)
+{
+    static int config = 1;
+    (void)dev;
+    (void)n;
+    (void)attribs;
+    (void)max;
+    if (count)
+        *count = 1;
+    int *out = malloc(sizeof(int));
+    if (out)
+        *out = config;
+    return out;
+}
+
+ADM static int admFree(void *p)
+{
+    free(p);
+    return 1;
+}
+
+static AdmPbuffer *admPbuffer(uint32_t handle)
+{
+    return handle >= 1 && handle <= ADM_PBUFFERS && admPbuffers[handle - 1].used ? &admPbuffers[handle - 1] : NULL;
+}
+
+ADM static uint32_t admCreatePbufferi(void *dev, void *config, const int *attribs)
+{
+    int width = 1024, height = 1024, slot = -1;
+    GLint fbo = 0, renderbuffer = 0;
+    (void)dev;
+    (void)config;
+    for (int i = 0; attribs && attribs[i]; i += 2)
+        if (attribs[i] == ADM_WIDTH)
+            width = attribs[i + 1];
+        else if (attribs[i] == ADM_HEIGHT)
+            height = attribs[i + 1];
+    for (int i = 0; i < ADM_PBUFFERS && slot < 0; i++)
+        if (!admPbuffers[i].used)
+            slot = i;
+    if (slot < 0 || !glad_glGenFramebuffersEXT)
+        return 0;
+    AdmPbuffer *pb = &admPbuffers[slot];
+    glad_glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fbo);
+    glad_glGetIntegerv(GL_RENDERBUFFER_BINDING, &renderbuffer);
+    glad_glGenRenderbuffersEXT(1, &pb->color);
+    glad_glBindRenderbufferEXT(ADM_RENDERBUFFER, pb->color);
+    glad_glRenderbufferStorageEXT(ADM_RENDERBUFFER, GL_RGBA8, width, height);
+    glad_glGenRenderbuffersEXT(1, &pb->depth);
+    glad_glBindRenderbufferEXT(ADM_RENDERBUFFER, pb->depth);
+    glad_glRenderbufferStorageEXT(ADM_RENDERBUFFER, ADM_DEPTH24_STENCIL8, width, height);
+    glad_glGenFramebuffersEXT(1, &pb->fbo);
+    glad_glBindFramebufferEXT(ADM_FRAMEBUFFER, pb->fbo);
+    glad_glFramebufferRenderbufferEXT(ADM_FRAMEBUFFER, ADM_COLOR0, ADM_RENDERBUFFER, pb->color);
+    glad_glFramebufferRenderbufferEXT(ADM_FRAMEBUFFER, ADM_DEPTH, ADM_RENDERBUFFER, pb->depth);
+    glad_glFramebufferRenderbufferEXT(ADM_FRAMEBUFFER, ADM_STENCIL, ADM_RENDERBUFFER, pb->depth);
+    GLenum status = glad_glCheckFramebufferStatusEXT(ADM_FRAMEBUFFER);
+    glad_glBindRenderbufferEXT(ADM_RENDERBUFFER, renderbuffer);
+    glad_glBindFramebufferEXT(ADM_FRAMEBUFFER, fbo);
+    pb->used = 1;
+    pb->width = width;
+    pb->height = height;
+    if (admTraced())
+        log_info("CSNeo ADM: pbuffer %d %dx%d = framebuffer %u (status %#x)", slot + 1, width, height, pb->fbo,
+                 status);
+    return (uint32_t)slot + 1;
+}
+
+ADM static int admDestroyPbuffer(uint32_t handle)
+{
+    AdmPbuffer *pb = admPbuffer(handle);
+    if (!pb)
+        return 1;
+    if (admDraw == handle)
+    {
+        glad_glBindFramebufferEXT(ADM_FRAMEBUFFER, 0);
+        admDraw = ADM_WINDOW;
+    }
+    glad_glDeleteFramebuffersEXT(1, &pb->fbo);
+    glad_glDeleteRenderbuffersEXT(1, &pb->color);
+    glad_glDeleteRenderbuffersEXT(1, &pb->depth);
+    memset(pb, 0, sizeof(*pb));
+    return 1;
+}
+
+ADM static uint32_t admCreateGraphicsContext(void *dev, void *config, uint32_t window, uint32_t share)
+{
+    (void)dev;
+    (void)config;
+    (void)window;
+    (void)share;
+    return ADM_CONTEXT;
+}
+
+ADM static int admDestroyContext(uint32_t context)
+{
+    (void)context;
+    return 1;
+}
+
+ADM static int admMakeContextCurrent(uint32_t context, uint32_t draw, uint32_t read)
+{
+    AdmPbuffer *pb = admPbuffer(draw);
+    (void)read;
+    if (!context || !glad_glBindFramebufferEXT)
+        return 1;
+    glad_glBindFramebufferEXT(ADM_FRAMEBUFFER, pb ? pb->fbo : 0);
+    admDraw = pb ? draw : ADM_WINDOW;
+    if (pb)
+    {
+        glad_glDrawBuffer(ADM_COLOR0);
+        glad_glReadBuffer(ADM_COLOR0);
+    }
+    else
+    {
+        glad_glDrawBuffer(GL_BACK);
+        glad_glReadBuffer(GL_BACK);
+    }
+    return 1;
+}
+
+ADM static uint32_t admGetCurrentContext(void)
+{
+    return ADM_CONTEXT;
+}
+
+ADM static uint32_t admGetCurrentDrawable(void)
+{
+    return admDraw;
+}
+
+ADM static int admGetDrawableAttribi(uint32_t draw, int attribute, int *value)
+{
+    AdmPbuffer *pb = admPbuffer(draw);
+    GLint viewport[4] = {0, 0, 0, 0};
+
+    if (!value)
+        return 0;
+    *value = 0;
+    if (!pb)
+    {
+        static HDC(WINAPI * currentDc)(void);
+        if (!currentDc)
+            *(FARPROC *)&currentDc = GetProcAddress(GetModuleHandleA("opengl32.dll"), "wglGetCurrentDC");
+        HDC dc = currentDc ? currentDc() : NULL;
+        RECT rect;
+        if (dc && WindowFromDC(dc) && GetClientRect(WindowFromDC(dc), &rect))
+        {
+            viewport[2] = rect.right - rect.left;
+            viewport[3] = rect.bottom - rect.top;
+        }
+    }
+    if (attribute == ADM_WIDTH)
+        *value = pb ? pb->width : viewport[2];
+    else if (attribute == ADM_HEIGHT)
+        *value = pb ? pb->height : viewport[3];
+    else
+        return 0;
+    return 1;
+}
+
+// 0x200: video memory, 0x207: free (KB; the "video memory usage" readouts).
+ADM static int admGetDeviceAttribi(void *dev, int attribute, int *value)
+{
+    (void)dev;
+    if (!value)
+        return 0;
+    *value = attribute == 0x200 ? 256 * 1024 : attribute == 0x207 ? 128 * 1024 : 0;
+    return attribute == 0x200 || attribute == 0x207;
+}
+
+ADM static int admSwapInterval(int interval)
+{
+    (void)interval;
+    return 1;
+}
+
+// Cg: the engine's cg*/cgGL* bind to NVIDIA's Windows Cg (cg.dll, cgGL.dll:
+// cdecl, as the engine calls). The Neo materials and some precompiled
+// programs ask for NVIDIA-only profiles (vp40/fp40); where the GL lacks them
+// (Mesa) they become arbvp1/arbfp1, and a precompiled vp40/fp40 object is
+// compiled from the Cg source its header names (the Linux shim's way,
+// libs/linux_x86/csneo_display.c).
+typedef int CgProfile;
+static HMODULE csneoCg, csneoCgGl;
+
+static void *cgSymbol(const char *name)
+{
+    void *p = NULL;
+    if (csneoCgGl)
+        p = (void *)GetProcAddress(csneoCgGl, name);
+    if (!p && csneoCg)
+        p = (void *)GetProcAddress(csneoCg, name);
+    if (!p)
+        log_error("CSNeo: Cg symbol %s missing", name);
+    return p;
+}
+
+static CgProfile cgMap(CgProfile profile)
+{
+    static int ready;
+    static CgProfile vp40, vp30, fp40, fp30, arbvp1, arbfp1;
+    static int (*supported)(CgProfile);
+    if (!ready)
+    {
+        CgProfile (*get)(const char *) = (CgProfile(*)(const char *))cgSymbol("cgGetProfile");
+        ready = 1;
+        supported = (int (*)(CgProfile))cgSymbol("cgGLIsProfileSupported");
+        if (get)
+        {
+            vp40 = get("vp40");
+            vp30 = get("vp30");
+            fp40 = get("fp40");
+            fp30 = get("fp30");
+            arbvp1 = get("arbvp1");
+            arbfp1 = get("arbfp1");
+        }
+    }
+    if (supported && supported(profile))
+        return profile;
+    if (profile == vp40 || profile == vp30)
+        return arbvp1;
+    if (profile == fp40 || profile == fp30)
+        return arbfp1;
+    return profile;
+}
+
+ADM static int csneoCgIsProfileSupported(CgProfile profile)
+{
+    static int (*real)(CgProfile);
+    if (!real && !(*(void **)&real = cgSymbol("cgGLIsProfileSupported")))
+        return 0;
+    return real(cgMap(profile));
+}
+
+ADM static void csneoCgEnableProfile(CgProfile profile)
+{
+    static void (*real)(CgProfile);
+    if (real || (*(void **)&real = cgSymbol("cgGLEnableProfile")))
+        real(cgMap(profile));
+}
+
+ADM static void csneoCgDisableProfile(CgProfile profile)
+{
+    static void (*real)(CgProfile);
+    if (real || (*(void **)&real = cgSymbol("cgGLDisableProfile")))
+        real(cgMap(profile));
+}
+
+ADM static void csneoCgSetOptimalOptions(CgProfile profile)
+{
+    static void (*real)(CgProfile);
+    if (real || (*(void **)&real = cgSymbol("cgGLSetOptimalOptions")))
+        real(cgMap(profile));
+}
+
+ADM static void *csneoCgCreateProgramFromFile(void *context, int type, const char *file, CgProfile profile,
+                                              const char *entry, const char **args)
+{
+    static void *(*real)(void *, int, const char *, CgProfile, const char *, const char **);
+    static const char *(*lastListing)(void *);
+    CgProfile mapped;
+    void *program = NULL;
+
+    if (!real && !(*(void **)&real = cgSymbol("cgCreateProgramFromFile")))
+        return NULL;
+    if (!lastListing)
+        *(void **)&lastListing = cgSymbol("cgGetLastListing");
+    mapped = cgMap(profile);
+    // A precompiled object (CG_OBJECT) for a remapped profile: its cgc
+    // header ("# source file:", "#program") names the source to compile.
+    if (type == 4113 && mapped != profile && file)
+    {
+        FILE *f = fopen(file, "r");
+        char line[512], source[512] = "", name[128] = "";
+        for (int n = 0; f && n < 40 && fgets(line, sizeof(line), f); n++)
+        {
+            if (!strncmp(line, "# source file: ", 15))
+                sscanf(line + 15, "%511s", source);
+            else if (!strncmp(line, "#program ", 9))
+                sscanf(line + 9, "%127s", name);
+            if (*source && *name)
+                break;
+        }
+        if (f)
+            fclose(f);
+        if (*source && *name)
+        {
+            static const char *options[] = {"-profileopts", "MaxLocalParams=256", NULL};
+            char path[1024];
+            const char *base = strrchr(source, '/');
+            const char *slash = strrchr(file, '/');
+            snprintf(path, sizeof(path), "%.*s%s", slash ? (int)(slash - file + 1) : 0, file,
+                     base ? base + 1 : source);
+            if (!(program = real(context, 4112, path, mapped, name, options)))
+                program = real(context, 4112, path, mapped, name, NULL);
+            if (program)
+                return program;
+        }
+    }
+    program = real(context, type, file, mapped, entry, mapped == profile ? args : NULL);
+    if (!program)
+    {
+        const char *listing = lastListing ? lastListing(context) : NULL;
+        log_warn("CSNeo Cg: %s %s:%s profile %d->%d failed%s%s", type == 4113 ? "object" : "source", file,
+                 entry ? entry : "-", profile, mapped, listing ? "\n" : "", listing ? listing : "");
+    }
+    return program;
+}
+
+static void csneoWindowsCg(void)
+{
+    static const struct
+    {
+        const char *name;
+        void *function;
+    } cg[] = {
+        {"cgGLIsProfileSupported", (void *)csneoCgIsProfileSupported},
+        {"cgGLEnableProfile", (void *)csneoCgEnableProfile},
+        {"cgGLDisableProfile", (void *)csneoCgDisableProfile},
+        {"cgGLSetOptimalOptions", (void *)csneoCgSetOptimalOptions},
+        {"cgCreateProgramFromFile", (void *)csneoCgCreateProgramFromFile},
+    };
+    csneoCg = LoadLibraryA("cg.dll");
+    csneoCgGl = LoadLibraryA("cgGL.dll");
+    if (!csneoCg || !csneoCgGl)
+    {
+        log_error("CSNeo: cg.dll / cgGL.dll not found (ll-deps): no shaders");
+        return;
+    }
+    for (size_t i = 0; i < sizeof(cg) / sizeof(cg[0]); i++)
+        loaderRegisterNativeSymbol(cg[i].name, cg[i].function);
+}
+
+// The engine's window (SDL.dll's SDL_SetVideoMode): the loader's GL and GLU
+// bridges call glad's pointers, set for its context before the engine draws.
+static void *(*realSetVideoMode)(int, int, int, uint32_t);
+
+static void *csneoSetVideoMode(int width, int height, int bpp, uint32_t flags)
+{
+    // Full screen as the loader's configuration says; the cursor hidden and
+    // grabbed (relative motion for mouse look, CSNEO_SHOW_CURSOR keeps it).
+    if (getConfig()->fullscreen)
+        flags |= 0x80000000u; // SDL_FULLSCREEN
+    void *surface = realSetVideoMode ? realSetVideoMode(width, height, bpp, flags) : NULL;
+    if (surface && !getenv("CSNEO_SHOW_CURSOR"))
+    {
+        HMODULE sdl = GetModuleHandleA("SDL.dll");
+        int (*showCursor)(int) = sdl ? (int (*)(int))(void *)GetProcAddress(sdl, "SDL_ShowCursor") : NULL;
+        int (*grab)(int) = sdl ? (int (*)(int))(void *)GetProcAddress(sdl, "SDL_WM_GrabInput") : NULL;
+        if (showCursor)
+            showCursor(0);
+        if (grab && !getenv("CSNEO_NO_GRAB"))
+            grab(1);
+    }
+    if (surface && (flags & 0x2) /* SDL_OPENGL */ && !gladLoadGL((GLADloadfunc)gladGlLoader))
+        log_error("CSNeo: OpenGL entry points not loaded");
+    return surface;
+}
+
+static void csneoWindowsAdm(void)
+{
+    HMODULE sdl = GetModuleHandleA("SDL.dll");
+    if (!sdl)
+        sdl = LoadLibraryA("SDL.dll");
+    if (sdl && (*(FARPROC *)&realSetVideoMode = GetProcAddress(sdl, "SDL_SetVideoMode")))
+        loaderRegisterNativeSymbol("SDL_SetVideoMode", (void *)csneoSetVideoMode);
+
+    static const struct
+    {
+        const char *name;
+        void *function;
+    } adm[] = {
+        {"SDL_ADM_GetDevice", (void *)admGetDevice},
+        {"admChooseFBConfigi", (void *)admChooseFBConfigi},
+        {"admFree", (void *)admFree},
+        {"admCreatePbufferi", (void *)admCreatePbufferi},
+        {"admDestroyPbuffer", (void *)admDestroyPbuffer},
+        {"admCreateGraphicsContext", (void *)admCreateGraphicsContext},
+        {"admDestroyContext", (void *)admDestroyContext},
+        {"admMakeContextCurrent", (void *)admMakeContextCurrent},
+        {"admGetCurrentContext", (void *)admGetCurrentContext},
+        {"admGetCurrentDrawDrawable", (void *)admGetCurrentDrawable},
+        {"admGetCurrentReadDrawable", (void *)admGetCurrentDrawable},
+        {"admGetDrawableAttribi", (void *)admGetDrawableAttribi},
+        {"admGetDeviceAttribi", (void *)admGetDeviceAttribi},
+        {"admSwapInterval", (void *)admSwapInterval},
+    };
+    for (size_t i = 0; i < sizeof(adm) / sizeof(adm[0]); i++)
+        loaderRegisterNativeSymbol(adm[i].name, adm[i].function);
+}
+
+// The engine's GL entry points are NVIDIA's driver's, filled in at its
+// start-up (empty in the file, in .writetext), and the engine's own GL calls
+// bind to them: each still-empty one jumps to a cdecl front onto the host's
+// (fetched at its first call, the window's context then current).
+void loaderForeachNativeSymbol(const char *prefix, void (*callback)(const char *, void *, void *), void *data);
+void *glImportFront(const char *name);
+
+static void csneoGlEntry(const char *name, void *address, void *data)
+{
+    static const uint8_t empty[7];
+    uint8_t *slot = (uint8_t *)address;
+    void *to;
+    DWORD old;
+
+    if (memcmp(slot, empty, sizeof(empty)) != 0 || !(to = glImportFront(name)) ||
+        !VirtualProtect(slot, 7, PAGE_EXECUTE_READWRITE, &old))
+        return;
+    slot[0] = 0xb8; // mov $to,%eax; jmp *%eax
+    memcpy(slot + 1, &to, 4);
+    slot[5] = 0xff;
+    slot[6] = 0xe0;
+    FlushInstructionCache(GetCurrentProcess(), slot, 7);
+    (*(int *)data)++;
+}
+
+// Axis C++ (the cabinet DB client) reads $AXISCPP_DEPLOY/etc/axiscpp.conf for
+// its XML parser and HTTP transport; the dump's points at the cabinet's
+// /app/mnt paths, and without them the DB thread calls a NULL factory. Its
+// "name:path" lines cannot hold a drive letter: paths relative to the
+// engine's folder (csneo2\linux), the dump's own csneo2\lib copies.
+static void csneoWindowsAxis(void)
+{
+    FILE *f;
+
+    if (getenv("AXISCPP_DEPLOY"))
+        return;
+    _mkdir("../axis");
+    _mkdir("../axis/etc");
+    if ((f = fopen("../axis/etc/axiscpp.conf", "wb") /* no \r: Axis keeps it in the name */))
+    {
+        fprintf(f, "XMLParser:../lib/libaxis_xercesc.so.0\nTransport_http:../lib/libaxis2_transport.so.0\n");
+        fclose(f);
+        putenv("AXISCPP_DEPLOY=../axis");
+    }
+    else
+        log_error("CSNeo: cannot write ..\\axis\\etc\\axiscpp.conf (the DB client then has no parser)");
+}
+
 static void *csneoWindowsDlopen(const char *filename, int flags)
 {
     void *handle;
     if (filename && strstr(filename, "engine_") != NULL && !csneoEngineLoaded)
+    {
+        csneoWindowsAdm();
+        csneoWindowsCg();
+        namcoN2CsneoWinInstall();
+        csneoWindowsAxis();
         csneoWindowsPreloadShims();
+    }
     handle = csneoRealDlopen ? csneoRealDlopen(filename, flags) : NULL;
-    if (handle && filename && strstr(filename, "engine_") != NULL)
+    if (handle && filename && strstr(filename, "engine_") != NULL && !csneoEngineLoaded)
+    {
+        int patched = 0;
         csneoEngineLoaded = 1;
+        namcoN2CsneoWinEngine(handle);
+        loaderForeachNativeSymbol("gl", csneoGlEntry, &patched);
+        log_info("CSNeo: %d of the engine's OpenGL entry points on the host's", patched);
+    }
     return handle;
 }
 
@@ -372,8 +897,10 @@ static void *csneoWindowsDlopen(const char *filename, int flags)
 // from the user's CSNEO_LIBS directory (as on Linux) or ll-deps too.
 static void csneoWindowsPreloadShims(void)
 {
-    static const char *const shims[] = {"libSDLAdm.so", "libCgGL.so", "libSDL-1.2.so.0"};
-    const char *const *dirs[2];
+    // (Not libCgGL.so, a stub answering "no profile": the engine's Cg binds
+    // to cg.dll/cgGL.dll, see csneoWindowsCg.)
+    static const char *const shims[] = {"libSDLAdm.so", "libSDL-1.2.so.0"};
+    const char *dirs[2];
     static char envDir[4096];
     int nDirs = 0;
 
@@ -384,7 +911,18 @@ static void csneoWindowsPreloadShims(void)
         envDir[sizeof(envDir) - 1] = '\0';
         dirs[nDirs++] = envDir;
     }
-    dirs[nDirs++] = "ll-deps";
+    // The loader's own ll-deps, next to the exe (the game runs in its folder).
+    static char depsDir[MAX_PATH];
+    if (!depsDir[0])
+    {
+        char *slash;
+        GetModuleFileNameA(NULL, depsDir, sizeof(depsDir) - 8);
+        if ((slash = strrchr(depsDir, '\\')) != NULL)
+            strcpy(slash + 1, "ll-deps");
+        else
+            strcpy(depsDir, "ll-deps");
+    }
+    dirs[nDirs++] = depsDir;
 
     for (size_t i = 0; i < sizeof(shims) / sizeof(shims[0]); i++)
     {
@@ -400,9 +938,9 @@ static void csneoWindowsPreloadShims(void)
                 found = 1;
             }
         }
-        if (!found && !strcmp(shims[i], "libSDL-1.2.so.0"))
-            log_warn("CSNeo: no standard SDL 1.2 (put libSDL-1.2.so.0 in CSNEO_LIBS or in ll-deps\\): "
-                     "the engine will use the cabinet's Alchemy SDL and its window will fail");
+        // (No ELF SDL 1.2: the loader's SDL.dll stands in for libSDL-1.2.so.0.)
+        if (!found && strcmp(shims[i], "libSDL-1.2.so.0") != 0)
+            log_warn("CSNeo: %s not found (CSNEO_LIBS or the loader's ll-deps)", shims[i]);
     }
 }
 
@@ -809,7 +1347,7 @@ static int fsSizeReal(void *file)
         int fd = _fileno((FILE *)candidate);
         if (fd >= 0)
         {
-            struct stat st;
+            struct _stat st;
             if (_fstat(fd, &st) == 0 && st.st_size > 0)
 #else
         int fd = fileno((FILE *)candidate);

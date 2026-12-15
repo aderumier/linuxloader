@@ -351,6 +351,7 @@ elseif(WIN32 OR MINGW OR CMAKE_C_COMPILER MATCHES "mingw")
         src/loader/mainShared.c
         src/loader/audio/lindbergh/libsegaapi/libsegaapi.c
         src/loader/audio/lindbergh/alsa2sdl/alsa2sdl.c
+        src/loader/extraLibs/namco/libarcaderegistry/libarcaderegistry.c
         src/loader/config/*.c
         src/loader/graphics/*.c
         src/loader/hardware/lindbergh/*.c
@@ -374,6 +375,7 @@ elseif(WIN32 OR MINGW OR CMAKE_C_COMPILER MATCHES "mingw")
         src/loader/common/webcamWin.c
         src/loader/common/sindenGuns.c
         src/loader/common/gunCrosshair.c
+        src/loader/common/winProfile.c
         src/loader/graphics/shaderWork/*.c
         src/loader/elfLoader/*.cpp
         src/loader/elfLoader/pthread/*.cpp
@@ -382,12 +384,6 @@ elseif(WIN32 OR MINGW OR CMAKE_C_COMPILER MATCHES "mingw")
     )
 
 
-    # WMMT4 and WMMT5DX+ (their in-loader server, POSIX sockets) and Gundam
-    # are not ported yet, nor the Namco ES1 online layer only they use
-    # (namcoEs1Net.c, namcoEs1NetServer.c, namcoEs1Pb.c, namcoEs1Card.c), nor
-    # the Namco N2 card reader (namcoN2Card.c, a Linux tty).
-    list(FILTER SRC_FILES EXCLUDE REGEX "namcoEs1Wmmt4|namcoEs1Wmmt5|namcoEs1Gundam")
-    list(FILTER SRC_FILES EXCLUDE REGEX "namcoEs1Net\\.c|namcoEs1NetServer|namcoEs1Pb|namcoEs1Card|namcoN2Card")
     # glibc's errno for the Gaelco executables: the resolver answers it here.
     list(FILTER SRC_FILES EXCLUDE REGEX "gaelcoErrno")
     # IGS: the A36 board's games (Hero of Robots); the other boards' are

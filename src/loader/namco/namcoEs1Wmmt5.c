@@ -5,11 +5,15 @@
 // card reader library and network diagnostic linked in: found addresses,
 // valid for this build only (the launcher knows it by its file CRC).
 
+#ifdef _WIN32
+#include "namcoWin.h"
+#else
 #include <arpa/inet.h>
 #include <ifaddrs.h>
 #include <net/if.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
+#endif
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -653,6 +657,11 @@ static size_t terminalPacket(uint8_t *out, size_t size, uint32_t frame, int free
 static void *terminalThread(void *arg)
 {
     (void)arg;
+#ifdef _WIN32
+    // (the loader's own Winsock calls: started here, it may not be yet)
+    WSADATA wsa;
+    WSAStartup(MAKEWORD(2, 2), &wsa);
+#endif
     int freePlay = getenv("WMMT5_FREEPLAY") && atoi(getenv("WMMT5_FREEPLAY"));
     int fd = socket(AF_INET, SOCK_DGRAM, 0);
     struct sockaddr_in from = {.sin_family = AF_INET, .sin_addr.s_addr = htonl(TERMINAL_ADDRESS)};
@@ -662,7 +671,13 @@ static void *terminalThread(void *arg)
 
     if (fd < 0 || bind(fd, (struct sockaddr *)&from, sizeof(from)) != 0)
     {
+#ifdef _WIN32
+        log_error("WMMT5DX+: the terminal cannot send (Winsock error %d)", WSAGetLastError());
+#else
         log_error("WMMT5DX+: the terminal cannot send");
+#endif
+        // (the unit check then skips the terminal's steps, a lone cabinet)
+        terminalRunning = 0;
         return NULL;
     }
     for (;;)

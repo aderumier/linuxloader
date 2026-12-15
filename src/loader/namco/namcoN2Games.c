@@ -35,7 +35,7 @@ static const NamcoN2Game games[] = {
         // Wangan hooks (clSystemN2, adm*, gRomInfo, Alchemy) are absent, so
         // only the GoldSrc/HASP-specific install applies (namcoN2Csneo.c).
         .crc32 = CSNEO_N2,
-        .fileCrc32 = 0x0,
+        .fileCrc32 = 0x5eec418d, // hlds_amd
         .revision = "",
         .arguments = "-game czero -console -norestart",
         .workDir = "csneo2/linux",

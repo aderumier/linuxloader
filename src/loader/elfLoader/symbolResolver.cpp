@@ -45,6 +45,7 @@ extern "C"
 #include "loader/redirections/libcShared.h"
 #include "pthread/pthreadEmu.hpp"
 #include "symbolResolver.hpp"
+#include <mutex>
 #include "elfLoader.hpp"
 #include "../log/log.h"
 #include "../patching/patch.h"
@@ -109,6 +110,8 @@ static char *libcStrchr(const char *s, int c) { return const_cast<char *>(strchr
 static char *libcStrrchr(const char *s, int c) { return const_cast<char *>(strrchr(s, c)); }
 static char *libcStrstr(const char *s, const char *find) { return const_cast<char *>(strstr(s, find)); }
 static char *libcStrpbrk(const char *s, const char *accept) { return const_cast<char *>(strpbrk(s, accept)); }
+
+extern "C" void *glImportFront(const char *name);
 
 SymbolResolver::SymbolResolver()
 {
@@ -301,6 +304,21 @@ void SymbolResolver::LoadNeededLibrary(const std::string &linuxName)
 
     bool tryAsDll = isMapped || (targetName.length() >= 4 && targetName.substr(targetName.length() - 4) == ".dll");
 
+    // An ELF named .dll (WMMT4's alin.dll, nsAdrv.dll): Linux, not Windows.
+    // LoadLibrary on it shows a "bad image" box on Windows (Wine fails
+    // silently), so it goes straight to the ELF loader.
+    if (tryAsDll && !isMapped)
+        for (const auto &searchPath : m_LibrarySearchPaths)
+        {
+            std::ifstream testFile((searchPath + "\\" + targetName).c_str(), std::ios::binary);
+            char magic[4] = {0};
+            if (testFile.good() && testFile.read(magic, 4) && !memcmp(magic, "\x7f" "ELF", 4))
+            {
+                tryAsDll = false;
+                break;
+            }
+        }
+
     if (tryAsDll)
     {
         for (const auto &searchPath : m_LibrarySearchPaths)
@@ -452,6 +470,31 @@ void SymbolResolver::RecordMainImport(const std::string &symbolName, uint32_t *s
         if (import.first == symbolName)
             return; // a few games import the same symbol twice
     m_MainImports.emplace_back(symbolName, slot);
+}
+
+// A replacement for a name the ELFs loaded later import (the first
+// registration of a name is the one bound).
+extern "C" void loaderRegisterNativeSymbol(const char *name, void *address)
+{
+    SymbolResolver::GetInstance().RegisterNativeSymbol(name, address);
+}
+
+// Replace the loader's bridge of name for the ELFs loaded from now on;
+// returns the bridge it replaces (NULL: none), for the replacement to call.
+extern "C" void *loaderReplaceBridge(const char *name, void *replacement)
+{
+    void *previous = SymbolResolver::GetInstance().GetVTable(name);
+    SymbolResolver::GetInstance().RegisterVTable(name, replacement);
+    return previous;
+}
+
+// Each bound native symbol whose name starts with prefix.
+extern "C" void loaderForeachNativeSymbol(const char *prefix, void (*callback)(const char *, void *, void *), void *data)
+{
+    size_t n = strlen(prefix);
+    for (const auto &symbol : SymbolResolver::GetInstance().NativeSymbols())
+        if (symbol.first.compare(0, n, prefix) == 0)
+            callback(symbol.first.c_str(), symbol.second, data);
 }
 
 extern "C" int loaderImportSlots(const char **names, uint32_t **slots, int max)
@@ -624,6 +667,16 @@ void *SymbolResolver::ResolveSymbol(const std::string &symbolName, std::string *
         return fallbackIt->second;
     }
 
+    // A GL function the loader has no bridge for: the ICD's, on first call
+    // (Namco ES1's glUniform*, glStencil*Separate...).
+    if (void *front = glImportFront(symbolName.c_str()))
+    {
+        log_info("Symbol %s: the ICD's, fetched on its first call", symbolName.c_str());
+        if (outModuleName)
+            *outModuleName = "GL front";
+        return front;
+    }
+
     log_info("Symbol not found: %s. Generating crash stub.", symbolName.c_str());
     if (outModuleName)
         *outModuleName = "UNRESOLVED_STUB";
@@ -734,8 +787,17 @@ void *bridgeResolveSymbol(const char *symbolName)
     return SymbolResolver::GetInstance().ResolveSymbol(symbolName, &moduleName);
 }
 
+// One library load at a time: the load relocates the new libraries, then
+// runs every library's pending init. Two threads' dlopen at once (Counter
+// Strike NEO's store client loading its transport while the main thread
+// loads client_amd.so) ran client_amd.so's init from the other thread
+// before its relocations were done (its first PLT call jumped to the
+// unbound GOT value). Recursive: an init may dlopen.
+static std::recursive_mutex libraryLoadLock;
+
 void bridgeLoadNeededLibrary(const char *filename)
 {
+    std::lock_guard<std::recursive_mutex> lock(libraryLoadLock);
     loadingNeededLibrary = true;
     SymbolResolver::GetInstance().LoadNeededLibrary(filename);
     SymbolResolver::GetInstance().ProcessAllRelocations();
@@ -773,7 +835,26 @@ void *bridgeDlopenHandle(const char *filename)
 void *bridgeDlsymHandle(void *handle, const char *symbol)
 {
     void *found = SymbolResolver::GetInstance().FindInNativeLoader(handle, symbol);
-    return found ? found : bridgeResolveSymbol(symbol);
+    if (found)
+        return found;
+    // A name a Linux library loaded here does not export and nothing else
+    // defines: NULL, as Linux's dlsym says, not a stub that kills the game
+    // when called. Counter Strike NEO's engine asks the game dll for
+    // "GetEntityAPI2" (exported only C++-mangled) and falls back to
+    // GetEntityAPI.
+    std::string moduleName;
+    void *resolved = SymbolResolver::GetInstance().ResolveSymbol(symbol, &moduleName);
+    if (moduleName == "UNRESOLVED_STUB" && SymbolResolver::GetInstance().IsNativeLoaderHandle(handle))
+        return nullptr;
+    return resolved;
+}
+
+bool SymbolResolver::IsNativeLoaderHandle(void *handle)
+{
+    for (ElfLoader *loader : m_NativeLoaders)
+        if (loader && loader == handle)
+            return true;
+    return false;
 }
 
 void *SymbolResolver::NativeLoaderByName(const std::string &fileName)

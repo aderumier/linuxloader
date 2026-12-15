@@ -93,6 +93,18 @@ ssize_t namcoN2CardWrite(const void *buf, size_t count);
 int namcoN2CardIoctl(unsigned long request, void *arg);
 void namcoN2CardClose(void);
 
+// Counter Strike NEO on Windows (namcoN2CsneoWin.c): its I/O board on
+// /dev/ttyM0, free play, and the install around the engine's load.
+int csneoPcbIsPath(const char *path);
+int csneoPcbIsFd(int fd);
+int csneoPcbOpen(int (*realOpen)(const char *, int, ...));
+void csneoPcbClose(void);
+int csneoPcbRead(void *buffer, size_t count);
+int csneoPcbWrite(const void *buffer, size_t count);
+void csneoFreeplay(const char *path);
+void namcoN2CsneoWinInstall(void);
+void namcoN2CsneoWinEngine(void *handle);
+
 // Sound: the game's linked-in nForce OpenAL on the host's (namcoN2Audio.c).
 void namcoN2AudioInit(void);
 

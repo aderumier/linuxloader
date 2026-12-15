@@ -8,15 +8,19 @@
 // - its v403 database server (protobuf over HTTPS), for the Banapassport
 //   card's pilot (gundamServerHandle).
 
+#ifdef _WIN32
+#include "namcoWin.h"
+#else
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <sys/socket.h>
+#endif
 #include <pthread.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/socket.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>

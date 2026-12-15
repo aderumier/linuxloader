@@ -21,6 +21,17 @@ static const int32_t *g_ctype_toupper_ptr = g_ctype_toupper + 128;
 
 static bool g_ctype_initialized = false;
 
+// glibc's isascii() and toascii() (macros only in the CRT).
+static int linuxIsascii(int c)
+{
+    return (c & ~0x7f) == 0;
+}
+
+static int linuxToascii(int c)
+{
+    return c & 0x7f;
+}
+
 static void InitLinuxCtype();
 
 namespace GccBridge
@@ -82,6 +93,8 @@ namespace GccBridge
         MAP("iswblank", iswblank);
         MAP("iswctype", iswctype);
         MAP("isalpha", isalpha);
+        MAP("isascii", linuxIsascii);
+        MAP("toascii", linuxToascii);
     }
 
     // A number read as a subnormal (gradual underflow, its value kept): no

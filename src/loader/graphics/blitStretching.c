@@ -393,7 +393,7 @@ void blitStretch()
         {
             // For Chihiro mode, don't resize window (blitRedirectDefaultFramebuffer redirects FB0 to the FBO)
             if (!gameIsOutrunChihiroMode)
-                SDL_SetWindowSize(g_SdlWindow, gWidth, gHeight);
+                sdlResizeWindow(gWidth, gHeight);
             firstTime = 0;
         }
         SDL_GetWindowSizeInPixels(g_SdlWindow, &drawableW, &drawableH);

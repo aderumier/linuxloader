@@ -22,6 +22,9 @@ static char g_dlErrorBuf[256];
 static_assert(sizeof(linux_stat_ver3) == 88, "Linux stat ver3 size mismatch");
 static_assert(sizeof(linux_stat64_safe) == 96, "Linux stat64 size mismatch");
 
+extern "C" int linuxEventIsFd(int fd);
+extern "C" int linuxEventFcntl(int fd, int cmd, long arg);
+
 namespace FileSystemBridge
 {
 
@@ -97,6 +100,8 @@ namespace FileSystemBridge
         MAP("opendir", bridgeOpendir);
         MAP("readdir", bridgeReaddir);
         MAP("readdir_r", bridgeReaddir_r);
+        MAP("readdir64", bridgeReaddir64);
+        MAP("rewinddir", bridgeRewinddir);
         MAP("readdir64_r", bridgeReaddir64_r);
         MAP("closedir", bridgeClosedir);
         MAP("scandir", bridgeScandir);
@@ -137,9 +142,34 @@ namespace FileSystemBridge
         return feof(stream);
     }
 
+    // A read of stdin that would wait: the games poll it after making the
+    // terminal non-blocking (tcsetattr VMIN 0: WMMT3's igAGLEKeyboard, each
+    // frame), and on Windows it is the console (or a pipe) that nobody types
+    // into: EOF, as the non-blocking terminal says, instead of hanging.
+    bool stdinWouldBlock(FILE *stream)
+    {
+        if (stream != stdin)
+            return false;
+        HANDLE h = GetStdHandle(STD_INPUT_HANDLE);
+        DWORD available = 0;
+        switch (h && h != INVALID_HANDLE_VALUE ? GetFileType(h) : FILE_TYPE_UNKNOWN)
+        {
+        case FILE_TYPE_DISK:
+            return false;
+        case FILE_TYPE_PIPE:
+            return !PeekNamedPipe(h, NULL, 0, NULL, &available, NULL) || available == 0;
+        case FILE_TYPE_CHAR:
+            return true; // the console: line input, it would wait for Enter
+        default:
+            return false;
+        }
+    }
+
     int bridgeFgetc(FILE *stream)
     {
         log_trace("Intercepted fgetc: %p", stream);
+        if (stdinWouldBlock(stream))
+            return EOF;
         return fgetc(stream);
     }
 
@@ -412,6 +442,7 @@ extern "C"
 
         DIR_Impl *dir = new DIR_Impl();
         dir->path = name; // logging uses original name
+        dir->search = searchPath;
         dir->hFind = FindFirstFileA(searchPath.c_str(), &dir->findData);
 
         if (dir->hFind == INVALID_HANDLE_VALUE)
@@ -465,6 +496,34 @@ extern "C"
         }
 
         return &dir->ent;
+    }
+
+    // readdir's entry as the 64-bit layout (Dead Heat), kept in the DIR.
+    struct linux_dirent64 *bridgeReaddir64(void *dirp)
+    {
+        struct linux_dirent *e = bridgeReaddir(dirp);
+        if (!e)
+            return NULL;
+        DIR_Impl *dir = (DIR_Impl *)dirp;
+        memset(&dir->ent64, 0, sizeof(dir->ent64));
+        dir->ent64.d_ino = 1;
+        dir->ent64.d_type = e->d_type;
+        strncpy(dir->ent64.d_name, e->d_name, sizeof(dir->ent64.d_name) - 1);
+        dir->ent64.d_reclen = (unsigned short)sizeof(dir->ent64);
+        return &dir->ent64;
+    }
+
+    // Back to the first entry: the search started again.
+    void bridgeRewinddir(void *dirp)
+    {
+        if (!dirp)
+            return;
+        DIR_Impl *dir = (DIR_Impl *)dirp;
+        if (dir->hFind != INVALID_HANDLE_VALUE)
+            FindClose(dir->hFind);
+        dir->hFind = FindFirstFileA(dir->search.c_str(), &dir->findData);
+        dir->first_read = true;
+        dir->finished = dir->hFind == INVALID_HANDLE_VALUE;
     }
 
     int bridgeReaddir64_r(void *dirp, struct linux_dirent64 *entry, struct linux_dirent64 **result)
@@ -698,6 +757,47 @@ extern "C"
         memcpy(dst_ptr, &dst, sizeof(dst));
     }
 
+    // The file's identity: the CRT's _stat64 has no inode (0 for every file),
+    // and SQLite keys its in-process locks by st_dev/st_ino: all databases
+    // then share one lock, the second one opened is "busy" for ever (WMMT4's
+    // billing00..billing0N). Windows' volume serial and file index instead.
+    static void SetFileId(HANDLE h, void *buf, bool use_stat64)
+    {
+        BY_HANDLE_FILE_INFORMATION info;
+        if (h == INVALID_HANDLE_VALUE || !GetFileInformationByHandle(h, &info))
+            return;
+        uint32_t ino = info.nFileIndexLow ^ (info.nFileIndexHigh * 0x9e3779b1u);
+        if (use_stat64)
+        {
+            struct linux_stat64_safe *dst = (struct linux_stat64_safe *)buf;
+            dst->st_dev = info.dwVolumeSerialNumber;
+            dst->st_dev_high = 0;
+            memcpy(dst->pad + 4, &ino, 4); // __st_ino
+            dst->st_ino = ino;
+        }
+        else
+        {
+            struct linux_stat_ver3 *dst = (struct linux_stat_ver3 *)buf;
+            dst->st_dev = info.dwVolumeSerialNumber;
+            dst->st_ino = ino;
+        }
+    }
+
+    static void SetPathFileId(const char *winPath, void *buf, bool use_stat64)
+    {
+        HANDLE h = CreateFileA(winPath, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+                               OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+        if (h == INVALID_HANDLE_VALUE)
+            return;
+        SetFileId(h, buf, use_stat64);
+        CloseHandle(h);
+    }
+
+    static void SetFdFileId(int fd, void *buf, bool use_stat64)
+    {
+        SetFileId((HANDLE)_get_osfhandle(fd), buf, use_stat64);
+    }
+
     static int myStatImpl(const char *path, void *buf, bool use_stat64)
     {
         char pathBuf[MAX_PATH];
@@ -751,6 +851,7 @@ extern "C"
         {
             CopyStatVer3(win_stat, buf);
         }
+        SetPathFileId(winPath, buf, use_stat64);
 
         return 0;
     }
@@ -767,6 +868,7 @@ extern "C"
         if (_fstat64(fd, &win_stat) != 0)
             return -1;
         CopyStatVer3(win_stat, buf);
+        SetFdFileId(fd, buf, false);
         return 0;
     }
 
@@ -804,6 +906,7 @@ extern "C"
             return -1;
 
         CopyStatVer3(win_stat, buf);
+        SetFdFileId(fd, buf, false);
         return 0;
     }
 
@@ -817,6 +920,7 @@ extern "C"
             return -1;
 
         CopyStat64(win_stat, buf);
+        SetFdFileId(fd, buf, true);
         return 0;
     }
 
@@ -829,6 +933,16 @@ extern "C"
     int bridgeFcntl(int fd, int cmd, ...)
     {
         log_debug("fcntl(fd=%d, cmd=%d)", fd, cmd);
+        // The loader's eventfds keep their O_NONBLOCK (boost::asio sets it
+        // with F_SETFL and counts on read failing with EAGAIN).
+        if (linuxEventIsFd(fd))
+        {
+            va_list ap;
+            va_start(ap, cmd);
+            long arg = va_arg(ap, long);
+            va_end(ap);
+            return linuxEventFcntl(fd, cmd, arg);
+        }
         return 0;
     }
 
@@ -865,6 +979,8 @@ extern "C"
     int bridgeGetc(FILE *stream)
     {
         log_trace("Intercepted getc: %p", stream);
+        if (FileSystemBridge::stdinWouldBlock(stream))
+            return EOF;
         return fgetc(stream);
     }
 
@@ -877,3 +993,8 @@ extern "C"
 }
 
 #endif
+// For redirections/filesystemShared.c's fread and fgets.
+extern "C" int bridgeStdinWouldBlock(FILE *stream)
+{
+    return FileSystemBridge::stdinWouldBlock(stream);
+}
