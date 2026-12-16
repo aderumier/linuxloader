@@ -16,6 +16,7 @@ static const GameData gameData[] = {
     {BIG_BUCK_WORLD_RT, "Big Buck World", "big-buck-world", "Raw Thrills", "RT-BBW", "2011", "640x480", WORKING, NO_JVS_IO, SHOOTING, 640, 480, -1, 0, 0, 0, 0, 0, 0, RED},
     {BIG_BUCK_HD_WILD_RT, "Big Buck HD Wild", "big-buck-hd-wild", "Raw Thrills", "RT-BBHDW", "2012", "1920x1080", WORKING, NO_JVS_IO, SHOOTING, 1920, 1080, -1, 0, 0, 0, 0, 0, 0, RED},
     {BIG_BUCK_HD_WILD_840_RT, "Big Buck HD Wild v8.40", "big-buck-hd-wild-840", "Raw Thrills", "RT-BBHDW840", "2018", "1920x1080", WORKING, NO_JVS_IO, SHOOTING, 1920, 1080, -1, 0, 0, 0, 0, 0, 0, RED},
+    {BIG_BUCK_RELOADED_RT, "Big Buck Hunter Reloaded", "big-buck-hunter-reloaded", "Raw Thrills", "RT-BBHR", "2019", "1920x1080", NOT_WORKING, NO_JVS_IO, SHOOTING, 1920, 1080, -1, 0, 0, 0, 0, 0, 0, RED},
     {PACMAN_CHOMP_MANIA_RT, "Pac-Man Chomp Mania", "pacman-chomp-mania", "Raw Thrills", "RT-PM", "2019", "1920x1080", WORKING, NO_JVS_IO, DIGITAL, 1920, 1080, -1, 0, 0, 0, 0, 0, 0, RED},
     {PINK_PANTHER_RT, "Pink Panther Jewel Heist", "pink-panther", "Raw Thrills", "RT-PP", "2020", "768x1360", WORKING, NO_JVS_IO, DIGITAL, 768, 1360, -1, 0, 0, 0, 0, 0, 0, RED},
     {WHEEL_OF_FORTUNE_RT, "Wheel of Fortune", "wheel-of-fortune", "Raw Thrills", "RT-WOF", "2019", "1366x768", WORKING, NO_JVS_IO, SHOOTING, 1366, 768, -1, 0, 0, 0, 0, 0, 0, RED},
