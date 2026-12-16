@@ -47,6 +47,7 @@ linuxloader\
   run-galaga.bat    games\Galaga Assault\
   run-pmcm.bat      games\Pac-Man Chomp Mania\
   run-wlpm.bat      games\World's Largest Pac-Man\
+  run-sif.bat       games\Space Invaders Frenzy\
   run-pinkpanther.bat games\Pink Panther Jewel Heist\
   run-tippin.bat    games\Tippin Bloks\
   run-bbhpro.bat    games\Big Buck Hunter Pro\
@@ -403,6 +404,14 @@ move through the test menu.
 the dump, writable: the game keeps its settings in `g6\bbh2019\pmuser`. The
 mouse (or a light gun, see Light guns) aims and shoots; keys as Big Buck HD
 Wild: 5/6 add coins, 1/2 start, F2 opens test, F1 is service.
+
+## Space Invaders Frenzy
+
+`run-sif.bat` starts Space Invaders Frenzy v1.79. Its folder holds the
+decrypted `game_dump.exec` next to the original `game` and the game's data
+(`images\`, `shaders\`, `sounds\`...), writable: the game keeps its
+settings and audits there. The mouse (or a light gun, see Light guns) aims
+and its left button fires; 5/6 add coins, 1/2 start, F2 opens test.
 
 ## Nitro Trucks
 
