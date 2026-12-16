@@ -34,6 +34,7 @@ linuxloader\
   run-twd.bat       games\The Walking Dead\
   run-bbhd.bat      games\Big Buck HD Wild\
   run-bbhd840.bat   games\Big Buck HD Wild 8.40\
+  run-bbhr.bat      games\Big Buck Hunter Reloaded\
   run-bbs.bat       games\Big Buck Safari\
   run-tc.bat        games\Tokyo Cop\
   run-rr.bat        games\Ring Riders\ (the whole disk)
@@ -395,6 +396,14 @@ or Space shoots where it points. 5/6 add coins, 1 starts (as the ball taken
 from the tray does: pressing it again during a game reports a missed ball),
 F2 opens test, F1 is service, and Up/Down are the volume buttons, which also
 move through the test menu.
+
+## Big Buck Hunter Reloaded
+
+`run-bbhr.bat` starts Big Buck Hunter Reloaded. Its folder is the cabinet's
+`/pm` tree (`game`, `g6\bbh2019`...) with the `lib\` and `hasp\` folders of
+the dump, writable: the game keeps its settings in `g6\bbh2019\pmuser`. The
+mouse (or a light gun, see Light guns) aims and shoots; keys as Big Buck HD
+Wild: 5/6 add coins, 1/2 start, F2 opens test, F1 is service.
 
 ## Nitro Trucks
 
