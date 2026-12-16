@@ -898,6 +898,52 @@ static const RtSymbol bbhd840Symbols[] = {
     {NULL, 0},
 };
 
+// Big Buck Hunter Reloaded (2019, /pm/g6/bbh2019): Big Buck HD Wild's
+// code, built by a newer compiler (no frame pointers) with SDL 1.2 now the
+// system's. Its HASP HL library is Big Buck HD Wild v08.40's at -0xb08e0,
+// matched by its bytes; the rest was found from its callers: the dongle
+// layer calls hasp_encrypt/hasp_decrypt, main's first call is the guard.
+static const RtSymbol bbhrSymbols[] = {
+    {"hasp_login", 0x0848ce80},
+    {"hasp_logout", 0x0848cf20},
+    {"hasp_encrypt", 0x0848d00c},
+    {"hasp_decrypt", 0x0848d0f8},
+    {"hasp_free", 0x0848d73c},
+    {"hasp_get_sessioninfo", 0x0848da00},
+    {"hasp_read", 0x0848dc78},
+    {"hasp_write", 0x0848dd44},
+    {"DongleEncrypt", 0x082eded0},
+    {"DongleDecrypt", 0x082ee050},
+    // main (0x8052c20)'s first call, as in Big Buck HD Wild.
+    {"TracerGuard", 0x083622bd},
+    // Its PLT entry.
+    {"SDL_SetVideoMode", 0x080514f0},
+    // The io layer (io.c, built with frame pointers as before): as in Pink
+    // Panther Jewel Heist and Aliens Armageddon, the engine keeps its own
+    // copy of the slots (accessors 0x81f6a80 on) that it copies io.c's over
+    // after io_loop. So io.c's slots are written: its accessor (<= 0x142,
+    // then a table; 0x2c byte slots from 0x8d1dca0 + 0x1a28), the getter of
+    // the flag io_loop sets (Big Buck HD Wild's bytes), and the loop of
+    // io_rio (found by its "RIO board connected" message).
+    {"io_get_input_digital", 0x082d25df},
+    {"io_new_data_present", 0x082d1fa8},
+    {"io_rio_loop", 0x082d1413},
+    // io_irtrack's loop (0x82d0921) reads the four gun analogs, then asks
+    // the camera manager for each gun: active (0x8529c91), then aim
+    // (0x852b381). The raw coordinates: the unfiltered getter has four
+    // callers, the filtered one one, as in Aliens Armageddon; the buttons'
+    // getter matched Big Buck HD Wild's bytes.
+    {"io_get_input_analog", 0x082d2aa3},
+    {"io_input_analog_update", 0x082d2027},
+    {"io_set_input_raw_range", 0x082d23b1},
+    {"IrGunActive", 0x08529c91},
+    {"IrGunRaw", 0x0852a9f0},
+    {"IrGunRawFiltered", 0x0852aa65},
+    {"IrGunAim", 0x0852b381},
+    {"IrGunButton", 0x0852acc6},
+    {NULL, 0},
+};
+
 // Its input map, as main registers it: engine input ids (the game's) fed
 // by I/O slot ids (where the cabinet's boards write).  main maps either the
 // cabinet guns (IR tracking) or a developer mouse map, on a developer flag
@@ -1898,6 +1944,48 @@ static const RtGame rtGames[] = {
         .irGunSlotStride = 0xec,
         .irGunButtonSlot = 0x68,
         // [CrossHairs] ENABLE_CROSSHAIRS (rtCrosshair.c).
+        .frameDraw = rtCrosshairFrameDraw,
+    },
+    {
+        .crc32 = BIG_BUCK_RELOADED_RT,
+        // libcsv by absolute path, as Big Buck HD Wild: a patched copy.
+        .fileCrc32 = 0xc4404ca7,
+        .envelopeSelfSlot = -1,
+        .symbols = bbhrSymbols,
+        .haspFeature = 0xffff0000,
+        .haspMemoryFileId = 0xfff2,
+        .haspAnswers = "hasp",
+        .rootPath = "/pm",
+        .stubs = bbhdStubs,
+        // "jmp *GOT", the PLT entry.
+        .videoModeSymbol = "SDL_SetVideoMode",
+        .videoModePrologue = 6,
+        // main's "-f<w>x<h>" (sscanf "%dx%d" at 0x8053262), as Big Buck HD
+        // Wild's.
+        .sizeArgument = "-f%dx%d",
+        // Its GL entry points come from glXGetProcAddressARB: the shader
+        // source fixes (core profile texture2D) need them wrapped.
+        .exeGlxGetProcAddress = 1,
+        // Big Buck HD Wild v08.40's dongle bytes: factory setup done, an
+        // offline cabinet, the Buckzilla adventure owned.
+        .haspFactorySetupOffset = 0x39,
+        .haspSetOffsets = {0x04, 0x0c},
+        // "push %ebp; mov %esp,%ebp; sub $0x38,%esp"
+        .ioLoopSymbol = "io_rio_loop",
+        .ioLoopPrologue = 6,
+        .ioInputs = bbhdIoInputs,
+        .ioDesktop = 1,
+        .irGunActiveSymbol = "IrGunActive",
+        .irGunRawSymbols = {"IrGunRaw", "IrGunRawFiltered"},
+        .irGunButtonSymbol = "IrGunButton",
+        .irGunAimSymbol = "IrGunAim",
+        // io_irtrack's init (0x82d06d6) ranges the aim slots 0x1a1..0x1a4,
+        // not 0x181.. as the older games.
+        .irGunAimSlot = 0x1a1,
+        // io_irtrack's slot table (0x82d06ec stores it: base + 0x1850).
+        .irGunSlots = 0x08d15c38,
+        .irGunSlotStride = 0xec,
+        .irGunButtonSlot = 0x68,
         .frameDraw = rtCrosshairFrameDraw,
     },
     {
