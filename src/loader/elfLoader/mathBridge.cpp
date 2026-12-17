@@ -8,8 +8,18 @@
 #include <cmath>
 #include <fenv.h>
 
-// The x87 exception flags (status bits, glibc's FE_* values; Gundam tests
-// them after its float conversions).
+// The x87 rounding modes: MinGW's FE_* values are glibc's (0, 0x400, 0x800,
+// 0xc00). OpenAL Soft, static in Speed Driver 3, reads and sets them.
+static int bridgeFegetround(void)
+{
+    return fegetround();
+}
+static int bridgeFesetround(int mode)
+{
+    return fesetround(mode);
+}
+// The exception flags too (x87 status bits, glibc's FE_* values; Gundam
+// tests them after its float conversions).
 static int bridgeFetestexcept(int excepts)
 {
     return fetestexcept(excepts);
@@ -29,6 +39,8 @@ namespace MathBridge
 {
     void initBridges()
     {
+        MAP("fegetround", bridgeFegetround);
+        MAP("fesetround", bridgeFesetround);
         MAP("fetestexcept", bridgeFetestexcept);
         MAP("feclearexcept", bridgeFeclearexcept);
         MAP("feraiseexcept", bridgeFeraiseexcept);

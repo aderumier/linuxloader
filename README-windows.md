@@ -48,6 +48,7 @@ linuxloader\
   run-pmcm.bat      games\Pac-Man Chomp Mania\
   run-wlpm.bat      games\World's Largest Pac-Man\
   run-sif.bat       games\Space Invaders Frenzy\
+  run-sd3.bat       games\Speed Driver 3\ (game\ and data\)
   run-pinkpanther.bat games\Pink Panther Jewel Heist\
   run-tippin.bat    games\Tippin Bloks\
   run-bbhpro.bat    games\Big Buck Hunter Pro\
@@ -412,6 +413,17 @@ decrypted `game_dump.exec` next to the original `game` and the game's data
 (`images\`, `shaders\`, `sounds\`...), writable: the game keeps its
 settings and audits there. The mouse (or a light gun, see Light guns) aims
 and its left button fires; 5/6 add coins, 1/2 start, F2 opens test.
+
+## Speed Driver 3
+
+`run-sd3.bat` starts IGS's Speed Driver 3. Its folder is the TeknoRaven
+package (`game\`, `data\`), writable: the game runs from `game\` and keeps
+its settings and records there. The board (its firmware in `game\roms`) is
+the loader's. Keys: 5 adds coins, 1 starts and confirms, the arrows steer,
+accelerate, brake and move through the menus, Space boosts, Z changes the
+view, C/V shift up/down, F2 opens test, F1 is service. The card reader is
+there with no card in it: on the card screen choose the right option (no
+card) and press 1.
 
 ## Nitro Trucks
 

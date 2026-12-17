@@ -220,6 +220,18 @@ namespace RtBridge
             if (out)
                 return out;
         }
+        // The kernel release for the info screen (g6's SysInfoKernel):
+        // Windows has no uname. The cabinets' Ubuntu 14.04 kernel.
+        if (!strcmp(cmd, "uname -r") && type[0] == 'r')
+        {
+            FILE *out = tmpfile();
+            if (out)
+            {
+                fputs("3.13.0-24-generic\n", out);
+                rewind(out);
+                return out;
+            }
+        }
         return popen(cmd, type);
     }
 
@@ -1976,6 +1988,134 @@ namespace RtBridge
         return fopen(name, "w+bD");
     }
 
+    // Speed Driver 3's libc (the game, its static OpenAL, its Ogre and
+    // libraries): what the CRT lacks or names otherwise.
+    static int bridgeIsgraph(int c)
+    {
+        return isgraph(c);
+    }
+
+    static long bridgeLrintf(float x)
+    {
+        return lrintf(x);
+    }
+
+    static float bridgeRintf(float x)
+    {
+        return rintf(x);
+    }
+
+    static int bridgeIoPutc(int c, FILE *f)
+    {
+        return putc(c, f);
+    }
+
+    static void *bridgeMemmem(const void *hay, size_t hayLen, const void *needle, size_t needleLen)
+    {
+        const char *h = (const char *)hay;
+        if (!needleLen)
+            return (void *)hay;
+        for (size_t i = 0; i + needleLen <= hayLen; i++)
+            if (h[i] == *(const char *)needle && !memcmp(h + i, needle, needleLen))
+                return (void *)(h + i);
+        return NULL;
+    }
+
+    static void *bridgeRawmemchr(const void *s, int c)
+    {
+        const unsigned char *p = (const unsigned char *)s;
+        while (*p != (unsigned char)c)
+            p++;
+        return (void *)p;
+    }
+
+    static void *bridgeMemmoveChk(void *d, const void *s, size_t n, size_t dlen)
+    {
+        return memmove(d, s, n);
+    }
+
+    // (the "C" locale's: ASCII only; Linux's wchar_t is 32-bit)
+    static int bridgeWctombChk(char *s, uint32_t wc, size_t len)
+    {
+        if (!s)
+            return 0;
+        if (wc > 0x7f)
+        {
+            errno = EILSEQ;
+            return -1;
+        }
+        *s = (char)wc;
+        return 1;
+    }
+
+    static unsigned long long bridgeStrtoullInternal(const char *s, char **e, int base, int group)
+    {
+        return strtoull(s, e, base);
+    }
+
+    static void bridgeSwab(const void *from, void *to, ssize_t n)
+    {
+        const char *f = (const char *)from;
+        char *t = (char *)to;
+        for (ssize_t i = 0; i + 1 < n; i += 2)
+        {
+            char a = f[i];
+            t[i] = f[i + 1];
+            t[i + 1] = a;
+        }
+    }
+
+    static void *bridgeLfind(const void *key, const void *base, size_t *nmemb, size_t size,
+                             int (*compar)(const void *, const void *))
+    {
+        for (size_t i = 0; i < *nmemb; i++)
+            if (!compar(key, (const char *)base + i * size))
+                return (void *)((const char *)base + i * size);
+        return NULL;
+    }
+
+    static int bridgeFseeko(FILE *f, long offset, int whence)
+    {
+        return sharedFseek(f, offset, whence);
+    }
+
+    static long bridgeFtello(FILE *f)
+    {
+        return sharedFtell(f);
+    }
+
+    // i386 struct rusage: two timevals, then 14 longs. The process' CPU
+    // times; the rest 0.
+    static int bridgeGetrusage(int who, uint32_t *usage)
+    {
+        FILETIME c, e, k, u;
+        memset(usage, 0, 18 * 4);
+        if (GetProcessTimes(GetCurrentProcess(), &c, &e, &k, &u))
+        {
+            uint64_t user = (((uint64_t)u.dwHighDateTime << 32) | u.dwLowDateTime) / 10;
+            uint64_t kernel = (((uint64_t)k.dwHighDateTime << 32) | k.dwLowDateTime) / 10;
+            usage[0] = (uint32_t)(user / 1000000);
+            usage[1] = (uint32_t)(user % 1000000);
+            usage[2] = (uint32_t)(kernel / 1000000);
+            usage[3] = (uint32_t)(kernel % 1000000);
+        }
+        return 0;
+    }
+
+    // No configuration strings: none asked here is needed.
+    static size_t bridgeConfstr(int name, char *buf, size_t len)
+    {
+        errno = EINVAL;
+        return 0;
+    }
+
+    // Growing a mapping in place: never (the callers then copy).
+    static void *bridgeMremap(void *old, size_t oldSize, size_t newSize, int flags, ...)
+    {
+        errno = ENOMEM;
+        return (void *)-1;
+    }
+
     // The template's XXXXXX made unique, the file created there (the
     // loader's open: the game's path is redirected as for its other files).
     int bridgeMkstemp(char *tmpl)
@@ -3198,6 +3338,23 @@ namespace RtBridge
         MAP("pathconf", bridgePathconf);
         MAP("statvfs64", bridgeStatvfs64);
         MAP("tmpfile", bridgeTmpfile);
+        MAP("tmpfile64", bridgeTmpfile);
+        MAP("isgraph", bridgeIsgraph);
+        MAP("lrintf", bridgeLrintf);
+        MAP("rintf", bridgeRintf);
+        MAP("_IO_putc", bridgeIoPutc);
+        MAP("memmem", bridgeMemmem);
+        MAP("__rawmemchr", bridgeRawmemchr);
+        MAP("__memmove_chk", bridgeMemmoveChk);
+        MAP("__wctomb_chk", bridgeWctombChk);
+        MAP("__strtoull_internal", bridgeStrtoullInternal);
+        MAP("swab", bridgeSwab);
+        MAP("lfind", bridgeLfind);
+        MAP("fseeko", bridgeFseeko);
+        MAP("ftello", bridgeFtello);
+        MAP("getrusage", bridgeGetrusage);
+        MAP("confstr", bridgeConfstr);
+        MAP("mremap", bridgeMremap);
         MAP("mkstemp", bridgeMkstemp);
         MAP("mkstemp64", bridgeMkstemp);
         MAP("setitimer", bridgeSetitimer);
