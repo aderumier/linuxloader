@@ -42,6 +42,8 @@ namespace GccBridge
         MAP("__strtoul_l", bridge__strtoul_l);
         MAP("__strtod_l", bridge__strtod_l);
         MAP("__strtof_internal", bridge__strtof_internal);
+        // (cdecl: the unused third argument is harmless; subnormals kept)
+        MAP("strtof", bridge__strtof_internal);
         MAP("__strtoll_internal", __strtoll_internal);
         MAP("__strtold_internal", bridge__strtold_internal);
 

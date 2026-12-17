@@ -512,6 +512,12 @@ static const IgsGame games[] = {
         .frameWidth = 1360,
         .frameHeight = 768,
         .a36Rom = "roms/sd3_eprom.bin",
+#ifdef _WIN32
+        // The dump's libcasmcard (TeknoRaven's virtual reader) makes Linux
+        // system calls of its own (int 0x80): on Windows, Hero of Robots'
+        // stand-in (igsCard.c: a reader, no card; the no-card route).
+        .casCard = 1,
+#endif
         .a36Idle = {0x10002798, 0x100027ac},
         .a36Loader = {0x08fffc00, 0x09000310, 0x08fffbc0, 0x08fffc70},
         .a36ReplyPublish = 0x08b9ccb1,

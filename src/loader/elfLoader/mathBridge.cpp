@@ -6,6 +6,18 @@
 
 #include <math.h>
 #include <cmath>
+#include <fenv.h>
+
+// The x87 rounding modes: MinGW's FE_* values are glibc's (0, 0x400, 0x800,
+// 0xc00). OpenAL Soft, static in Speed Driver 3, reads and sets them.
+static int bridgeFegetround(void)
+{
+    return fegetround();
+}
+static int bridgeFesetround(int mode)
+{
+    return fesetround(mode);
+}
 
 #define MAP(name, func) SymbolResolver::GetInstance().RegisterVTable(name, reinterpret_cast<void *>(func))
 
@@ -13,6 +25,8 @@ namespace MathBridge
 {
     void initBridges()
     {
+        MAP("fegetround", bridgeFegetround);
+        MAP("fesetround", bridgeFesetround);
         MAP("atan", bridge_atan);
         MAP("atan2", bridge_atan2);
         MAP("atanf", bridge_atanf);
