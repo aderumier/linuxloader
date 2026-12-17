@@ -9,14 +9,22 @@
 #if defined(__linux__) || defined(_WIN32)
 #include "namco/namcoEs1Game.h"
 #include "namco/namcoN2.h"
+#include "namco/namcoN2Game.h"
 #include "rawthrills/rtGame.h"
 #include "rawthrills/rtWinLaunch.h"
+#include "teamplay/teamplayGame.h"
+#include "roxor/roxorGame.h"
+#include "gaelco/gaelcoGame.h"
+#include "igs/igsGame.h"
 #endif
 #ifdef __linux__
 #include "hostLinker.h"
 #include "globalvr/gvrGame.h"
 #include "itech/itechGame.h"
-#include "igs/igsGame.h"
+#include "cecropia/cecropiaGame.h"
+#include "cosmodog/cosmodogGame.h"
+#include "paokai/paokaiGame.h"
+#include "byoyoyo/byoyoyoGame.h"
 #endif
 #include <ctype.h>
 #include <libgen.h>
@@ -360,6 +368,18 @@ int lookupCrcTable(uint32_t crc)
         if (cleanElfCRC32[x] == crc)
             return 1;
     }
+    // The other systems' games: their tables list the dumps they support.
+#if defined(__linux__) || defined(_WIN32)
+    if (rtGetGameByFileCrc(crc) || namcoEs1GetGameByFileCrc(crc) || namcoN2GetGameByFileCrc(crc) ||
+        teamplayGetGameByFileCrc(crc) || roxorGetGameByFileCrc(crc) || gaelcoGetGameByFileCrc(crc) ||
+        igsGetGameByFileCrc(crc))
+        return 1;
+#endif
+#ifdef __linux__
+    if (gvrGetGameByFileCrc(crc) || itechGetGameByFileCrc(crc) || cecropiaGetGameByFileCrc(crc) ||
+        cosmodogGetGameByFileCrc(crc) || paokaiGetGameByFileCrc(crc) || byoyoyoGetGameByFileCrc(crc))
+        return 1;
+#endif
     return 0;
 }
 
@@ -1415,6 +1435,15 @@ int parseArgs(int argc, char *argv[], char *command, char *originalDir, char *ga
     // its first space): the cabinet's command line goes to its argv.
     namcoEs1PrepareCommand(gameELF, MAX_PATH_LENGTH, elfCrc);
     namcoN2PrepareCommand(gameELF, MAX_PATH_LENGTH, elfCrc);
+    // The IGS games' (Speed Driver 3's firmware script sizes).
+    {
+        const IgsGame *igs = igsGetGameByFileCrc(elfCrc);
+        if (igs && igs->arguments && strlen(gameELF) + strlen(igs->arguments) + 2 <= MAX_PATH_LENGTH)
+        {
+            strcat(gameELF, " ");
+            strcat(gameELF, igs->arguments);
+        }
+    }
 #endif
 
 #ifdef __linux__

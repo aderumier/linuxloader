@@ -222,13 +222,26 @@ struct tm *sharedLocaltime_R(const time_t *timep, struct tm *result)
 #endif
 }
 
+#ifdef _WIN32
+// dlerror's answer: the last dlopen or dlsym that found nothing, cleared by
+// the reading, as glibc's (OpenAL Soft checks dlerror after each dlsym).
+static __thread char dlErrorText[160];
+static __thread int dlErrorSet;
+#endif
+
 void *sharedDlopen(const char *filename, int flags)
 {
 #ifdef _WIN32
     if (!filename)
         return (void *)-1; // RTLD_DEFAULT handle
 
-    return bridgeDlopenHandle(filename);
+    void *handle = bridgeDlopenHandle(filename);
+    if (!handle)
+    {
+        snprintf(dlErrorText, sizeof(dlErrorText), "%s: cannot open shared object file", filename);
+        dlErrorSet = 1;
+    }
+    return handle;
 #else
     return dlopen(filename, flags);
 #endif
@@ -237,7 +250,13 @@ void *sharedDlopen(const char *filename, int flags)
 void *sharedDlsym(void *handle, const char *symbol)
 {
 #ifdef _WIN32
-    return bridgeDlsymHandle(handle, symbol);
+    void *found = bridgeDlsymHandle(handle, symbol);
+    if (!found)
+    {
+        snprintf(dlErrorText, sizeof(dlErrorText), "undefined symbol: %s", symbol ? symbol : "");
+        dlErrorSet = 1;
+    }
+    return found;
 #else
     return dlsym(handle, symbol);
 #endif
@@ -255,7 +274,10 @@ int sharedDlclose(void *handle)
 char *sharedDlerror()
 {
 #ifdef _WIN32
-    return NULL;
+    if (!dlErrorSet)
+        return NULL;
+    dlErrorSet = 0;
+    return dlErrorText;
 #else
     return dlerror();
 #endif

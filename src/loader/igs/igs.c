@@ -1196,6 +1196,10 @@ int igsLoading(void)
 
 void igsBeforeSwap(void)
 {
+#ifdef _WIN32
+    extern volatile long llProfileSwaps; // (the profiler's frame rate)
+    llProfileSwaps++;
+#endif
     if (current && current->loadingEnds)
         loadingSwaps();
     if (current && current->casCard)
