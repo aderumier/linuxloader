@@ -254,6 +254,10 @@ void SymbolResolver::InitSearchPaths(const std::string &libraryPathParam, const 
             m_LibrarySearchPaths.push_back(oggLibDir);
             log_info("Added library search path (ogglibs dir): %s", oggLibDir.c_str());
 
+            // The IGS TeknoRaven packages (Speed Driver 3): game/libso and
+            // game/lib_extra, as their Linux launcher's LD_LIBRARY_PATH.
+            m_LibrarySearchPaths.push_back(gameDir.substr(0, lastSlash) + "\\libso");
+            m_LibrarySearchPaths.push_back(gameDir.substr(0, lastSlash) + "\\lib_extra");
         }
     }
     log_info("Initialized %zu library search paths", m_LibrarySearchPaths.size());
@@ -379,6 +383,21 @@ void SymbolResolver::LoadNeededLibrary(const std::string &linuxName)
         std::ifstream testFile(candidatePath.c_str());
         if (testFile.good())
         {
+            // A symlink flattened to a small file holding its target's
+            // name (Speed Driver 3's lib_extra/libogg.so.0): the target.
+            char link[128] = {0};
+            testFile.read(link, sizeof(link) - 1);
+            size_t len = (size_t)testFile.gcount();
+            while (len && (link[len - 1] == '\n' || link[len - 1] == '\r'))
+                link[--len] = '\0';
+            if (len && len < sizeof(link) - 1 && memcmp(link, "\x7f" "ELF", 4) && !strchr(link, '/') &&
+                !strchr(link, '\\'))
+            {
+                std::string target = searchPath + "\\" + link;
+                std::ifstream targetFile(target.c_str());
+                if (targetFile.good())
+                    candidatePath = target;
+            }
             testFile.close();
             found = true;
             fullPath = candidatePath;
@@ -837,6 +856,12 @@ void *bridgeDlsymHandle(void *handle, const char *symbol)
     void *found = SymbolResolver::GetInstance().FindInNativeLoader(handle, symbol);
     if (found)
         return found;
+    // An ALSA function the bridge lacks: none, as a libasound without it
+    // would say. OpenAL Soft (statically in Speed Driver 3) then gives up
+    // its ALSA backend for OSS (/dev/dsp, common/ossDsp.c) instead of
+    // calling a stub.
+    if (symbol && !strncmp(symbol, "snd_", 4) && !SymbolResolver::GetInstance().GetVTable(symbol))
+        return nullptr;
     // A name a Linux library loaded here does not export and nothing else
     // defines: NULL, as Linux's dlsym says, not a stub that kills the game
     // when called. Counter Strike NEO's engine asks the game dll for

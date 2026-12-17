@@ -682,6 +682,13 @@ int (*cgCreateProgramFilter)(int profile, const char ***args);
 char *cgGetProgramString(char *program, int e)
 {
     char *(*_cgGetProgramString)(char *program, int e) = dlsym(RTLD_NEXT, "cgGetProgramString");
+#else
+void *real_cgGetProgramString = NULL;
+
+char *bridgeCgGetProgramString(char *program, int e)
+{
+    char *(*_cgGetProgramString)(char *program, int e) = (char *(*)(char *, int))real_cgGetProgramString;
+#endif
 
     // (the compiled program: assembly, its header "!!")
     if (cgCompiledProgramFilter)
@@ -690,13 +697,6 @@ char *cgGetProgramString(char *program, int e)
         return compiled && compiled[0] == '!' && compiled[1] == '!' ? (char *)cgCompiledProgramFilter(compiled)
                                                                       : compiled;
     }
-#else
-void *real_cgGetProgramString = NULL;
-
-char *bridgeCgGetProgramString(char *program, int e)
-{
-    char *(*_cgGetProgramString)(char *program, int e) = (char *(*)(char *, int))real_cgGetProgramString;
-#endif
 
     if (gGrp != GROUP_ID4_EXP && gGrp != GROUP_ID4_JAP && gGrp != GROUP_ID5)
         return _cgGetProgramString(program, e);
@@ -1632,8 +1632,9 @@ void loadLibCg()
     }
 #ifdef __linux__
     free(libCgFilePath);
-    dlerror();
 #endif
+    // (no earlier failure's error: the checks below read dlerror's)
+    sharedDlerror();
 
     char *error;
 #ifdef __linux__
