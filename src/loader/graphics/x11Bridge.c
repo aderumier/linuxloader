@@ -1,6 +1,9 @@
 #define _CRT_SECURE_NO_WARNINGS
 
+#include <glad/gl.h>
 #include "sdlCalls.h"
+#include "blitStretching.h"
+#include "glxBridge.h"
 #include "x11Bridge.h"
 #include "../log/log.h"
 #include "../config/config.h"
@@ -26,6 +29,25 @@
 #else 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <malloc.h>
+
+// What the game frees (XFree, XDestroyImage...) and what it hands over (an
+// XImage's pixels, from its malloc): the game's heap, the loader's malloc
+// bridge's (_aligned_malloc, MemoryManager), never the CRT's free: a
+// game-made pointer given to free() wrecks the Windows heap (Gold Captain,
+// Pirate Revenge... died in ntdll's list checks on real Windows).
+void *x11GameCalloc(size_t size)
+{
+    void *p = _aligned_malloc(size ? size : 1, 16);
+    if (p)
+        memset(p, 0, size);
+    return p;
+}
+
+void x11GameFree(void *p)
+{
+    _aligned_free(p);
+}
 
 int bridgeXInitThreads()
 {
@@ -100,8 +122,22 @@ int bridgeXConfigureWindow(Display *dpy, Window w, unsigned long value_mask, int
     return 1;
 }
 
+static void mapEvent(Display *dpy, XEvent *event, int i);
+static void keyQueuePush(const XEvent *event);
+static int keyEventsOn;
+
 int bridgeXMapWindow(Display *dpy, Window win)
 {
+    // The games reading their events from the queue (Skycurser's GameMaker
+    // runner) learn the window's size from its ConfigureNotify: in full
+    // screen the loader's window is not the size they asked for, and
+    // without it the runner drew its picture at that size in a corner.
+    if (keyEventsOn)
+    {
+        XEvent event;
+        mapEvent(dpy, &event, 2);
+        keyQueuePush(&event);
+    }
     return 1;
 }
 
@@ -202,31 +238,139 @@ static void mapEvent(Display *dpy, XEvent *event, int i);
 int isIgsGame(void);
 static int pendingMapEvents = -1;
 
+// Key events, for the games that read their keys from X (Skycurser's
+// GameMaker runner): the window's keyboard (once x11KeyEventsEnable(), from
+// the loader's SDL window, graphics/sdlCalls.c) and the ones the loader
+// sends it (XSendEvent: byoyoyo/byoyoyoInput.c), queued in order. Keycodes
+// are the loader's: each keysym asked for or typed gets one (8 to 255).
+#define KEY_QUEUE 128
+static XEvent keyQueue[KEY_QUEUE];
+static int keyHead, keyCount;
+static int keyEventsOn;
+static SRWLOCK keyLock = SRWLOCK_INIT;
+static unsigned long keyCodeSyms[256];
+
+void x11KeyEventsEnable(void)
+{
+    keyEventsOn = 1;
+}
+
+static int keyQueueCount(void)
+{
+    AcquireSRWLockShared(&keyLock);
+    int n = keyCount;
+    ReleaseSRWLockShared(&keyLock);
+    return n;
+}
+
+static void keyQueuePush(const XEvent *event)
+{
+    AcquireSRWLockExclusive(&keyLock);
+    if (keyCount < KEY_QUEUE)
+        keyQueue[(keyHead + keyCount++) % KEY_QUEUE] = *event;
+    ReleaseSRWLockExclusive(&keyLock);
+}
+
+static int keyQueuePop(XEvent *event, int remove)
+{
+    int got = 0;
+    AcquireSRWLockExclusive(&keyLock);
+    if (keyCount)
+    {
+        *event = keyQueue[keyHead];
+        if (remove)
+        {
+            keyHead = (keyHead + 1) % KEY_QUEUE;
+            keyCount--;
+        }
+        got = 1;
+    }
+    ReleaseSRWLockExclusive(&keyLock);
+    return got;
+}
+
 int bridgeXPending(Display *dpy)
 {
     if (pendingMapEvents < 0)
         pendingMapEvents = isIgsGame() ? 4 : 0;
-    return pendingMapEvents;
+    return pendingMapEvents + keyQueueCount();
 }
 
 int bridgeXNextEvent(Display *dpy, XEvent *event_return)
 {
-    if (bridgeXPending(dpy) > 0)
+    if (pendingMapEvents < 0)
+        bridgeXPending(dpy);
+    if (pendingMapEvents > 0)
     {
         mapEvent(dpy, event_return, 4 - pendingMapEvents--);
         return 0;
     }
+    if (keyQueuePop(event_return, 1))
+        return 0;
     return 1;
 }
 
 int bridgeXSendEvent(Display *dpy, Window w, bool propagate, long event_mask, XEvent *event_send)
 {
+    if (event_send && (event_send->type == KeyPress || event_send->type == KeyRelease))
+    {
+        XEvent event = *event_send;
+        event.xkey.send_event = 1;
+        event.xkey.window = w;
+        keyQueuePush(&event);
+    }
     return 1;
+}
+
+int bridgeXKeysymToKeycode(Display *dpy, int keysym)
+{
+    (void)dpy;
+    if (!keysym)
+        return 0;
+    for (int code = 8; code < 256; code++)
+        if (keyCodeSyms[code] == (unsigned long)keysym)
+            return code;
+    for (int code = 8; code < 256; code++)
+        if (!InterlockedCompareExchange((volatile LONG *)&keyCodeSyms[code], (LONG)keysym, 0))
+            return code;
+    return 0;
+}
+
+// The keysym of a keycode, at its level (1: shifted, the capital letters).
+static unsigned long keySym(unsigned int code, int level)
+{
+    unsigned long sym = code < 256 ? keyCodeSyms[code] : 0;
+    if (level == 1 && sym >= 'a' && sym <= 'z')
+        sym -= 'a' - 'A';
+    return sym;
+}
+
+unsigned long bridgeXLookupKeysym(XKeyEvent *event, int index)
+{
+    return event ? keySym(event->keycode, index) : 0;
+}
+
+// A key of the window's keyboard (an X keysym): queued for the game.
+void x11KeyEvent(int press, unsigned long sym, unsigned int state)
+{
+    XEvent event;
+    int code;
+
+    if (!keyEventsOn || !sym || !(code = bridgeXKeysymToKeycode(NULL, (int)sym)))
+        return;
+    memset(&event, 0, sizeof(event));
+    event.xkey.type = press ? KeyPress : KeyRelease;
+    event.xkey.window = (Window)getSDLWindow();
+    event.xkey.time = GetTickCount();
+    event.xkey.state = state;
+    event.xkey.keycode = (unsigned int)code;
+    event.xkey.same_screen = 1;
+    keyQueuePush(&event);
 }
 
 XWMHints *bridgeXAllocWMHints()
 {
-    return (XWMHints *)calloc(1, sizeof(XWMHints));
+    return (XWMHints *)x11GameCalloc(sizeof(XWMHints));
 }
 
 int bridgeXCheckTypedEvent(Display *dpy, int type, XEvent *event_return)
@@ -251,11 +395,6 @@ int bridgeXSetInputFocus(Display *dpy, Window win, int revert_to, Time time)
 int bridgeXAutoRepeatOff(Display *dpy)
 {
     return 1;
-}
-
-int bridgeXKeysymToKeycode(Display *dpy, int keysym)
-{
-    return 0;
 }
 
 int bridgeXTranslateCoordinates(Display *dpy, Window src_w, Window dest_w, int src_x, int src_y, int *dest_x_return, int *dest_y_return,
@@ -414,6 +553,17 @@ void *bridgeXRRGetCrtcInfo(Display *dpy, int crtc)
 
 int bridgeXLookupString(XKeyEvent *key_event, char *buffer_return, int buffer_size, int *keysym_return, int *status_return)
 {
+    (void)status_return;
+    unsigned long sym = key_event ? keySym(key_event->keycode, (key_event->state & 1 /* ShiftMask */) ? 1 : 0) : 0;
+    int c = sym >= 0x20 && sym < 0x7f ? (int)sym : sym == 0xff0d ? '\r' : sym == 0xff1b ? 27 : sym == 0xff08 ? 8 : sym == 0xff09 ? 9 : 0;
+
+    if (keysym_return)
+        *keysym_return = (int)sym;
+    if (c && buffer_return && buffer_size > 0)
+    {
+        buffer_return[0] = (char)c;
+        return 1;
+    }
     return 0;
 }
 
@@ -450,7 +600,7 @@ int bridgeXStringListToTextProperty(char **list, int count, XTextProperty *text_
     if (text_prop_return && count > 0 && list && list[0])
     {
         size_t len = strlen(list[0]);
-        text_prop_return->value = (unsigned char *)malloc(len + 1);
+        text_prop_return->value = (unsigned char *)x11GameCalloc(len + 1);
         if (text_prop_return->value)
             strcpy((char *)text_prop_return->value, list[0]);
         text_prop_return->encoding = 31;
@@ -464,7 +614,7 @@ int bridgeXStringListToTextProperty(char **list, int count, XTextProperty *text_
 int bridgeXFree(void *data)
 {
     if (data)
-        free(data);
+        x11GameFree(data);
     return 1;
 }
 
@@ -540,9 +690,9 @@ int bridgeXF86VidModeGetAllModeLines(Display *dpy, int screen, int *modecount_re
 
     if (modesinfo_return)
     {
-        XF86VidModeModeInfo **modes = (XF86VidModeModeInfo **)malloc(sizeof(XF86VidModeModeInfo *));
+        XF86VidModeModeInfo **modes = (XF86VidModeModeInfo **)x11GameCalloc(sizeof(XF86VidModeModeInfo *));
 
-        modes[0] = (XF86VidModeModeInfo *)malloc(sizeof(XF86VidModeModeInfo));
+        modes[0] = (XF86VidModeModeInfo *)x11GameCalloc(sizeof(XF86VidModeModeInfo));
         memset(modes[0], 0, sizeof(XF86VidModeModeInfo));
 
         fakeMode(&modes[0]->hdisplay, &modes[0]->vdisplay, &modes[0]->htotal, &modes[0]->vtotal, &modes[0]->dotclock);
@@ -668,12 +818,13 @@ int bridgeXMissingExtension(Display *dpy, int *evenbase, int *errbase)
 // queue is always empty.
 int bridgeXEventsQueued(Display *dpy, int mode)
 {
-    return 0;
+    (void)mode;
+    return keyQueueCount();
 }
 
 int bridgeXPeekEvent(Display *dpy, XEvent *event_return)
 {
-    return 0;
+    return keyQueuePop(event_return, 0) ? 0 : 1;
 }
 
 
@@ -831,7 +982,7 @@ XVisualInfo *bridgeXGetVisualInfo(Display *dpy, long valuemask, XVisualInfo *vis
 {
     (void)valuemask;
     (void)vistr;
-    XVisualInfo *vi = (XVisualInfo *)calloc(1, sizeof(XVisualInfo));
+    XVisualInfo *vi = (XVisualInfo *)x11GameCalloc(sizeof(XVisualInfo));
     if (vi)
     {
         vi->visual = x11BridgeVisual();
@@ -905,8 +1056,8 @@ static int ximageDestroy(uint8_t *image)
 {
     if (image)
     {
-        free(*(char **)(image + 16));
-        free(image);
+        x11GameFree(*(char **)(image + 16));
+        x11GameFree(image);
     }
     return 1;
 }
@@ -969,7 +1120,7 @@ void *bridgeXCreateImage(Display *dpy, Visual *visual, unsigned int depth, int f
 {
     (void)dpy;
     (void)visual;
-    uint8_t *image = calloc(1, 256);
+    uint8_t *image = x11GameCalloc(256);
     if (!image)
         return NULL;
     int bitsPerPixel = depth > 16 ? 32 : depth > 8 ? 16 : 8;
@@ -998,8 +1149,98 @@ void *bridgeXCreateImage(Display *dpy, Visual *visual, unsigned int depth, int f
     return image;
 }
 
+// The window's picture, for the games that draw it in software and put it
+// with XPutImage (Allegro 4's X11 driver: Go Go Strike). Puts come from
+// several threads (the game's, Allegro's background one for the mouse
+// pointer): each one's part goes to a copy of the screen (BGRA, the fake
+// visual's 32 bits), and the thread with the loader's GL context shows it
+// whole through the loader's swap (scaled to its window, its input pumped).
+static SRWLOCK putLock = SRWLOCK_INIT;
+static uint8_t *putPixels;
+static int putWidth, putHeight, putDirty;
+static GLuint putTexture, putFramebuffer;
+static int putTextureWidth, putTextureHeight;
+
+static void putPresent(Display *dpy)
+{
+    AcquireSRWLockExclusive(&putLock);
+    if (!putPixels || !putDirty)
+    {
+        ReleaseSRWLockExclusive(&putLock);
+        return;
+    }
+    if (!putTexture || putTextureWidth != putWidth || putTextureHeight != putHeight)
+    {
+        if (!putTexture)
+        {
+            glad_glGenTextures(1, &putTexture);
+            glad_glGenFramebuffers(1, &putFramebuffer);
+        }
+        putTextureWidth = putWidth;
+        putTextureHeight = putHeight;
+        glad_glBindTexture(GL_TEXTURE_2D, putTexture);
+        glad_glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, putWidth, putHeight, 0, GL_BGRA, GL_UNSIGNED_BYTE, NULL);
+        glad_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glad_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glad_glBindFramebuffer(GL_FRAMEBUFFER, putFramebuffer);
+        glad_glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, putTexture, 0);
+        glad_glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    }
+    glad_glBindTexture(GL_TEXTURE_2D, putTexture);
+    glad_glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glad_glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, putWidth, putHeight, GL_BGRA, GL_UNSIGNED_BYTE, putPixels);
+    glad_glBindTexture(GL_TEXTURE_2D, 0);
+    putDirty = 0;
+    ReleaseSRWLockExclusive(&putLock);
+    // Rows top-down, as X has them: flipped into the window's frame.
+    glad_glBindFramebuffer(GL_READ_FRAMEBUFFER, putFramebuffer);
+    glad_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    glad_glBlitFramebuffer(0, 0, putWidth, putHeight, 0, putHeight, putWidth, 0, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    glad_glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    bridgeGlxSwapBuffers(dpy, 0);
+}
+
 int bridgeXPutImage(Display *dpy, unsigned long gc, Pixmap src, void *image, int sx, int sy, int dx, int dy, unsigned int width, unsigned int height)
 {
+    (void)gc;
+    (void)src;
+    if (!image || !width || !height)
+        return 1;
+    const uint8_t *im = image;
+    int imageWidth = *(const int *)(im + 0), imageHeight = *(const int *)(im + 4);
+    const char *data = *(char *const *)(im + 16);
+    int bytesPerLine = *(const int *)(im + 40), bitsPerPixel = *(const int *)(im + 44);
+    int screenWidth = renderWidth ? renderWidth : getConfig()->width;
+    int screenHeight = renderHeight ? renderHeight : getConfig()->height;
+
+    if (!data || bitsPerPixel != 32 || sx < 0 || sy < 0 || dx < 0 || dy < 0 || screenWidth <= 0 || screenHeight <= 0)
+        return 1;
+    AcquireSRWLockExclusive(&putLock);
+    if (!putPixels || putWidth != screenWidth || putHeight != screenHeight)
+    {
+        free(putPixels);
+        putPixels = calloc((size_t)screenWidth * screenHeight, 4);
+        putWidth = screenWidth;
+        putHeight = screenHeight;
+    }
+    if (sx + (int)width > imageWidth)
+        width = (unsigned int)(imageWidth - sx);
+    if (sy + (int)height > imageHeight)
+        height = (unsigned int)(imageHeight - sy);
+    if (dx + (int)width > putWidth)
+        width = (unsigned int)(putWidth - dx);
+    if (dy + (int)height > putHeight)
+        height = (unsigned int)(putHeight - dy);
+    if (putPixels && (int)width > 0 && (int)height > 0)
+    {
+        for (unsigned int y = 0; y < height; y++)
+            memcpy(putPixels + ((size_t)(dy + y) * putWidth + dx) * 4,
+                   data + (size_t)(sy + y) * bytesPerLine + (size_t)sx * 4, (size_t)width * 4);
+        putDirty = 1;
+    }
+    ReleaseSRWLockExclusive(&putLock);
+    if (getSDLContext() && SDL_GL_GetCurrentContext() == getSDLContext())
+        putPresent(dpy);
     return 1;
 }
 
@@ -1028,7 +1269,7 @@ int bridgeXShmDetach(Display *dpy, void *shmseg)
 
 void *bridgeXShmCreateImage(Display *dpy, Visual *visual, unsigned int depth, int format, char *data, void *shmseg, unsigned int width, unsigned int height)
 {
-    return calloc(1, 256);
+    return x11GameCalloc(256);
 }
 
 int bridgeXShmPutImage(Display *dpy, unsigned long gc, Pixmap dst, void *image, int sx, int sy, int dx, int dy, unsigned int width, unsigned int height, int send_event)
@@ -1039,7 +1280,8 @@ int bridgeXShmPutImage(Display *dpy, unsigned long gc, Pixmap dst, void *image, 
 // Keyboard: the games poll their own input; the X keymap is empty.
 int bridgeXKeycodeToKeysym(Display *dpy, unsigned char keycode, int index)
 {
-    return 0;
+    (void)dpy;
+    return (int)keySym(keycode, index);
 }
 
 int bridgeXQueryKeymap(Display *dpy, char *key_return)
@@ -1056,12 +1298,12 @@ int bridgeXRefreshKeyboardMapping(void *event)
 
 void *bridgeXGetModifierMapping(Display *dpy)
 {
-    return calloc(1, 32);
+    return x11GameCalloc(32);
 }
 
 int bridgeXFreeModifiermap(void *modmap)
 {
-    free(modmap);
+    x11GameFree(modmap);
     return 1;
 }
 
@@ -1089,16 +1331,145 @@ int bridgeXStoreColors(Display *dpy, Colormap cmap, void *color, int ncolors)
     return 1;
 }
 
+// The rest of Allegro 4's X11 driver's (Go Go Strike): its window is the
+// loader's, no colormap or pointer of the X server's.
+int bridgeXStoreColor(Display *dpy, Colormap cmap, void *color)
+{
+    return 1;
+}
+
+int bridgeXUninstallColormap(Display *dpy, Colormap colormap)
+{
+    return 1;
+}
+
+unsigned long bridgeXBlackPixel(Display *dpy, int screen)
+{
+    return 0;
+}
+
+Window bridgeXDefaultRootWindow(Display *dpy)
+{
+    return 0;
+}
+
+int bridgeXDisplayKeycodes(Display *dpy, int *min, int *max)
+{
+    if (min)
+        *min = 8;
+    if (max)
+        *max = 255;
+    return 1;
+}
+
+int bridgeXDrawPoint(Display *dpy, Drawable d, void *gc, int x, int y)
+{
+    return 1;
+}
+
+// The rest of Puck Off's (GLFW 2's X11 code).
+int bridgeXSetIconName(Display *dpy, Window w, const char *name)
+{
+    return 1;
+}
+
+// An event back at the queue's head (a key event: the bridge's queue).
+int bridgeXPutBackEvent(Display *dpy, XEvent *event)
+{
+    if (!event || (event->type != KeyPress && event->type != KeyRelease))
+        return 1;
+    AcquireSRWLockExclusive(&keyLock);
+    if (keyCount < KEY_QUEUE)
+    {
+        keyHead = (keyHead + KEY_QUEUE - 1) % KEY_QUEUE;
+        keyQueue[keyHead] = *event;
+        keyCount++;
+    }
+    ReleaseSRWLockExclusive(&keyLock);
+    return 1;
+}
+
+// Latin-1's letters' cases.
+void bridgeXConvertCase(unsigned long sym, unsigned long *lower, unsigned long *upper)
+{
+    unsigned long l = sym, u = sym;
+    if (sym >= 'A' && sym <= 'Z')
+        l = sym + 32;
+    else if (sym >= 'a' && sym <= 'z')
+        u = sym - 32;
+    if (lower)
+        *lower = l;
+    if (upper)
+        *upper = u;
+}
+
+// Core fonts and drawing (GameMaker's runner, Skycurser: its message boxes):
+// a font of 12 + 3 pixels, the drawing not shown (the picture is the GL one).
+void *bridgeXLoadQueryFont(Display *dpy, const char *name)
+{
+    // i386 XFontStruct: ascent at 72, descent at 76.
+    unsigned char *font = x11GameCalloc(96);
+    if (font)
+    {
+        *(int *)(font + 72) = 12;
+        *(int *)(font + 76) = 3;
+    }
+    return font;
+}
+
+int bridgeXSetFont(Display *dpy, void *gc, unsigned long font)
+{
+    return 1;
+}
+
+int bridgeXTextWidth(void *font, const char *string, int count)
+{
+    return count > 0 ? count * 7 : 0;
+}
+
+int bridgeXDrawString(Display *dpy, Drawable d, void *gc, int x, int y, const char *string, int length)
+{
+    return 1;
+}
+
+int bridgeXDrawLine(Display *dpy, Drawable d, void *gc, int x1, int y1, int x2, int y2)
+{
+    return 1;
+}
+
+int bridgeXDrawRectangle(Display *dpy, Drawable d, void *gc, int x, int y, unsigned int width, unsigned int height)
+{
+    return 1;
+}
+
+int bridgeXSetFillStyle(Display *dpy, void *gc, int style)
+{
+    return 1;
+}
+
+int bridgeXSetWMName(Display *dpy, Window w, void *name)
+{
+    return 1;
+}
+
+// Three buttons, in order.
+int bridgeXGetPointerMapping(Display *dpy, unsigned char *map, int n)
+{
+    for (int i = 0; i < n && i < 3; i++)
+        map[i] = (unsigned char)(i + 1);
+    return 3;
+}
+
 // WM hints / properties: no-ops.
 void *bridgeXAllocClassHint(void)
 {
-    return calloc(1, 16);
+    return x11GameCalloc(16);
 }
 
 // The i386 XSizeHints (72 bytes): the game writes its window hints into it.
 void *bridgeXAllocSizeHints(void)
 {
-    return calloc(1, 72);
+    return x11GameCalloc(72);
 }
 
 int bridgeXSetClassHint(Display *dpy, Window w, void *class_hints)
@@ -1115,7 +1486,7 @@ int bridgeXSetWMHints(Display *dpy, Window w, void *wm_hints)
 // The i386 XWMHints is 36 bytes (nine longs).
 void *bridgeXGetWMHints(Display *dpy, Window w)
 {
-    return calloc(1, 36);
+    return x11GameCalloc(36);
 }
 
 int bridgeXSetTextProperty(Display *dpy, Window w, void *text_prop, Atom name)
@@ -1268,23 +1639,23 @@ int bridge_XFlushGCCache(Display *dpy)
 // Input methods: the games never drive a real IM; dummies.
 void *bridgeXOpenIM(Display *dpy, char **args, int nargs)
 {
-    return calloc(1, 64);
+    return x11GameCalloc(64);
 }
 
 int bridgeXCloseIM(void *im)
 {
-    free(im);
+    x11GameFree(im);
     return 1;
 }
 
 void *bridgeXCreateIC(void *im)
 {
-    return calloc(1, 64);
+    return x11GameCalloc(64);
 }
 
 int bridgeXDestroyIC(void *ic)
 {
-    free(ic);
+    x11GameFree(ic);
     return 1;
 }
 
@@ -1330,12 +1701,12 @@ int bridgeXRRQueryVersion(Display *dpy, int *maj, int *min)
 
 void *bridgeXRRGetScreenInfo(Display *dpy, Window w)
 {
-    return calloc(1, 128);
+    return x11GameCalloc(128);
 }
 
 void bridgeXRRFreeScreenConfigInfo(void *info)
 {
-    free(info);
+    x11GameFree(info);
 }
 
 int bridgeXRRSetScreenConfig(void *dpy, void *rcs, Time t, Window root, int x, int y, unsigned int w, unsigned int h, int r, int mask)

@@ -233,4 +233,12 @@ extern "C"
     int bridgeFxstat64(int ver, int fd, struct linux_stat64 *buf);
     int bridgeXmknod(int ver, const char *path, unsigned int mode, void *dev);
     int bridgeFcntl(int fd, int cmd, ...);
+    int bridgeStat64(const char *path, struct linux_stat64 *buf);
+    int bridgeFstat64(int fd, struct linux_stat64 *buf);
+    int bridgePread64(int fd, void *buf, unsigned int count, long long offset);
+    int bridgePwrite64(int fd, const void *buf, unsigned int count, long long offset);
+    int bridgeFtruncate64(int fd, long long length);
+    int bridgeFchmod(int fd, int mode);
+    int bridgeFchown(int fd, unsigned int uid, unsigned int gid);
+    int bridgeUtimes(const char *path, const void *times);
 }; // namespace FileSystemBridge

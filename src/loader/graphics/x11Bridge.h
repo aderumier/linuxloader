@@ -117,6 +117,9 @@ extern "C" {
     // --- Misc / Legacy Stubs ---
     int bridgeXInitThreads();
     int bridgeXFree(void *data);
+    // The game heap's (the loader's malloc bridge): what the game frees.
+    void *x11GameCalloc(size_t size);
+    void x11GameFree(void *p);
     int bridgeXReply(Display *dpy, int *rep, int size, int expect_reply);
 
     XWMHints *bridgeXAllocWMHints();
@@ -161,6 +164,11 @@ extern "C" {
     void *bridgeXShmCreateImage(Display *dpy, Visual *visual, unsigned int depth, int format, char *data, void *shmseg, unsigned int width, unsigned int height);
     int bridgeXShmPutImage(Display *dpy, unsigned long gc, Pixmap dst, void *image, int sx, int sy, int dx, int dy, unsigned int width, unsigned int height, int send_event);
     int bridgeXKeycodeToKeysym(Display *dpy, unsigned char keycode, int index);
+    unsigned long bridgeXLookupKeysym(XKeyEvent *event, int index);
+    // The X key events (see x11Bridge.c): on for the games that read keys
+    // from X; a key of the window's keyboard, as an X keysym.
+    void x11KeyEventsEnable(void);
+    void x11KeyEvent(int press, unsigned long sym, unsigned int state);
     int bridgeXQueryKeymap(Display *dpy, char *key_return);
     int bridgeXRefreshKeyboardMapping(void *event);
     void *bridgeXGetModifierMapping(Display *dpy);
@@ -169,6 +177,24 @@ extern "C" {
     int bridgeXFreeColors(Display *dpy, Colormap cmap, int *list, int ncolors, int deltops);
     int bridgeXQueryColors(Display *dpy, Colormap cmap, void *color, int ncolors);
     int bridgeXStoreColors(Display *dpy, Colormap cmap, void *color, int ncolors);
+    int bridgeXStoreColor(Display *dpy, Colormap cmap, void *color);
+    int bridgeXUninstallColormap(Display *dpy, Colormap colormap);
+    unsigned long bridgeXBlackPixel(Display *dpy, int screen);
+    Window bridgeXDefaultRootWindow(Display *dpy);
+    int bridgeXDisplayKeycodes(Display *dpy, int *min, int *max);
+    int bridgeXDrawPoint(Display *dpy, Drawable d, void *gc, int x, int y);
+    int bridgeXGetPointerMapping(Display *dpy, unsigned char *map, int n);
+    int bridgeXSetIconName(Display *dpy, Window w, const char *name);
+    int bridgeXPutBackEvent(Display *dpy, XEvent *event);
+    void bridgeXConvertCase(unsigned long sym, unsigned long *lower, unsigned long *upper);
+    void *bridgeXLoadQueryFont(Display *dpy, const char *name);
+    int bridgeXSetFont(Display *dpy, void *gc, unsigned long font);
+    int bridgeXTextWidth(void *font, const char *string, int count);
+    int bridgeXDrawString(Display *dpy, Drawable d, void *gc, int x, int y, const char *string, int length);
+    int bridgeXDrawLine(Display *dpy, Drawable d, void *gc, int x1, int y1, int x2, int y2);
+    int bridgeXDrawRectangle(Display *dpy, Drawable d, void *gc, int x, int y, unsigned int width, unsigned int height);
+    int bridgeXSetFillStyle(Display *dpy, void *gc, int style);
+    int bridgeXSetWMName(Display *dpy, Window w, void *name);
     void *bridgeXAllocClassHint(void);
     void *bridgeXAllocSizeHints(void);
     int bridgeXSetClassHint(Display *dpy, Window w, void *class_hints);

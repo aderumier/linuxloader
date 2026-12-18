@@ -27,16 +27,27 @@
 // ANALOGUE_1/2, player 2's on ANALOGUE_3/4, BUTTON_1 the trigger, BUTTON_2
 // reload (a shot off the screen too), START; the coins, TEST.
 
-#include <arpa/inet.h>
 #include <errno.h>
-#include <netinet/in.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+// The loader's end is Winsock's (the game's, the bridge's sockets).
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#define MSG_NOSIGNAL 0
+#define SOCK_CLOEXEC 0
+#else
+#include <arpa/inet.h>
+#include <netinet/in.h>
 #include <sys/select.h>
 #include <sys/socket.h>
+#endif
 #include <unistd.h>
+#ifdef _WIN32
+#define close closesocket
+#endif
 
 #include "gvr.h"
 #include "../common/desktopInput.h"
@@ -69,6 +80,10 @@ static void sendLine(int fd, const char *line)
     for (int off = 0; off < n;)
     {
         ssize_t w = send(fd, buf + off, n - off, MSG_NOSIGNAL);
+#ifdef _WIN32
+        if (w < 0)
+            return;
+#endif
         if (w < 0 && errno == EINTR)
             continue;
         if (w <= 0)
@@ -170,7 +185,7 @@ static void serve(int fd)
             return;
         if (ready > 0)
         {
-            ssize_t n = recv(fd, in + inLength, sizeof(in) - 1 - inLength, 0);
+            ssize_t n = recv(fd, in + inLength, (int)(sizeof(in) - 1 - inLength), 0);
             if (n <= 0)
                 return;
             inLength += n;

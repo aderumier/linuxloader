@@ -132,6 +132,9 @@ namespace LibcBridge
 
     char *bridgeGettext(const char *msgid);
     char *bridgeDgettext(const char *domainname, const char *msgid);
+    char *bridgeDcgettext(const char *domainname, const char *msgid, int category);
+    char *bridgeBindtextdomain(const char *domainname, const char *dirname);
+    char *bridgeTextdomain(const char *domainname);
 
     void *bridgeVectorData(void *vec_this);
     void *bridgeOstreamString(void *ostream_this, const char *str);
@@ -156,6 +159,8 @@ namespace LibcBridge
     struct passwd;
     struct passwd *bridgeGetpwuid(unsigned int uid);
     struct passwd *bridgeGetpwnam(const char *name);
+    struct passwd *bridgeGetpwent(void);
+    void bridgeSetpwent(void);
     struct group;
     struct group *bridgeGetgrnam(const char *name);
     struct group *bridgeGetgrgid(unsigned int gid);

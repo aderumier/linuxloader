@@ -34,6 +34,9 @@ void llProfileModule(const char *path, uint32_t base, uint32_t size)
     snprintf(lxMods[i].name, sizeof(lxMods[i].name), "%s", slash ? slash + 1 : path);
     lxMods[i].base = base;
     lxMods[i].size = size;
+    // (with the fault reports: where each Linux module is)
+    if (getenv("LL_FAULT_STACK"))
+        fprintf(stderr, "Linux module %08x-%08x %s\n", base, base + size, lxMods[i].name);
 }
 
 static void where(uint32_t addr, char *out, size_t len)

@@ -1,12 +1,18 @@
 // Byoyoyo games (see byoyoyo.h): the start-up they need.
 
+#ifdef _WIN32
+#include "byoyoyoWin.h"
+#else
 #include <dlfcn.h>
+#endif
 #include <limits.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
 #include <glad/gl.h>
+#ifndef _WIN32
 #include <X11/Xlib.h>
+#endif
 
 #include "byoyoyo.h"
 #include "../common/desktopInput.h"
@@ -51,7 +57,12 @@ __attribute__((force_align_arg_pointer)) static ssize_t gameReadlink(const char 
         memcpy(buf, runnerPath, length);
         return (ssize_t)length;
     }
+#ifdef _WIN32
+    (void)size;
+    return -1; // (no links to read: the loader's readlink bridge has the rest)
+#else
     return readlink(path, buf, size);
+#endif
 }
 
 static Window (*realCreateWindow)(Display *, Window, int, int, unsigned int, unsigned int, unsigned int, int, unsigned int, Visual *,
@@ -69,9 +80,18 @@ __attribute__((force_align_arg_pointer)) static Window gameCreateWindow(Display 
     if (window && !gameWindow)
     {
         gameWindow = window;
+#ifndef _WIN32
         desktopNoteGameWindow(window);
+#endif
         byoyoyoInputWindow(window);
     }
+#ifdef _WIN32
+    // The loader's X11 bridge has one window, whatever is asked: the
+    // runner's others get ids of their own, or it takes the game window's
+    // events (its keys) for theirs and drops them.
+    else if (window && window == gameWindow)
+        window += 0x10;
+#endif
     return window;
 }
 
@@ -91,12 +111,27 @@ __attribute__((force_align_arg_pointer)) static void gameSwapBuffers(Display *di
 
     if (!glLoaded)
     {
+#ifdef _WIN32
+        // (the driver's entry points: the game's glXGetProcAddressARB hands
+        // out the loader's wrappers, which call this very table)
+        extern GLADapiproc gladGlLoader(const char *);
+        GLADloadfunc getProcAddress = (GLADloadfunc)gladGlLoader;
+#else
         GLADloadfunc getProcAddress = (GLADloadfunc)dlsym(RTLD_DEFAULT, "glXGetProcAddressARB");
+#endif
         glLoaded = getProcAddress && gladLoadGL(getProcAddress) ? 1 : -1;
         if (glLoaded < 0)
             log_warn("Byoyoyo: cannot load the GL entry points, no bezel");
     }
+#ifdef _WIN32
+    // The loader's window: its frame is [Display] WIDTH x HEIGHT.
+    (void)root, (void)x, (void)y, (void)border, (void)depth;
+    width = (unsigned int)getConfig()->width;
+    height = (unsigned int)getConfig()->height;
+    if (glLoaded > 0 && height)
+#else
     if (glLoaded > 0 && XGetGeometry(display, drawable, &root, &x, &y, &width, &height, &border, &depth) && height)
+#endif
     {
         int bezelWidth = (int)height * 16 / 9;
         bezelDraw(((int)width - bezelWidth) / 2, 0, bezelWidth, (int)height);
@@ -115,6 +150,12 @@ static void bezelInstall(const char *gameDir)
         snprintf(path, sizeof(path), "%s/%s", gameDir, bezel);
         bezel = path;
     }
+#ifdef _WIN32
+    // On Windows the window shows the runner's 320x240 frame scaled
+    // (blitStretching.c): a bezel drawn at the window's size would cover it.
+    (void)enabled, (void)path;
+    return;
+#endif
     // By default (BEZEL_ENABLED -1), there if the image is.
     if (!enabled || !bezel[0] || (enabled < 0 && access(bezel, R_OK) != 0) || !bezelLoad(bezel))
         return;
@@ -129,6 +170,15 @@ int byoyoyoInit(void)
     // Started in the game's directory.
     if (getcwd(cwd, sizeof(cwd)) && (size_t)snprintf(runnerPath, sizeof(runnerPath), "%s/runner", cwd) >= sizeof(runnerPath))
         runnerPath[0] = '\0';
+#ifdef _WIN32
+    // (the runner finds assets/ by its path's last '/')
+    for (char *c = runnerPath; *c; c++)
+        if (*c == '\\')
+            *c = '/';
+    for (char *c = cwd; *c; c++)
+        if (*c == '\\')
+            *c = '/';
+#endif
     bezelInstall(cwd);
     hookExecutableImport("readlink", (void *)gameReadlink);
     if (!(*(void **)&realCreateWindow = hookExecutableImport("XCreateWindow", (void *)gameCreateWindow)))

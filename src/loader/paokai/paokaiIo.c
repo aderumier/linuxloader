@@ -18,7 +18,9 @@
 // on the desktop, from the mouse over the game's window (the pointer kept
 // away from its edges), the arrows or a gamepad's left stick.
 
+#ifndef _WIN32
 #include <dlfcn.h>
+#endif
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -147,6 +149,7 @@ __attribute__((force_align_arg_pointer)) static uint8_t keyIoRead(int port)
     return port >= 0 && port < 3 ? ports[port] : 0;
 }
 
+#ifndef _WIN32
 // The desktop mouse over the game's window (Allegro's, from its _xwin): its
 // motion goes to the trackball while the window has the focus.
 typedef struct
@@ -214,13 +217,20 @@ static void *desktopMouse(void *arg)
     return NULL;
 }
 
+#endif
+
 void paokaiIoInstall(const PaokaiGame *g)
 {
-    pthread_t thread;
-
     game = g;
     detourFunction(g->keyIoRead, keyIoRead);
     desktopGamepadEnable();
+#ifdef _WIN32
+    // The game's window is the loader's: its mouse motion is the trackball
+    // (graphics/sdlCalls.c), the pointer captured.
+    trackballRequestCapture();
+#else
+    pthread_t thread;
     if (getConfig()->inputMode != 2 && pthread_create(&thread, NULL, desktopMouse, NULL) == 0)
         pthread_detach(thread);
+#endif
 }

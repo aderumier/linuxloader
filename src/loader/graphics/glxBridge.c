@@ -58,10 +58,11 @@ struct __GLXFBConfigRec
 // ==========================================================================
 
 void *x11BridgeVisual(void); // (x11Bridge.c)
+void *x11GameCalloc(size_t size); // (x11Bridge.c): the game XFree()s it
 
 XVisualInfo *bridgeGlxChooseVisual(Display *dpy, int screen, int *attribList)
 {
-    XVisualInfo *vi = (XVisualInfo *)calloc(1, sizeof(XVisualInfo));
+    XVisualInfo *vi = (XVisualInfo *)x11GameCalloc(sizeof(XVisualInfo)); // XFree'd by the game
     if (vi)
     {
         vi->visual = x11BridgeVisual();
@@ -251,10 +252,40 @@ int bridgeGlxIsDirect(Display *dpy, GLXContext ctx)
     return 1;
 }
 
+// The visual's GL attributes: the loader's window's (RGBA, double
+// buffered, 8 bits a channel, 24-bit depth, 8-bit stencil). Games that pick
+// their visual themselves (Puck Off's GLFW) take none answering 0 to all:
+// no GL, no RGBA, no window.
 int bridgeGlxGetConfig(Display *dpy, XVisualInfo *vis, int attrib, int *value)
 {
-    if (value)
+    (void)dpy;
+    (void)vis;
+    if (!value)
+        return 0;
+    switch (attrib)
+    {
+    case 1: // GLX_USE_GL
+    case 4: // GLX_RGBA
+    case 5: // GLX_DOUBLEBUFFER
+        *value = 1;
+        break;
+    case 2: // GLX_BUFFER_SIZE
+        *value = 32;
+        break;
+    case 8: // GLX_RED_SIZE
+    case 9: // GLX_GREEN_SIZE
+    case 10: // GLX_BLUE_SIZE
+    case 11: // GLX_ALPHA_SIZE
+    case 13: // GLX_STENCIL_SIZE
+        *value = 8;
+        break;
+    case 12: // GLX_DEPTH_SIZE
+        *value = 24;
+        break;
+    default: // level, stereo, aux and accumulation buffers: none
         *value = 0;
+        break;
+    }
     return 0;
 }
 
@@ -262,7 +293,7 @@ GLXFBConfig *bridgeGlxChooseFBConfig(Display *dpy, int screen, int *attrib_list,
 {
     static struct __GLXFBConfigRec dummyConfig;
 
-    GLXFBConfig *configs = (GLXFBConfig *)malloc(sizeof(GLXFBConfig) * 2);
+    GLXFBConfig *configs = (GLXFBConfig *)x11GameCalloc(sizeof(GLXFBConfig) * 2); // XFree'd by the game
     if (configs)
     {
         configs[0] = &dummyConfig;
@@ -744,6 +775,9 @@ void bridgeGlxSwapBuffers(Display *dpy, GLXDrawable drawable)
     // binder (see igs/igs.c), as on Linux at the game's own swap.
     if (isIgsGame())
         igsBeforeSwap();
+    // IT's (Orange County Choppers Pinball): its frame turned upright into
+    // the portrait window.
+    itechBeforeSwap();
     // The windowX11 games (the Namco ES1's, with their own X window) draw
     // into the loader's frame: scaled into the window here (a no-op for
     // the other games).

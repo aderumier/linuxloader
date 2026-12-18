@@ -119,6 +119,8 @@ SymbolResolver::SymbolResolver()
 {
     m_VTables["__gmon_start__"] = reinterpret_cast<void *>(__gmon_start__);
     m_VTables["__libc_start_main"] = reinterpret_cast<void *>(__libc_start_main);
+    // uClibc's (The Act): the same arguments.
+    m_VTables["__uClibc_main"] = reinterpret_cast<void *>(__libc_start_main);
 
     // i386 ELF TLS (see tlsSupport): the game ELF / its libraries import
     // either the GNU form (___tls_get_addr, arg in %eax) or the "Sun"

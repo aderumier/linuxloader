@@ -10,7 +10,11 @@
 // seconds (4), as PPM files (a capture of the window comes out black under
 // gamescope).
 
+#ifdef _WIN32
+#include "itechWin.h"
+#else
 #include <dlfcn.h>
+#endif
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -37,6 +41,13 @@ static int scaling;
 
 static void *glProcAddress(const char *name)
 {
+#ifdef _WIN32
+    // The driver's own entry points (glad's loader), not the game's
+    // glXGetProcAddressARB: that one hands out the loader's wrappers, which
+    // call glad's table, and frameScale loads that table with it.
+    extern GLADapiproc gladGlLoader(const char *);
+    return (void *)gladGlLoader(name);
+#endif
     static void *(*get)(const char *);
 
     if (!get)
@@ -78,9 +89,12 @@ __attribute__((force_align_arg_pointer)) static XID createWindow(void *display, 
     window = real(display, parent, x, y, w, h, border, depth, class, visual, mask, attributes);
     if (!window)
         return window;
+
     gameDisplay = display;
     gameWindow = window;
-    desktopNoteGameWindow(window);
+#ifndef _WIN32
+    desktopNoteGameWindow(window); // (X11's focus; Windows': the loader's window)
+#endif
     if (config->fullscreen)
     {
         unsigned long (*internAtom)(void *, const char *, int) = dlsym(RTLD_DEFAULT, "XInternAtom");
@@ -149,13 +163,37 @@ void itechBeforeSwap(void)
 
     if (!isItechGame())
         return;
+#ifdef _WIN32
+    // The loader's window shows its own framebuffer, of [Display] WIDTH x
+    // HEIGHT (the portrait size, itechFrameInstall): the picture goes there.
+    (void)getGeometry, (void)root, (void)x, (void)y, (void)border, (void)depth;
+    width = (unsigned int)config->width;
+    height = (unsigned int)config->height;
+#else
     if (gameWindow && getGeometry)
         getGeometry(gameDisplay, gameWindow, &root, &x, &y, &width, &height, &border, &depth);
+#endif
     if (scaling)
         frameScalePresent(0, 0, (int)width, (int)height, config->borderEnabled, config->whiteBorderPercentage,
                           config->blackBorderPercentage);
     saveShot((int)width, (int)height);
 }
+
+#ifdef _WIN32
+// On Windows the game's frames end on framebuffer 0 bound again (the loader's
+// swap path), not on the offscreen one frameScale gives it for its window's:
+// each frame starts with a clear, which puts it back there first.
+static void (*scaledBindFramebuffer)(GLenum, GLuint);
+
+__attribute__((force_align_arg_pointer)) static void gameClear(GLbitfield mask)
+{
+    GLint draw = 0;
+    glad_glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
+    if (!draw && scaledBindFramebuffer)
+        scaledBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glad_glClear(mask);
+}
+#endif
 
 void itechFrameInstall(void)
 {
@@ -169,7 +207,24 @@ void itechFrameInstall(void)
         if (wrapper)
             hookExecutableImport(wrapped[i], wrapper);
     }
+#ifdef _WIN32
+    *(void **)&scaledBindFramebuffer = frameScaleWrapper("glBindFramebuffer");
+    hookExecutableImport("glClear", (void *)gameClear);
+#endif
     frameScaleSetFrame(FRAME_WIDTH, FRAME_HEIGHT, NULL);
+#ifdef _WIN32
+    // The loader's window (the X11 bridge's) opens at [Display] WIDTH x
+    // HEIGHT whatever the game asks, its framebuffer at that size: the
+    // portrait one, unless set (full screen, that framebuffer is fitted to
+    // the screen).
+    EmulatorConfig *config = getConfig();
+    extern int gWidth, gHeight;
+    if (!config->rotateVertical && config->width == FRAME_WIDTH && config->height == FRAME_HEIGHT)
+    {
+        config->width = gWidth = WINDOW_WIDTH;
+        config->height = gHeight = WINDOW_HEIGHT;
+    }
+#endif
     if (!getConfig()->rotateVertical)
         frameScaleSetRotation(-1);
     scaling = 1;

@@ -20,9 +20,7 @@
 #include <SDL3_image/SDL_image.h>
 #include <stdbool.h>
 #include <unistd.h>
-#ifdef __linux__
 #include "../input/trackball.h"
-#endif
 
 #include "blitStretching.h"
 #include "../config/config.h"
@@ -36,6 +34,9 @@
 #include "../resources/icon.h"
 #include "../log/log.h"
 #include "sdlCalls.h"
+#ifdef _WIN32
+#include "x11Bridge.h"
+#endif
 #include "../input/wiimoteEvdev.h"
 
 extern uint32_t gId;
@@ -475,18 +476,61 @@ void sdlQuit()
     exit(0);
 }
 
+#ifdef _WIN32
+// An SDL key as an X keysym (the keys a game's X keyboard has: Skycurser's).
+static unsigned long sdlKeyToKeysym(SDL_Keycode key)
+{
+    if (key >= 0x20 && key < 0x7f)
+        return (unsigned long)key;
+    if (key >= SDLK_F1 && key <= SDLK_F12)
+        return 0xffbe + (unsigned long)(key - SDLK_F1);
+    switch (key)
+    {
+    case SDLK_UP: return 0xff52;
+    case SDLK_DOWN: return 0xff54;
+    case SDLK_LEFT: return 0xff51;
+    case SDLK_RIGHT: return 0xff53;
+    case SDLK_RETURN: return 0xff0d;
+    case SDLK_ESCAPE: return 0xff1b;
+    case SDLK_BACKSPACE: return 0xff08;
+    case SDLK_TAB: return 0xff09;
+    case SDLK_LSHIFT: return 0xffe1;
+    case SDLK_RSHIFT: return 0xffe2;
+    case SDLK_LCTRL: return 0xffe3;
+    case SDLK_RCTRL: return 0xffe4;
+    case SDLK_LALT: return 0xffe9;
+    case SDLK_RALT: return 0xffea;
+    case SDLK_HOME: return 0xff50;
+    case SDLK_END: return 0xff57;
+    case SDLK_PAGEUP: return 0xff55;
+    case SDLK_PAGEDOWN: return 0xff56;
+    case SDLK_INSERT: return 0xff63;
+    case SDLK_DELETE: return 0xffff;
+    default: return 0;
+    }
+}
+#endif
+
 void pollEvents()
 {
     SDL_Event event;
-#ifdef __linux__
     trackballApplyCapture(g_SdlWindow);
-#endif
     while (SDL_PollEvent(&event))
     {
 #ifdef __linux__
         if (event.type == SDL_WIIMOTION_EVENT)
             processSdlEvent(&event);
-        // A trackball's motion and buttons (see input/trackball.h).
+#endif
+#ifdef _WIN32
+        // The window's keys as X key events, for the games reading them from
+        // X (on once one asks: graphics/x11Bridge.c).
+        if ((event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_KEY_UP) && !event.key.repeat)
+            x11KeyEvent(event.type == SDL_EVENT_KEY_DOWN, sdlKeyToKeysym(event.key.key),
+                        ((event.key.mod & SDL_KMOD_SHIFT) ? 1u : 0u) | ((event.key.mod & SDL_KMOD_CTRL) ? 4u : 0u) |
+                            ((event.key.mod & SDL_KMOD_ALT) ? 8u : 0u));
+#endif
+        // A trackball's motion and buttons (see input/trackball.h); on
+        // Windows too (Rockin' Bowl-O-Rama, Go Go Strike).
         if (event.type == SDL_EVENT_MOUSE_MOTION)
         {
             // Fractions of a count are kept for the next motion: a
@@ -499,7 +543,6 @@ void pollEvents()
         }
         else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_BUTTON_UP)
             trackballSetButton(event.button.button, event.button.down);
-#endif
         switch (event.type)
         {
             case SDL_EVENT_KEY_DOWN:

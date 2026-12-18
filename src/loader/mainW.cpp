@@ -74,7 +74,9 @@ LONG CALLBACK myVectoredHandler(PEXCEPTION_POINTERS ExceptionInfo)
         // The main ELF's own TLS block, %gs accesses (elfLoader/gsTls.cpp).
         if (GsTls::HandleFault(ctx))
             return EXCEPTION_CONTINUE_EXECUTION;
-        llFaultStack(exceptionCode, ctx->Eip, ctx->Esp);
+        // (not the port accesses emulated below: expected, and many)
+        if (exceptionCode == EXCEPTION_ACCESS_VIOLATION)
+            llFaultStack(exceptionCode, ctx->Eip, ctx->Esp);
         // A call through a null pointer: where it came from.
         if (ctx->Eip == 0 && !IsBadReadPtr((void *)(uintptr_t)ctx->Esp, 4))
         {
@@ -86,6 +88,16 @@ LONG CALLBACK myVectoredHandler(PEXCEPTION_POINTERS ExceptionInfo)
                 GetModuleFileNameA(module, name, sizeof(name));
             fprintf(stderr, "Call to address 0 from %#lx (%s+%#lx)\n", (unsigned long)from, name,
                     (unsigned long)(from - (uint32_t)(uintptr_t)module));
+            if (getenv("LL_FAULT_STACK") && !IsBadReadPtr((void *)(uintptr_t)(from - 24), 32))
+            {
+                fprintf(stderr, "  code before it:");
+                for (int i = -24; i < 8; i++)
+                    fprintf(stderr, " %02x", ((uint8_t *)(uintptr_t)from)[i]);
+                fprintf(stderr, "\n  stack:");
+                for (int i = 0; i < 16 && !IsBadReadPtr((void *)(uintptr_t)(ctx->Esp + 4 * i), 4); i++)
+                    fprintf(stderr, " %08x", ((uint32_t *)(uintptr_t)ctx->Esp)[i]);
+                fprintf(stderr, "\n");
+            }
             fflush(stderr);
         }
         uint8_t* pint = (uint8_t*)ctx->Eip;
@@ -119,6 +131,39 @@ LONG CALLBACK myVectoredHandler(PEXCEPTION_POINTERS ExceptionInfo)
                     ctx->Eax |= 0xff;
                     ctx->Eip += 1;
                     return EXCEPTION_CONTINUE_EXECUTION;
+                // The dword and immediate forms (Orange County Choppers
+                // Pinball's fan monitor scans the PCI configuration ports,
+                // 0xcf8/0xcfc, for an SMBus controller): none there.
+                case 0xED: // in (%dx),%eax
+                    ctx->Eax = 0xffffffff;
+                    ctx->Eip += 1;
+                    return EXCEPTION_CONTINUE_EXECUTION;
+                case 0xE4: // in $imm,%al
+                    ctx->Eax |= 0xff;
+                    ctx->Eip += 2;
+                    return EXCEPTION_CONTINUE_EXECUTION;
+                case 0xE5: // in $imm,%eax
+                    ctx->Eax = 0xffffffff;
+                    ctx->Eip += 2;
+                    return EXCEPTION_CONTINUE_EXECUTION;
+                case 0x66: // operand-size prefix: the word forms
+                    switch (pint[1]) {
+                    case 0xED: // in (%dx),%ax
+                        ctx->Eax |= 0xffff;
+                        ctx->Eip += 2;
+                        return EXCEPTION_CONTINUE_EXECUTION;
+                    case 0xEF: // out %ax,(%dx)
+                        ctx->Eip += 2;
+                        return EXCEPTION_CONTINUE_EXECUTION;
+                    case 0xE5: // in $imm,%ax
+                        ctx->Eax |= 0xffff;
+                        ctx->Eip += 3;
+                        return EXCEPTION_CONTINUE_EXECUTION;
+                    case 0xE7: // out %ax,$imm
+                        ctx->Eip += 3;
+                        return EXCEPTION_CONTINUE_EXECUTION;
+                    }
+                    break;
                 }
             }
         }

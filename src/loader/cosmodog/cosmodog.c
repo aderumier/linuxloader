@@ -8,7 +8,17 @@
 // writes are the game directory's env/ (as TeknoParrot's dumps have it), its
 // commands and mounts do nothing.
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <direct.h>
+#ifndef PATH_MAX
+#define PATH_MAX 260
+#endif
+#define mkdir(path, mode) _mkdir(path)
+#else
 #include <dlfcn.h>
+#endif
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -58,12 +68,41 @@ static const char *const systemFiles[] = {
     "/etc/asound.state", "/etc/modprobe.conf", "/etc/modules.autoload.d", "/etc/ndiswrapper", NULL,
 };
 
+#ifdef _WIN32
+// Windows has no /proc/meminfo: the game sizes its RAM disk from MemTotal
+// ("insufficient RAM to create RAM disk" without it). The host's, in env/.
+static const char *procMeminfo(char *buf, size_t size)
+{
+    static int written;
+
+    snprintf(buf, size, "%s/env/proc-meminfo", gameDir);
+    if (!written)
+    {
+        MEMORYSTATUSEX mem = {.dwLength = sizeof(mem)};
+        FILE *f;
+
+        if (GlobalMemoryStatusEx(&mem) && (f = fopen(buf, "wb")))
+        {
+            fprintf(f, "MemTotal:       %llu kB\nMemFree:        %llu kB\n", mem.ullTotalPhys / 1024,
+                    mem.ullAvailPhys / 1024);
+            fclose(f);
+        }
+        written = 1;
+    }
+    return buf;
+}
+#endif
+
 const char *cosmodogRedirectPath(const char *path, char *buf, size_t size)
 {
     const CosmodogGame *g = cosmodogCurrentGame();
 
     if (!g || !path || !gameDir[0])
         return path;
+#ifdef _WIN32
+    if (!strcmp(path, "/proc/meminfo"))
+        return procMeminfo(buf, size);
+#endif
     if (underDir(path, g->rootPath))
     {
         snprintf(buf, size, "%s%s", gameDir, path + strlen(g->rootPath));
@@ -112,7 +151,11 @@ __attribute__((force_align_arg_pointer)) static FILE *gamePopen(const char *comm
     const char *output = "\n";
 
     if (mode && mode[0] == 'w')
+#ifdef _WIN32
+        return fopen("nul", "w");
+#else
         return fopen("/dev/null", "w");
+#endif
     if (command)
     {
         printf("Cosmodog: not run: %s\n", command);
@@ -120,7 +163,21 @@ __attribute__((force_align_arg_pointer)) static FILE *gamePopen(const char *comm
             if (!strncmp(command, outputs[i].command, strlen(outputs[i].command)))
                 output = outputs[i].output;
     }
+#ifdef _WIN32
+    // (no fmemopen: the text in a temporary file, removed once closed)
+    {
+        char dir[MAX_PATH], path[MAX_PATH];
+        FILE *f;
+
+        if (!GetTempPathA(sizeof(dir), dir) || !GetTempFileNameA(dir, "cdg", 0, path) || !(f = fopen(path, "w+bD")))
+            return NULL;
+        fputs(output, f);
+        rewind(f);
+        return f;
+    }
+#else
     return fmemopen((void *)output, strlen(output), "r");
+#endif
 }
 
 __attribute__((force_align_arg_pointer)) static int gamePclose(FILE *stream)
@@ -246,8 +303,12 @@ int cosmodogInit(void)
     if (!realPcmOpen)
         log_warn("Cosmodog: no snd_pcm_open import");
     // (the swap the game's import reaches is the loader's glut bridge's)
+#ifndef _WIN32
     if (getenv("COSMODOG_SHOT") && hookExecutableImport("glutSwapBuffers", (void *)swapBuffers))
         *(void **)&realSwapBuffers = dlsym(RTLD_DEFAULT, "glutSwapBuffers");
+#else
+    (void)swapBuffers;
+#endif
     detourFunction(g->dataValid, dataValid);
     cosmodogIoInstall(g);
     return 0;

@@ -20,6 +20,8 @@ extern "C" void llProfileModule(const char *path, uint32_t base, uint32_t size);
 #include <winnt.h>
 #include <psapi.h>
 
+extern "C" int isCecropiaGame(void); // cecropia/cecropia.c
+
 namespace GsTls
 {
     void SetMainTls(uint32_t memsz, uint32_t align, const uint8_t *image, uint32_t filesz);
@@ -534,6 +536,8 @@ bool ElfLoader::LoadDependencies()
 
         SymbolResolver::GetInstance().RegisterLibrary("libopenal.so.0", "openal32.dll");
         SymbolResolver::GetInstance().RegisterLibrary("libopenal.so.1", "openal32.dll");
+        // America's Army's (it loads it by that name): OpenAL Soft.
+        SymbolResolver::GetInstance().RegisterLibrary("openal.so", "openal32.dll");
         SymbolResolver::GetInstance().RegisterLibrary("libCg.so", "Cg.dll");
         SymbolResolver::GetInstance().RegisterLibrary("libCgGL.so", "CgGL.dll");
 
@@ -541,6 +545,14 @@ bool ElfLoader::LoadDependencies()
 
         SymbolResolver::GetInstance().RegisterLibrary("libc.so", "INTERNAL");
         SymbolResolver::GetInstance().RegisterLibrary("libc.so.6", "INTERNAL");
+        // uClibc's (The Act's executable): the same C library bridge. Only
+        // there: the IGS uClibc games (EZ Touch, PM Kids...) load their own
+        // lib/libc.so.0, whose __uClibc_start_main the bridge has not.
+        if (isCecropiaGame())
+        {
+            SymbolResolver::GetInstance().RegisterLibrary("libc.so.0", "INTERNAL");
+            SymbolResolver::GetInstance().RegisterLibrary("libm.so.0", "INTERNAL");
+        }
 
         SymbolResolver::GetInstance().RegisterLibrary("libpthread.so", "INTERNAL");
         SymbolResolver::GetInstance().RegisterLibrary("libpthread.so.0", "INTERNAL");

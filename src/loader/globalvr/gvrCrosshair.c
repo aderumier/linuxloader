@@ -8,7 +8,9 @@
 // The light gun border ([Display] BORDER_ENABLED) goes around the same
 // picture, after the crosshairs.
 
+#ifndef _WIN32
 #include <dlfcn.h>
+#endif
 #include <math.h>
 #include <stdio.h>
 
@@ -76,11 +78,20 @@ static int loadGl(void)
 
     if (loaded)
         return loaded;
+#ifdef _WIN32
+    // The driver's (the game's window is its SDL DLL's, in this process).
+    extern GLADapiproc gladGlLoader(const char *);
+    void *(*getProcAddress)(const char *) = (void *(*)(const char *))gladGlLoader;
+    loaded = 1;
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++)
+        if (!(slots[i] = getProcAddress(names[i])))
+#else
     void *libGl = dlopen("libGL.so.1", RTLD_NOW | RTLD_NOLOAD);
     void *(*getProcAddress)(const char *) = libGl ? (void *(*)(const char *))dlsym(libGl, "glXGetProcAddressARB") : NULL;
     loaded = 1;
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++)
         if (!libGl || !(slots[i] = dlsym(libGl, names[i])))
+#endif
         {
             fprintf(stderr, "Global VR: crosshairs: no %s in libGL\n", names[i]);
             loaded = -1;
@@ -206,8 +217,13 @@ static void drawBorder(void)
 
     if (!loaded)
     {
+#ifdef _WIN32
+        extern GLADapiproc gladGlLoader(const char *);
+        GLADloadfunc getProcAddress = (GLADloadfunc)gladGlLoader;
+#else
         void *libGl = dlopen("libGL.so.1", RTLD_NOW | RTLD_NOLOAD);
         GLADloadfunc getProcAddress = libGl ? (GLADloadfunc)dlsym(libGl, "glXGetProcAddressARB") : NULL;
+#endif
         loaded = getProcAddress && gladLoadGL(getProcAddress) ? 1 : -1;
         if (loaded < 0)
             fprintf(stderr, "Global VR: cannot load the GL entry points, no gun border\n");

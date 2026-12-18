@@ -42,6 +42,9 @@ extern "C"
     double bridge__strtod_l(const char *n, char **e, _locale_t loc);
     float bridge__strtof_internal(const char *n, char **e, int g);
     long double bridge__strtold_internal(const char *n, char **e, int g);
+    long double bridge__strtold_l(const char *n, char **e, void *loc);
+    long long bridge__strtoll_l(const char *n, char **e, int b, void *loc);
+    unsigned long long bridge__strtoull_l(const char *n, char **e, int b, void *loc);
     long long __strtoll_internal(const char *n, char **e, int b, int g);
 
     const unsigned short **__ctype_b_loc(void);

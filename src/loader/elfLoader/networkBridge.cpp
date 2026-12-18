@@ -388,6 +388,8 @@ extern "C" int bridgeIsSocket(int fd)
 // screen's port (a socket pair, igsA27.c) non-blocking.
 static volatile LONG socketNonBlocking[4096 / 32];
 
+extern "C" long long bridgeAlarmLeftMs(void); // (rtBridge.cpp)
+
 extern "C" int bridgeSocketFcntl(int fd, int cmd, long arg)
 {
     const int linuxGetFl = 3, linuxSetFl = 4, linuxNonBlock = 04000, linuxReadWrite = 2;
@@ -501,6 +503,44 @@ extern "C" int bridgeConnect(SOCKET s, const struct sockaddr *name, int namelen)
     s = bridgeSocketHandle(gameFd);
     (void)gameFd;
     log_info(">>> connect called: socket=%lld", (long long)s);
+    // A blocking connect under an ITIMER_REAL alarm (Puck Off's link to its
+    // peers times out that way): on Linux the alarm's SIGALRM interrupts it
+    // (EINTR); Windows sends none, and a peer that is not there kept the game
+    // waiting. The connection is made without blocking, given until then.
+    unsigned slot = (unsigned)gameFd % 4096;
+    long long alarmMs = (socketNonBlocking[slot / 32] >> (slot % 32) & 1) ? -1 : bridgeAlarmLeftMs();
+    if (alarmMs >= 0)
+    {
+        u_long on = 1, off = 0;
+        ioctlsocket(s, FIONBIO, &on);
+        int ret = connect(s, name, namelen);
+        int error = ret == SOCKET_ERROR ? WSAGetLastError() : 0;
+        if (ret == SOCKET_ERROR && error == WSAEWOULDBLOCK)
+        {
+            fd_set writable, failed;
+            FD_ZERO(&writable);
+            FD_ZERO(&failed);
+            FD_SET(s, &writable);
+            FD_SET(s, &failed);
+            struct timeval tv = {(long)(alarmMs / 1000), (long)(alarmMs % 1000) * 1000};
+            int ready = select(0, NULL, &writable, &failed, &tv);
+            if (ready > 0 && FD_ISSET(s, &writable))
+                ret = 0;
+            else if (ready > 0)
+            {
+                int soError = 0, len = sizeof(soError);
+                getsockopt(s, SOL_SOCKET, SO_ERROR, (char *)&soError, &len);
+                error = soError ? soError : WSAECONNREFUSED;
+            }
+            else
+                error = WSAEINTR; // the alarm's time
+        }
+        ioctlsocket(s, FIONBIO, &off);
+        if (ret == SOCKET_ERROR)
+            errno = error == WSAEINTR ? 4 /* EINTR */ : mapWSAErrorToErrno(error);
+        log_info(">>> connect EXIT (alarm %lld ms): returning %d (WSAError=%d)", alarmMs, ret, ret < 0 ? error : 0);
+        return ret;
+    }
     int ret = connect(s, name, namelen);
     if (ret == SOCKET_ERROR)
     {

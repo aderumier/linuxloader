@@ -32,9 +32,7 @@
 #include "namco/namcoEs1.h"
 #include "namco/namcoN2.h"
 #endif
-#if defined(__linux__)
 #include "globalvr/gvr.h"
-#endif
 #include "teamplay/teamplay.h"
 
 #if defined(__linux__)
@@ -53,6 +51,19 @@ extern char *configFolder;
 
 #ifdef __linux__
 Controllers controllers = {0};
+#endif
+
+#ifdef _WIN32
+// The board's and the game's short waits (a millisecond or less) at their
+// length, not at Windows' 15.6 ms tick: the timer at 1 ms, the game's usleep
+// on a high resolution timer (IGS; the arcade PC systems: OCC Pinball ran at
+// 3 fps on real Windows without, Wine's sleeps being precise).
+static void preciseSleeps(void)
+{
+    extern int llPreciseSleeps;
+    timeBeginPeriod(1);
+    llPreciseSleeps = 1;
+}
 #endif
 
 void initMain(char *configPath, char *controlsPath)
@@ -129,17 +140,112 @@ void initMain(char *configPath, char *controlsPath)
         printf("  GAME ID:     %s\n", getGameId());
         initJVS();
         desktopStartQuitWatch();
-        // The board's and the game's short waits (a millisecond or less) at
-        // their length, not at Windows' 15.6 ms tick: the timer at 1 ms, the
-        // game's usleep on a high resolution timer.
-        {
-            extern int llPreciseSleeps;
-            timeBeginPeriod(1);
-            llPreciseSleeps = 1;
-        }
+        preciseSleeps();
         if (MH_Initialize() != MH_OK || igsInit() != 0 || MH_EnableHook(MH_ALL_HOOKS) != MH_OK)
         {
             log_error("IGS: cannot install the cabinet's hardware");
+            exit(1);
+        }
+        printf("\n");
+        return;
+    }
+
+    // Paokai games (Go Go Strike) keep their own window (Allegro's X11 one,
+    // the loader's X11 bridge's), none of the Lindbergh hardware, as on
+    // Linux: their I/O card and trackball are the loader's (see
+    // paokai/paokaiIo.c).
+    if (isPaokaiGame())
+    {
+        printf("\nLinux Loader\nBy the Linux Loader Development Team 2026\n\n");
+        printf("  GAME:        %s\n", getGameName());
+        printf("  GAME ID:     %s\n", getGameId());
+        initJVS();
+        desktopStartQuitWatch();
+        preciseSleeps();
+        if (MH_Initialize() != MH_OK || paokaiInit() != 0 || MH_EnableHook(MH_ALL_HOOKS) != MH_OK)
+        {
+            log_error("Paokai: cannot install the cabinet's hardware");
+            exit(1);
+        }
+        printf("\n");
+        return;
+    }
+
+    // Global VR games with their own window (America's Army: its SDL 1.2's,
+    // the Windows DLL's), none of the Lindbergh hardware, as on Linux: their
+    // I/O daemon is the loader's (see globalvr/gvrLink.c). Puck Off takes
+    // the Lindbergh path below.
+    if (isGvrGame() && gvrCurrentGame()->ownWindow)
+    {
+        printf("\nLinux Loader\nBy the Linux Loader Development Team 2026\n\n");
+        printf("  GAME:        %s\n", getGameName());
+        printf("  GAME ID:     %s\n", getGameId());
+        initJVS();
+        desktopStartQuitWatch();
+        preciseSleeps();
+        if (gvrInit() != 0)
+            exit(1);
+        printf("\n");
+        return;
+    }
+
+    // Cecropia games (The Act) keep their own window (their SDL 1.2's, the
+    // Windows DLL's), none of the Lindbergh hardware, as on Linux: their
+    // security board is answered, their buttons are the loader's (see
+    // cecropia/cecropia.c).
+    if (isCecropiaGame())
+    {
+        printf("\nLinux Loader\nBy the Linux Loader Development Team 2026\n\n");
+        printf("  GAME:        %s\n", getGameName());
+        printf("  GAME ID:     %s\n", getGameId());
+        initJVS();
+        desktopStartQuitWatch();
+        preciseSleeps();
+        if (MH_Initialize() != MH_OK || cecropiaInit() != 0 || MH_EnableHook(MH_ALL_HOOKS) != MH_OK)
+        {
+            log_error("The Act: cannot install the cabinet's hardware");
+            exit(1);
+        }
+        printf("\n");
+        return;
+    }
+
+    // Byoyoyo games (Skycurser) keep their own window (GameMaker's X11 one,
+    // the loader's X11 bridge's), none of the Lindbergh hardware, as on
+    // Linux: the loader's input becomes their keys (see
+    // byoyoyo/byoyoyoInput.c).
+    if (isByoyoyoGame())
+    {
+        printf("\nLinux Loader\nBy the Linux Loader Development Team 2026\n\n");
+        printf("  GAME:        %s\n", getGameName());
+        printf("  GAME ID:     %s\n", getGameId());
+        initJVS();
+        desktopStartQuitWatch();
+        preciseSleeps();
+        if (byoyoyoInit() != 0)
+        {
+            log_error("Byoyoyo: cannot install the cabinet's controls");
+            exit(1);
+        }
+        printf("\n");
+        return;
+    }
+
+    // IT games (Orange County Choppers Pinball) keep their own X window (the
+    // loader's X11 bridge's), none of the Lindbergh hardware, as on Linux:
+    // their I/O board and dongle are the loader's (see itech/itechIo.c),
+    // their functions detoured (MinHook).
+    if (isItechGame())
+    {
+        printf("\nLinux Loader\nBy the Linux Loader Development Team 2026\n\n");
+        printf("  GAME:        %s\n", getGameName());
+        printf("  GAME ID:     %s\n", getGameId());
+        initJVS();
+        desktopStartQuitWatch();
+        preciseSleeps();
+        if (MH_Initialize() != MH_OK || itechInit() != 0 || MH_EnableHook(MH_ALL_HOOKS) != MH_OK)
+        {
+            log_error("IT: cannot install the cabinet's hardware");
             exit(1);
         }
         printf("\n");
@@ -472,14 +578,12 @@ void initMain(char *configPath, char *controlsPath)
     // teamplay/teamplay.c).
     if (isTeamplayGame() && teamplayInit() != 0)
         exit(1);
-#ifdef __linux__
     // Global VR games too (see globalvr/gvr.c).
     if (isGvrGame() && gvrInit() != 0)
         exit(1);
     // Cosmodog games too (see cosmodog/cosmodog.c).
     if (isCosmodogGame() && cosmodogInit() != 0)
         exit(1);
-#endif
     // Gaelco games too (see gaelco/gaelco.c).
     if (isGaelcoGame() && gaelcoInit() != 0)
         exit(1);

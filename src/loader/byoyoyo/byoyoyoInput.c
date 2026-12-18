@@ -17,15 +17,22 @@
 //   or left stick the joystick, A the shotgun, B the katana, X the switch,
 //   Start start, Back coin, R3 (player 1's) the operator's menu.
 
+#ifdef _WIN32
+#include "byoyoyoWin.h"
+#include "../graphics/x11Bridge.h"
+#else
 #include <dlfcn.h>
+#endif
 #include <pthread.h>
 #include <stdint.h>
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
 #include <SDL3/SDL_gamepad.h>
+#ifndef _WIN32
 #include <X11/Xlib.h>
 #include <X11/keysym.h>
+#endif
 
 #include "byoyoyo.h"
 #include "../common/desktopInput.h"
@@ -208,6 +215,7 @@ static void *inputThread(void *arg)
             gamepadKeys(held);
         // The keymap can change after the start (Xwayland takes the
         // desktop's layout late): MappingNotify comes to every client.
+#ifndef _WIN32
         while (x.pending(display))
         {
             XEvent ev;
@@ -215,6 +223,7 @@ static void *inputThread(void *arg)
             if (ev.type == MappingNotify)
                 x.refreshKeyboardMapping(&ev.xmapping);
         }
+#endif
         if (!window)
             continue;
         for (int i = 0; i < KEY_COUNT; i++)
@@ -260,6 +269,11 @@ void byoyoyoInputInstall(void)
         log_warn("Byoyoyo: no libX11, no controls but the keyboard");
         return;
     }
+#ifdef _WIN32
+    // The window's own keyboard reaches the runner through the bridge's key
+    // queue too (the one display: no events of the game's read here).
+    x11KeyEventsEnable();
+#endif
     if (getConfig()->inputMode != 2)
         desktopGamepadEnableTwoPlayers();
     if (pthread_create(&thread, NULL, inputThread, NULL) == 0)

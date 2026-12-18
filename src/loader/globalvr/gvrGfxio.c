@@ -92,7 +92,11 @@ int gvrGfxioOpen(int (*realOpen)(const char *, int, ...))
     pthread_mutex_lock(&lock);
     trace = getenv("GVR_GFXIO_TRACE") != NULL;
     if (gfxioFd < 0)
+#ifdef _WIN32
+        gfxioFd = realOpen("NUL", O_RDWR); // (the C runtime's open)
+#else
         gfxioFd = realOpen("/dev/null", O_RDWR);
+#endif
     pthread_mutex_unlock(&lock);
     // The trackball is the mouse: kept in the window.
     trackballRequestCapture();

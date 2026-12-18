@@ -57,6 +57,9 @@ namespace GccBridge
         MAP("strtof", bridge__strtof_internal);
         MAP("__strtoll_internal", __strtoll_internal);
         MAP("__strtold_internal", bridge__strtold_internal);
+        MAP("__strtold_l", bridge__strtold_l);
+        MAP("__strtoll_l", bridge__strtoll_l);
+        MAP("__strtoull_l", bridge__strtoull_l);
 
         MAP("__assert_fail", __assert_fail);
         MAP("__errno_location", __errno_location);
@@ -163,6 +166,26 @@ namespace GccBridge
         long double bridge__strtold_internal(const char *n, char **e, int g)
         {
             return strtold(n, e);
+        }
+
+        // The rest of glibc's locale-taking conversions (libstdc++.so.5's
+        // num_get, Orange County Choppers Pinball): the C locale's.
+        long double bridge__strtold_l(const char *n, char **e, void *loc)
+        {
+            (void)loc;
+            return strtold(n, e);
+        }
+
+        long long bridge__strtoll_l(const char *n, char **e, int b, void *loc)
+        {
+            (void)loc;
+            return strtoll(n, e, b);
+        }
+
+        unsigned long long bridge__strtoull_l(const char *n, char **e, int b, void *loc)
+        {
+            (void)loc;
+            return strtoull(n, e, b);
         }
 
         const unsigned short **__ctype_b_loc(void)

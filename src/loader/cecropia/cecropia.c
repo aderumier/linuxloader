@@ -3,6 +3,15 @@
 
 #include <dirent.h>
 #include <limits.h>
+#ifdef _WIN32
+#include <direct.h>
+#include <stdint.h>
+#ifndef PATH_MAX
+#define PATH_MAX 260
+#endif
+#define mkdir(path, mode) _mkdir(path)
+#define realpath(path, resolved) _fullpath(resolved, path, PATH_MAX)
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -66,6 +75,28 @@ static int findRelease(char *out, size_t size)
     snprintf(out, size, "%s/current", gameDir);
     if (stat(out, &st) == 0 && S_ISDIR(st.st_mode))
         return 1;
+#ifdef _WIN32
+    // (no scandir: the last release* name, in byte order)
+    DIR *dir = opendir(gameDir);
+    struct dirent *entry;
+    char last[PATH_MAX] = "";
+    (void)names;
+    (void)n;
+    if (!dir)
+        return 0;
+    while ((entry = readdir(dir)))
+    {
+        if (strncmp(entry->d_name, "release", 7) || strcmp(entry->d_name, last) <= 0)
+            continue;
+        snprintf(out, size, "%s/%s", gameDir, entry->d_name);
+        if (stat(out, &st) == 0 && S_ISDIR(st.st_mode))
+            snprintf(last, sizeof(last), "%s", entry->d_name);
+    }
+    closedir(dir);
+    if (last[0])
+        snprintf(out, size, "%s/%s", gameDir, last);
+    return last[0] != 0;
+#else
     if ((n = scandir(gameDir, &names, NULL, alphasort)) < 0)
         return 0;
     for (int i = n - 1; i >= 0; i--)
@@ -79,6 +110,7 @@ static int findRelease(char *out, size_t size)
     }
     free(names);
     return found;
+#endif
 }
 
 // The GIB board: there, answering its challenges. Its serial port is never
@@ -112,9 +144,16 @@ __attribute__((force_align_arg_pointer)) static void *movieCtor(void *movie, con
 {
     char cwd[PATH_MAX], full[PATH_MAX * 2];
 
+#ifdef _WIN32
+    // (a drive letter is a protocol name to its ffmpeg: "file:" first)
+    if (path && path[0] != '/' && strncmp(path, "file:", 5) && getcwd(cwd, sizeof(cwd)) &&
+        snprintf(full, sizeof(full), "file:%s/%s", cwd, path) < (int)sizeof(full))
+        path = full;
+#else
     if (path && path[0] != '/' && getcwd(cwd, sizeof(cwd)) &&
         snprintf(full, sizeof(full), "%s/%s", cwd, path) < (int)sizeof(full))
         path = full;
+#endif
     return realMovieCtor(movie, path, flag);
 }
 

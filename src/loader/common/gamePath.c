@@ -10,13 +10,13 @@
 
 #include "gamePath.h"
 #include "../teamplay/teamplay.h"
-// Compiled on both hosts (see the ports): only Global VR, Cecropia, Cosmodog,
-// Paokai and IT are Linux-only.
+// Compiled on both hosts (see the ports).
 #include "../rawthrills/rawthrills.h"
 #include "../namco/namcoEs1.h"
 #include "../namco/namcoN2.h"
 #include "../roxor/roxor.h"
 #include "../igs/igs.h"
+#include "../globalvr/gvr.h"
 #ifdef __linux__
 #include <dirent.h>
 #include <dlfcn.h>
@@ -24,18 +24,17 @@
 #include <stdint.h>
 #include <string.h>
 #include "ossDsp.h"
-#include "../globalvr/gvr.h"
+#endif
 #include "../cecropia/cecropia.h"
-#include "../cosmodog/cosmodog.h"
 #include "../paokai/paokai.h"
 #include "../itech/itech.h"
-#endif
 #include "../gaelco/gaelco.h"
+#include "../cosmodog/cosmodog.h"
 
 // The running game's cabinet paths mapped to their host location, by its
 // system (Raw Thrills, Namco ES1 and N2, Teamplay, Global VR, Roxor, Cecropia,
-// IGS, Cosmodog): path, or buf holding the mapped one. The systems compiled in on the host's: Linux,
-// all of them; Windows, Teamplay, IGS and Gaelco (see the families' ports).
+// IGS, Cosmodog, IT, Paokai, Gaelco): path, or buf holding the mapped one.
+// Every system is compiled in on both hosts (see the families' ports).
 const char *gameRedirectPath(const char *path, char *buf, size_t size)
 {
     if (!path)
@@ -46,18 +45,16 @@ const char *gameRedirectPath(const char *path, char *buf, size_t size)
         return teamplayRedirectPath(path, buf, size);
     if (isIgsGame())
         return igsRedirectPath(path, buf, size);
-#ifdef __linux__
     if (isGvrGame())
         return gvrRedirectPath(path, buf, size);
     if (isCecropiaGame())
         return cecropiaRedirectPath(path, buf, size);
-    if (isCosmodogGame())
-        return cosmodogRedirectPath(path, buf, size);
     if (isPaokaiGame())
         return paokaiRedirectPath(path, buf, size);
     if (isItechGame())
         return itechRedirectPath(path, buf, size);
-#endif
+    if (isCosmodogGame())
+        return cosmodogRedirectPath(path, buf, size);
     if (isGaelcoGame())
         return gaelcoRedirectPath(path, buf, size);
     if (isRoxorGame())

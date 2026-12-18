@@ -88,6 +88,9 @@ int llPreciseSleeps;
 extern "C" int namcoEs1DropCommand(const char *command);
 extern "C" int namcoN2Command(const char *command, int *status);
 
+// (rtBridge.cpp: on its ITIMER_REAL timer)
+extern "C" unsigned int bridgeAlarm(unsigned int seconds);
+extern "C" int bridgeSigsuspend(const void *mask);
 // sigaltstack: accepted, the old one none (the signals the loader delivers
 // run on the thread's own stack; Mono sets one up for its stack overflows)
 static int bridgeSigaltstack(const void *stack, void *old)
@@ -237,6 +240,9 @@ namespace LibcBridge
         // gettext
         MAP("gettext", bridgeGettext);
         MAP("dgettext", bridgeDgettext);
+        MAP("dcgettext", bridgeDcgettext);
+        MAP("bindtextdomain", bridgeBindtextdomain);
+        MAP("textdomain", bridgeTextdomain);
 
         // Stubs
         MAP("sysctl", bridgeSysctl);
@@ -245,6 +251,9 @@ namespace LibcBridge
         MAP("setrlimit", bridgeSetrlimit);
         MAP("getpwuid", bridgeGetpwuid);
         MAP("getpwnam", bridgeGetpwnam);
+        MAP("getpwent", bridgeGetpwent);
+        MAP("setpwent", bridgeSetpwent);
+        MAP("getegid", bridgeGeteuid); // (root's, 0)
         MAP("getgrnam", bridgeGetgrnam);
         MAP("getgrgid", bridgeGetgrgid);
         MAP("endpwent", bridgeEndpwent);
@@ -317,7 +326,8 @@ namespace LibcBridge
         MAP("sigemptyset", bridgeSigemptyset);
         MAP("sigaction", bridgeSigaction);
         MAP("setrlimit", bridgeStubSuccess);
-        MAP("alarm", bridgeStubSuccess);
+        MAP("alarm", bridgeAlarm);
+        MAP("sigsuspend", bridgeSigsuspend);
         MAP("sigaltstack", bridgeSigaltstack);
         MAP("qsort", bridgeQsort);
         MAP("poll", bridgePoll);
@@ -891,6 +901,29 @@ namespace LibcBridge
     char *bridgeDgettext(const char *domainname, const char *msgid)
     {
         return const_cast<char *>(msgid);
+    }
+
+    // No catalogs (libstdc++.so.5's messages): the message itself, the
+    // domain kept.
+    char *bridgeDcgettext(const char *domainname, const char *msgid, int category)
+    {
+        (void)domainname;
+        (void)category;
+        return (char *)msgid;
+    }
+
+    char *bridgeBindtextdomain(const char *domainname, const char *dirname)
+    {
+        (void)domainname;
+        return (char *)(dirname ? dirname : "/usr/share/locale");
+    }
+
+    char *bridgeTextdomain(const char *domainname)
+    {
+        static char domain[64] = "messages";
+        if (domainname && *domainname)
+            snprintf(domain, sizeof(domain), "%s", domainname);
+        return domain;
     }
 
     int bridgePrintf(const char *format, ...)
@@ -1684,6 +1717,19 @@ namespace LibcBridge
         return &g_passwd;
     }
 
+    // The user list (Allegro's home lookup): the one user, once.
+    static int pwentDone;
+
+    struct passwd *bridgeGetpwent(void)
+    {
+        return pwentDone++ ? NULL : &g_passwd;
+    }
+
+    void bridgeSetpwent(void)
+    {
+        pwentDone = 0;
+    }
+
     // The cabinet's group (glibc's struct group, i386's layout's).
     struct group
     {
@@ -2087,6 +2133,23 @@ namespace LibcBridge
         return 0;
     }
 
+    // The actions of the signals Windows has not, kept (see bridgeSigaction).
+    static struct linux_sigaction *keptSignalActions(void)
+    {
+        static struct linux_sigaction kept[65];
+        return kept;
+    }
+
+    // Such a signal's handler, NULL if none (SIG_DFL, SIG_IGN): rtBridge.cpp's
+    // sigsuspend runs SIGALRM's when the alarm is due.
+    extern "C" void *bridgeKeptSignalHandler(int signum)
+    {
+        if (signum <= 0 || signum > 64)
+            return NULL;
+        void *h = (void *)keptSignalActions()[signum].sa_handler;
+        return (uintptr_t)h > 1 && (intptr_t)h != -1 ? h : NULL;
+    }
+
     int bridgeSigaction(int signum, const struct linux_sigaction *act, struct linux_sigaction *oldact)
     {
         log_debug("sigaction(%d) called", signum);
@@ -2116,8 +2179,25 @@ namespace LibcBridge
                 win_sig = SIGSEGV;
                 break;
             default:
-                log_info("sigaction: unsupported signal %d", signum);
-                return -1;
+            {
+                // A signal Windows has not (SIGALRM, SIGPIPE, SIGUSR1...):
+                // its action kept and given back, never delivered, as
+                // Linux accepts it (Puck Off's connect worker gave up on a
+                // refused SIGALRM; the bridge's connect stands in for its
+                // timeout). SIGKILL and SIGSTOP are refused, as on Linux.
+                struct linux_sigaction *kept = keptSignalActions();
+                if (signum <= 0 || signum > 64 || ((signum == 9 || signum == 19) && act))
+                {
+                    errno = 22; // EINVAL
+                    return -1;
+                }
+                if (oldact)
+                    *oldact = kept[signum];
+                if (act)
+                    kept[signum] = *act;
+                log_info("sigaction: signal %d kept, not delivered", signum);
+                return 0;
+            }
         }
 
         void (*old_handler)(int) = SIG_DFL;

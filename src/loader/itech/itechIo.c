@@ -33,7 +33,18 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#ifdef _WIN32
+#include "itechWin.h"
+#define open64 itechGameOpen
+#define ioctl itechGameIoctl
+#define read itechGameRead
+#define write itechGameWrite
+#define close itechGameClose
+#undef O_RDWR
+#define O_RDWR ITECH_LINUX_O_RDWR
+#else
 #include <sys/ioctl.h>
+#endif
 #include <time.h>
 #include <unistd.h>
 #include <SDL3/SDL_gamepad.h>

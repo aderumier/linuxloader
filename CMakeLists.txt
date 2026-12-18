@@ -361,6 +361,12 @@ elseif(WIN32 OR MINGW OR CMAKE_C_COMPILER MATCHES "mingw")
         src/loader/redirections/*.c
         src/loader/teamplay/*.c
         src/loader/roxor/*.c
+        src/loader/cosmodog/*.c
+        src/loader/itech/*.c
+        src/loader/paokai/*.c
+        src/loader/byoyoyo/*.c
+        src/loader/cecropia/*.c
+        src/loader/globalvr/*.c
         src/loader/rawthrills/*.c
         src/loader/namco/*.c
         src/loader/gaelco/*.c

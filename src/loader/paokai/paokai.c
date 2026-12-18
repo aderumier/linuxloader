@@ -5,7 +5,12 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#ifndef _WIN32
 #include <sys/mman.h>
+#else
+#include <io.h>
+#define ftruncate(fd, size) _chsize(fd, size)
+#endif
 #include <unistd.h>
 
 #include "paokai.h"
@@ -64,6 +69,7 @@ __attribute__((force_align_arg_pointer)) static int gameSystem(const char *comma
     return 0;
 }
 
+#ifndef _WIN32
 // The game takes a mapping below 0 as a failure (an int): its kernel's
 // mappings were all below 2 GiB, a 32-bit process's on a 64-bit kernel are
 // near 4 GiB. Its mappings (the SRAM's) are placed in its own first 2 GiB.
@@ -84,6 +90,7 @@ __attribute__((force_align_arg_pointer)) static void *gameMmap(void *addr, size_
     log_warn("Paokai: no mapping below 2 GiB");
     return mmap(addr, length, prot, flags, fd, offset);
 }
+#endif
 
 int paokaiInit(void)
 {
@@ -96,13 +103,20 @@ int paokaiInit(void)
     if (!getcwd(gameDir, sizeof(gameDir)))
         gameDir[0] = '\0';
     snprintf(path, sizeof(path), "%s/sram.bin", gameDir);
-    if ((fd = open(path, O_RDWR | O_CREAT, 0644)) < 0 || ftruncate(fd, SRAM_SIZE) != 0)
+    if ((fd = open(path, O_RDWR | O_CREAT
+#ifdef _WIN32
+                         | O_BINARY
+#endif
+                     , 0644)) < 0 || ftruncate(fd, SRAM_SIZE) != 0)
         log_warn("Paokai: no SRAM file %s", path);
     if (fd >= 0)
         close(fd);
 
     hookExecutableImport("system", (void *)gameSystem);
+#ifndef _WIN32
+    // (Windows' mappings, the loader's bridge's, are below 2 GiB)
     hookExecutableImport("mmap", (void *)gameMmap);
+#endif
     paokaiIoInstall(g);
     return 0;
 }

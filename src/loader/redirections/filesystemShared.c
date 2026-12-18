@@ -341,6 +341,11 @@ int sharedOpen(const char *pathname, int flags, ...)
     if (webcamIsPath(pathname))
         return webcamOpen(pathname, flags, mode, _open);
 #endif
+#ifdef _WIN32
+    // Global VR: the GFXIO board (Puck Off).
+    if (gvrGfxioIsPath(pathname))
+        return gvrGfxioOpen(_open);
+#endif
     // Teamplay: the MegaJamma board.
     if (teamplayMjIsPath(pathname))
         return teamplayMjOpen(_open);
@@ -885,6 +890,10 @@ int sharedClose(int fd)
     if (gvrGfxioIsFd(fd))
         gvrGfxioClose();
 #endif
+#ifdef _WIN32
+    if (gvrGfxioIsFd(fd))
+        gvrGfxioClose();
+#endif
     if (teamplayMjIsFd(fd))
         teamplayMjClose();
 #ifdef _WIN32
@@ -989,6 +998,8 @@ ssize_t sharedRead(int fd, void *buf, size_t count)
     if (teamplayMjIsFd(fd))
         return teamplayMjRead(buf, count);
 #ifdef _WIN32
+    if (gvrGfxioIsFd(fd))
+        return gvrGfxioRead(buf, count);
     if (bridgeIsSocket(fd))
         return bridgeSocketRead(fd, buf, count);
     if (linuxEventIsFd(fd))
@@ -1335,6 +1346,11 @@ int sharedIoctl(int fd, unsigned long int request, ...)
     // ("No IP Address detected" in MotoGP's attract mode without it).
     if (isRawThrillsGame() && rtEth0Ioctl(request, argp) == 0)
         return 0;
+#ifdef _WIN32
+    // Global VR: the GFXIO board (Puck Off).
+    if (gvrGfxioIsFd(fd))
+        return gvrGfxioIoctl(request, argp);
+#endif
 
 #ifdef __linux__
     static int (*_ioctl)(int fd, int request, void *data) = NULL;
@@ -1592,6 +1608,21 @@ int sharedSelect(int nfds, fd_set *readfds, fd_set *writefds, fd_set *exceptfds,
     return _select(nfds, readfds, writefds, exceptfds, timeout);
 #endif
 #ifdef _WIN32
+    // No descriptor: a sleep for the timeout (Allegro 4's timer and
+    // background threads, Go Go Strike's); Winsock's select refuses an empty
+    // set, which returned at once and left those threads spinning, the
+    // game's timer never ticking.
+    if (nfds <= 0 || (!readfds && !writefds && !exceptfds))
+    {
+        if (timeout)
+        {
+            unsigned long long us = (unsigned long long)timeout->tv_sec * 1000000ULL + (unsigned long)timeout->tv_usec;
+            Sleep((DWORD)((us + 999) / 1000));
+        }
+        else
+            Sleep(INFINITE);
+        return 0;
+    }
     // A Teamplay sound daemon waits for the game's sound
     // codes with select() on stdin (a pipe here): readable once the pipe has
     // bytes or is closed, within the timeout (Winsock's select takes no

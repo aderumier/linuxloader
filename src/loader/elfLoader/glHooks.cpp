@@ -4121,6 +4121,10 @@ void *GLHooks_GetProcAddress(const char *procName)
             if ((uintptr_t)proc <= 3 || (intptr_t)proc == -1)
                 proc = (void *)GetProcAddress(opengl32, procName);
         }
+        // Before any context (America's Army looks its GL 1.1 up first, as
+        // glXGetProcAddress allows): opengl32's own exports need none.
+        else
+            proc = (void *)GetProcAddress(opengl32, procName);
     }
     if (proc)
         return stdcallThunk(proc);

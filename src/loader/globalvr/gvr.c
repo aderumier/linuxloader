@@ -3,6 +3,17 @@
 
 #include <errno.h>
 #include <limits.h>
+#ifdef _WIN32
+#include <direct.h>
+#ifndef PATH_MAX
+#define PATH_MAX 260
+#endif
+#define mkdir(path, mode) _mkdir(path)
+#define setenv(name, value, overwrite) _putenv_s(name, value)
+#include "../common/importHook.h"
+#include <windows.h>
+#include <glad/gl.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -137,6 +148,11 @@ static void gvrSetUpHome(void)
     char *text;
 
     snprintf(home, sizeof(home), "%s", gameDir);
+#ifdef _WIN32
+    for (char *c = home; *c; c++)
+        if (*c == '\\')
+            *c = '/';
+#endif
     char *slash = strrchr(home, '/');
     if (slash && slash != home)
         *slash = '\0';
@@ -181,6 +197,153 @@ static void gvrSetUpHome(void)
     writeText(path, "(define devices '(oss))\n");
 }
 
+#ifdef _WIN32
+// The loader's glXGetProcAddressARB (graphics/glxBridge.c): GL entry points
+// a Linux caller can call.
+extern void *loaderBridgedSymbol(const char *name);
+static void *(*glxGetProcAddress)(const char *);
+
+__attribute__((force_align_arg_pointer)) static void *gameGetProcAddress(const char *name)
+{
+    return glxGetProcAddress ? glxGetProcAddress(name) : NULL;
+}
+
+static void *glxGetProcAddressBridge(void)
+{
+    *(void **)&glxGetProcAddress = loaderBridgedSymbol("glXGetProcAddressARB");
+    return (void *)gameGetProcAddress;
+}
+
+// Puck Off's shell commands (its var/ directories, settings backups and
+// leftovers): Windows' cmd has no such commands, and stalls on some. mkdir,
+// cp and the removal of plain files (wildcards too) are done here; the rest
+// (rsync uploads, chmod, directory trees) are not run.
+static int gameCommandArgs(const char *command, char args[4][MAX_PATH])
+{
+    int n = 0;
+    const char *p = command;
+    while (*p && n < 4)
+    {
+        while (*p == ' ')
+            p++;
+        if (!*p || *p == '<' || *p == '>' || (*p == '2' && p[1] == '>'))
+            break;
+        size_t len = strcspn(p, " ");
+        if (len >= MAX_PATH)
+            len = MAX_PATH - 1;
+        memcpy(args[n], p, len);
+        args[n][len] = '\0';
+        for (char *c = args[n]; *c; c++)
+            if (*c == '/')
+                *c = '\\';
+        n++;
+        p += len;
+    }
+    return n;
+}
+
+static void removeFiles(const char *pattern)
+{
+    WIN32_FIND_DATAA found;
+    char dir[MAX_PATH], path[MAX_PATH];
+    HANDLE h = FindFirstFileA(pattern, &found);
+    const char *slash = strrchr(pattern, '\\');
+    snprintf(dir, sizeof(dir), "%.*s", slash ? (int)(slash - pattern + 1) : 0, pattern);
+    if (h == INVALID_HANDLE_VALUE)
+        return;
+    do
+        if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+        {
+            snprintf(path, sizeof(path), "%s%s", dir, found.cFileName);
+            DeleteFileA(path);
+        }
+    while (FindNextFileA(h, &found));
+    FindClose(h);
+}
+
+__attribute__((force_align_arg_pointer)) static int gameSystem(const char *command)
+{
+    char args[4][MAX_PATH];
+    int n;
+
+    if (!command)
+        return 1; // (a shell is there)
+    n = gameCommandArgs(command, args);
+    if (n == 2 && !strcmp(args[0], "mkdir"))
+        return _mkdir(args[1]) == 0 || errno == EEXIST ? 0 : 1;
+    if (n == 4 && !strcmp(args[0], "cp") && (!strcmp(args[1], "-f") || !strcmp(args[1], "--preserve")))
+        return CopyFileA(args[2], args[3], FALSE) ? 0 : 1;
+    if (n == 3 && !strcmp(args[0], "rm") && !strcmp(args[1], "-f"))
+    {
+        removeFiles(args[2]);
+        return 0;
+    }
+    if (n == 2 && !strcmp(args[0], "rm"))
+    {
+        removeFiles(args[1]);
+        return 0;
+    }
+    printf("Global VR: not run: %s\n", command);
+    return 0;
+}
+
+// Its window and GL context are its SDL DLL's: the loader's GL wrappers it
+// is handed call glad's table, loaded from the driver once that context is
+// made (its first SDL_SetVideoMode).
+static void *(*realSetVideoMode)(int, int, int, unsigned int);
+
+// The driver's entry points: opengl32's exports, else WGL's (the context
+// current).
+static GLADapiproc driverProc(const char *name)
+{
+    static HMODULE opengl32;
+    static PROC(WINAPI * wglProc)(LPCSTR);
+    if (!opengl32 && (opengl32 = LoadLibraryA("opengl32.dll")))
+        *(FARPROC *)&wglProc = GetProcAddress(opengl32, "wglGetProcAddress");
+    GLADapiproc proc = opengl32 ? (GLADapiproc)GetProcAddress(opengl32, name) : NULL;
+    if (!proc && wglProc)
+    {
+        proc = (GLADapiproc)wglProc(name);
+        if ((uintptr_t)proc <= 3 || (intptr_t)proc == -1)
+            proc = NULL;
+    }
+    return proc;
+}
+
+__attribute__((force_align_arg_pointer)) static void *gameSetVideoMode(int width, int height, int bpp, unsigned int flags)
+{
+    static int glLoaded;
+    void *surface = realSetVideoMode(width, height, bpp, flags);
+    // (SDL_OPENGL 0x2: its GL window, the context current)
+    if (surface && !glLoaded && (flags & 0x2))
+    {
+        glLoaded = gladLoadGL((GLADloadfunc)driverProc) != 0;
+        if (!glLoaded)
+            fprintf(stderr, "Global VR: cannot load the GL entry points\n");
+    }
+    return surface;
+}
+
+// The game's connect() (the bridge's): its I/O daemon's goes to the loader's
+// (gvrLink.c).
+static int (*realConnect)(int, const struct sockaddr *, socklen_t);
+
+// Its engine asks its SDL for "libGL.so.1": the Windows SDL.dll would look
+// for that file (Wine finds the host's, Windows nothing): the driver's.
+static int (*realGlLoadLibrary)(const char *path);
+__attribute__((force_align_arg_pointer)) static int gameGlLoadLibrary(const char *path)
+{
+    if (path && strstr(path, "libGL"))
+        path = "opengl32.dll";
+    return realGlLoadLibrary(path);
+}
+
+__attribute__((force_align_arg_pointer)) static int gameConnect(int fd, const struct sockaddr *addr, socklen_t length)
+{
+    return gvrLinkConnect(fd, addr, length, realConnect);
+}
+#endif
+
 int gvrInit(void)
 {
     const GvrGame *g = gvrCurrentGame();
@@ -190,6 +353,20 @@ int gvrInit(void)
 
     if (g->ownWindow)
     {
+#ifdef _WIN32
+        if (g->linkPort)
+            *(void **)&realConnect = hookExecutableImport("connect", (void *)gameConnect);
+        // Its OpenAL calls are its own imports, bound on Linux to the
+        // openal.so it loads: OpenAL Soft's here, loaded first (the
+        // relocations done again with it).
+        extern void bridgeLoadNeededLibrary(const char *filename);
+        bridgeLoadNeededLibrary("openal.so");
+        // Its GL entry points come from its SDL (the Windows DLL here, whose
+        // are the driver's stdcall ones): the loader's GLX bridge's, cdecl.
+        hookExecutableImport("SDL_GL_GetProcAddress", glxGetProcAddressBridge());
+        *(void **)&realGlLoadLibrary = hookExecutableImport("SDL_GL_LoadLibrary", (void *)gameGlLoadLibrary);
+        *(void **)&realSetVideoMode = hookExecutableImport("SDL_SetVideoMode", (void *)gameSetVideoMode);
+#endif
         gvrSetUpHome();
         gvrCrosshairInstall();
         return 0;
@@ -209,6 +386,22 @@ int gvrInit(void)
     // aligning it, as Dead Heat's (see namco/namcoEs1Align.c).
     if (g->frameWidth && g->frameHeight)
         gvrFrameInstall(g);
+#ifdef _WIN32
+    hookExecutableImport("system", (void *)gameSystem);
+#endif
+#ifdef _WIN32
+    // Its static constructors ask GL for its strings before main (on Linux
+    // the loader's context is current by then): the loader's window opened
+    // and its context made current on this thread now.
+    extern void startSDL(void);
+    extern int makeSDLCurrent(void *window, void *context);
+    extern void *getSDLWindow(void);
+    extern void *getSDLContext(void);
+    if (!getSDLWindow())
+        startSDL();
+    if (getSDLWindow())
+        makeSDLCurrent(getSDLWindow(), getSDLContext());
+#endif
     namcoEs1AlignImports();
     return 0;
 }

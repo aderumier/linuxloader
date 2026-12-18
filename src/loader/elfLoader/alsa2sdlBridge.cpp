@@ -54,6 +54,12 @@ namespace Alsa2SdlBridge
         MAP("snd_pcm_hw_params_get_channels", shared_snd_pcm_hw_params_get_channels);
         MAP("snd_pcm_hw_params_get_periods", shared_snd_pcm_hw_params_get_periods);
         MAP("snd_pcm_hw_params_get_period_size", shared_snd_pcm_hw_params_get_period_size);
+        MAP("snd_pcm_hw_params_get_buffer_size_min", shared_snd_pcm_hw_params_get_buffer_size_min);
+        MAP("snd_pcm_hw_params_get_buffer_size_max", shared_snd_pcm_hw_params_get_buffer_size_max);
+        MAP("snd_pcm_hw_params_get_period_size_min", shared_snd_pcm_hw_params_get_period_size_min);
+        MAP("snd_pcm_hw_params_get_period_size_max", shared_snd_pcm_hw_params_get_period_size_max);
+        MAP("snd_output_stdio_attach", shared_snd_output_stdio_attach);
+        MAP("snd_output_close", shared_snd_output_close);
         MAP("snd_pcm_hw_params_set_periods_near", shared_snd_pcm_hw_params_set_periods_near);
         MAP("snd_pcm_hw_params_sizeof", shared_snd_pcm_hw_params_sizeof);
         MAP("snd_pcm_sw_params_sizeof", shared_snd_pcm_sw_params_sizeof);

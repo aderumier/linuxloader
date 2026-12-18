@@ -528,6 +528,62 @@ int shared_snd_pcm_hw_params_get_period_size(snd_pcm_hw_params_t *p, snd_pcm_ufr
     return 0;
 }
 
+// The configuration space's bounds, before the game picks its sizes
+// (Rockin' Bowl-O-Rama): what an ALSA card's would be, wide.
+int shared_snd_pcm_hw_params_get_buffer_size_min(const snd_pcm_hw_params_t *p, snd_pcm_uframes_t *value)
+{
+    (void)p;
+    if (value)
+        *value = 64;
+    return 0;
+}
+
+int shared_snd_pcm_hw_params_get_buffer_size_max(const snd_pcm_hw_params_t *p, snd_pcm_uframes_t *value)
+{
+    (void)p;
+    if (value)
+        *value = 262144;
+    return 0;
+}
+
+int shared_snd_pcm_hw_params_get_period_size_min(const snd_pcm_hw_params_t *p, snd_pcm_uframes_t *value, int *dir)
+{
+    (void)p;
+    if (value)
+        *value = 32;
+    if (dir)
+        *dir = 0;
+    return 0;
+}
+
+int shared_snd_pcm_hw_params_get_period_size_max(const snd_pcm_hw_params_t *p, snd_pcm_uframes_t *value, int *dir)
+{
+    (void)p;
+    if (value)
+        *value = 131072;
+    if (dir)
+        *dir = 0;
+    return 0;
+}
+
+// An snd_output_t on a stdio stream (snd_pcm_dump's): a handle, nothing
+// written through it.
+int shared_snd_output_stdio_attach(void **output, FILE *fp, int close)
+{
+    static int handle;
+    (void)fp;
+    (void)close;
+    if (output)
+        *output = &handle;
+    return 0;
+}
+
+int shared_snd_output_close(void *output)
+{
+    (void)output;
+    return 0;
+}
+
 int shared_snd_pcm_hw_params_set_periods_near(snd_pcm_t *pcm, snd_pcm_hw_params_t *p, unsigned int *value, int *dir)
 {
     (void)pcm;

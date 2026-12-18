@@ -56,6 +56,12 @@ extern "C"
     int shared_snd_pcm_hw_params_get_channels(snd_pcm_hw_params_t *p, unsigned int *value);
     int shared_snd_pcm_hw_params_get_periods(snd_pcm_hw_params_t *p, unsigned int *value, int *value_max);
     int shared_snd_pcm_hw_params_get_period_size(snd_pcm_hw_params_t *p, snd_pcm_uframes_t *value, snd_pcm_uframes_t *value_max);
+    int shared_snd_pcm_hw_params_get_buffer_size_min(const snd_pcm_hw_params_t *p, snd_pcm_uframes_t *value);
+    int shared_snd_pcm_hw_params_get_buffer_size_max(const snd_pcm_hw_params_t *p, snd_pcm_uframes_t *value);
+    int shared_snd_pcm_hw_params_get_period_size_min(const snd_pcm_hw_params_t *p, snd_pcm_uframes_t *value, int *dir);
+    int shared_snd_pcm_hw_params_get_period_size_max(const snd_pcm_hw_params_t *p, snd_pcm_uframes_t *value, int *dir);
+    int shared_snd_output_stdio_attach(void **output, FILE *fp, int close);
+    int shared_snd_output_close(void *output);
     int shared_snd_pcm_hw_params_set_periods_near(snd_pcm_t *pcm, snd_pcm_hw_params_t *p, unsigned int *value, int *dir);
     unsigned long shared_snd_pcm_hw_params_sizeof(void);
     unsigned long shared_snd_pcm_sw_params_sizeof(void);

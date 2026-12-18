@@ -828,6 +828,188 @@ namespace RtBridge
         return NULL;
     }
 
+    // POSIX getopt, on the game's own optind and optarg (its copies: copy
+    // relocations): The Act starts without options. Short options only.
+    int bridgeGetopt(int argc, char *const argv[], const char *options)
+    {
+        int *optindPtr = (int *)bridgeFindNativeSymbol("optind");
+        char **optargPtr = (char **)bridgeFindNativeSymbol("optarg");
+        static int optind0 = 1;
+        static char *optarg0;
+        int &optind = optindPtr ? *optindPtr : optind0;
+        char *&optarg = optargPtr ? *optargPtr : optarg0;
+        static int next; // the character within the current argument
+
+        if (optind <= 0)
+            optind = 1, next = 0;
+        if (optind >= argc || !argv[optind] || argv[optind][0] != '-' || !argv[optind][1])
+            return -1;
+        if (!strcmp(argv[optind], "--"))
+        {
+            optind++;
+            return -1;
+        }
+        const char *arg = argv[optind];
+        if (!next)
+            next = 1;
+        char c = arg[next++];
+        const char *spec = options ? strchr(options, c) : NULL;
+        if (!arg[next])
+            optind++, next = 0;
+        if (!spec || c == ':')
+            return '?';
+        if (spec[1] == ':')
+        {
+            if (next)
+            {
+                optarg = (char *)arg + next;
+                optind++, next = 0;
+            }
+            else if (optind < argc)
+                optarg = argv[optind++];
+            else
+                return options[0] == ':' ? ':' : '?';
+        }
+        return c;
+    }
+
+    // glibc's sched CPU set count (CPU_COUNT), ffmpeg's thread count.
+    int bridgeSchedCpucount(size_t size, const unsigned long *set)
+    {
+        int n = 0;
+        for (size_t i = 0; i < size / sizeof(unsigned long); i++)
+            n += __builtin_popcountl(set[i]);
+        return n;
+    }
+
+    unsigned long bridgeGetauxval(unsigned long type)
+    {
+        (void)type;
+        return 0;
+    }
+
+    double bridgeExp2(double x)
+    {
+        return exp2(x);
+    }
+
+    // POSIX strerror_r (glibc's __xpg_strerror_r, GameMaker's runner): the
+    // message copied, 0.
+    int bridgeXpgStrerrorR(int error, char *buffer, size_t size)
+    {
+        if (!buffer || !size)
+            return 34; // ERANGE
+        snprintf(buffer, size, "%s", strerror(error));
+        return 0;
+    }
+
+    // glibc's malloc tuning (Orange County Choppers Pinball's): the C
+    // runtime's heap has none, the setting is taken (1, success).
+    int bridgeMallopt(int param, int value)
+    {
+        (void)param;
+        (void)value;
+        return 1;
+    }
+
+    // glibc's malloc debugging and gprof's profiling, which Orange County
+    // Choppers Pinball's start code turns on and off: none here.
+    void bridgeMtrace(void) {}
+    void bridgeMoncontrol(int mode) { (void)mode; }
+
+    // Advice on a mapping's use: taken, nothing done.
+    int bridgeMadvise(void *address, size_t length, int advice)
+    {
+        (void)address;
+        (void)length;
+        (void)advice;
+        return 0;
+    }
+
+    // The usable size of a block of the game's heap, the C runtime's.
+    size_t bridgeMallocUsableSize(void *block)
+    {
+        return block ? _msize(block) : 0;
+    }
+
+    // getrlimit64: struct rlimit64, two 64-bit RLIM64_INFINITY.
+    int bridgeGetrlimit64(int resource, void *rlim)
+    {
+        (void)resource;
+        if (rlim)
+        {
+            uint64_t *r = (uint64_t *)rlim;
+            r[0] = r[1] = ~0ULL;
+        }
+        return 0;
+    }
+
+    // execle (the cabinet's reboot and update scripts): nothing is run.
+    int bridgeExecle(const char *path, const char *arg, ...)
+    {
+        (void)arg;
+        printf("not run: %s\n", path ? path : "(null)");
+        errno = ENOENT;
+        return -1;
+    }
+
+    // POSIX basename (glibc's __xpg_basename, <libgen.h>): the last
+    // component, trailing slashes dropped in place; "." for NULL or "",
+    // "/" for slashes only (Rockin' Bowl-O-Rama).
+    char *bridgeXpgBasename(char *path)
+    {
+        static char dot[] = ".", slash[] = "/";
+        if (!path || !*path)
+            return dot;
+        size_t n = strlen(path);
+        while (n > 1 && path[n - 1] == '/')
+            path[--n] = '\0';
+        if (n == 1 && path[0] == '/')
+            return slash;
+        char *last = strrchr(path, '/');
+        return last ? last + 1 : path;
+    }
+
+    // POSIX dirname: the path up to its last component, in place.
+    char *bridgeDirname(char *path)
+    {
+        static char dot[] = ".";
+        if (!path || !*path)
+            return dot;
+        size_t n = strlen(path);
+        while (n > 1 && path[n - 1] == '/')
+            path[--n] = '\0';
+        char *last = strrchr(path, '/');
+        if (!last)
+            return dot;
+        while (last > path && last[-1] == '/')
+            last--;
+        if (last == path)
+            last++; // "/" itself
+        *last = '\0';
+        return path;
+    }
+
+    // The cabinet's interfaces, as simulated (the host's are never the
+    // game's): loopback and eth0 (Rockin' Bowl-O-Rama lists them). glibc's
+    // struct if_nameindex: index, name; a zero entry ends the list.
+    struct LinuxIfNameindex
+    {
+        unsigned int index;
+        const char *name;
+    };
+
+    void *bridgeIfNameindex(void)
+    {
+        static LinuxIfNameindex list[] = {{1, "lo"}, {2, "eth0"}, {0, NULL}};
+        return list;
+    }
+
+    void bridgeIfFreenameindex(void *list)
+    {
+        (void)list;
+    }
+
     // struct in6_addr in6addr_any: 16 zero bytes.
     static unsigned char rtIn6addrAny[16];
 
@@ -1321,6 +1503,22 @@ namespace RtBridge
     int bridgePthreadAttrSetinheritsched(pthread_attr_t *attr, int inheritsched)
     {
         return pthread_attr_setinheritsched(attr, inheritsched);
+    }
+
+    // Linux threads have only PTHREAD_SCOPE_SYSTEM (0): set or read, that
+    // one (Rockin' Bowl-O-Rama).
+    int bridgePthreadAttrSetscope(void *attr, int scope)
+    {
+        (void)attr;
+        return scope == 0 ? 0 : 95; // ENOTSUP
+    }
+
+    int bridgePthreadAttrGetscope(const void *attr, int *scope)
+    {
+        (void)attr;
+        if (scope)
+            *scope = 0;
+        return 0;
     }
 
     // ------------------------------------------------------------------
@@ -2459,6 +2657,75 @@ namespace RtBridge
         return 0;
     }
 
+    // alarm(): the ITIMER_REAL timer, one shot; the seconds left on the
+    // previous one (rounded up).
+    extern "C" unsigned int bridgeAlarm(unsigned int seconds)
+    {
+        unsigned int left = 0;
+        AcquireSRWLockExclusive(&alarmLock);
+        if (alarmNext)
+        {
+            int64_t ticks = alarmNext - qpcNow();
+            left = ticks > 0 ? (unsigned int)((ticks + qpcFreq() - 1) / qpcFreq()) : 1;
+        }
+        alarmInterval = 0;
+        alarmNext = seconds ? qpcNow() + (int64_t)seconds * qpcFreq() : 0;
+        ReleaseSRWLockExclusive(&alarmLock);
+        return left;
+    }
+
+    // sigsuspend(): waits for the one signal that comes here, the alarm's
+    // (Puck Off's DNS thread sleeps alarm(n) + sigsuspend): when it is due,
+    // SIGALRM's handler runs (as the signal's would) and -1 EINTR, as on
+    // Linux. With no alarm armed it waits for one.
+    extern "C" void *bridgeKeptSignalHandler(int signum);
+    extern "C" int bridgeSigsuspend(const void *mask)
+    {
+        (void)mask;
+        for (;;)
+        {
+            int64_t now = qpcNow(), wait = -1;
+            bool due = false;
+            AcquireSRWLockExclusive(&alarmLock);
+            if (alarmNext)
+            {
+                if (now >= alarmNext)
+                {
+                    due = true;
+                    alarmNext = alarmInterval ? alarmNext + alarmInterval : 0;
+                }
+                else
+                    wait = (alarmNext - now) * 1000 / qpcFreq();
+            }
+            ReleaseSRWLockExclusive(&alarmLock);
+            if (due)
+            {
+                void (*handler)(int) = (void (*)(int))bridgeKeptSignalHandler(14);
+                if (handler)
+                    handler(14);
+                errno = 4; // EINTR
+                return -1;
+            }
+            Sleep(wait < 0 || wait > 50 ? 50 : (DWORD)(wait + 1));
+        }
+    }
+
+    // The milliseconds until the ITIMER_REAL alarm, -1 if none is armed:
+    // what interrupts a blocking connect() on Linux (its SIGALRM, EINTR),
+    // see networkBridge.cpp.
+    extern "C" long long bridgeAlarmLeftMs(void)
+    {
+        long long ms = -1;
+        AcquireSRWLockShared(&alarmLock);
+        if (alarmNext)
+        {
+            int64_t left = alarmNext - qpcNow();
+            ms = left > 0 ? left * 1000 / qpcFreq() : 0;
+        }
+        ReleaseSRWLockShared(&alarmLock);
+        return ms;
+    }
+
     int bridgeGetitimer(int which, LinuxItimerval *out)
     {
         memset(out, 0, sizeof(*out));
@@ -2532,9 +2799,15 @@ namespace RtBridge
         }
     }
 
-    char *bridgeCtime(const time_t *t)
+    // The game's time_t is i386 Linux's, 32 bits (the C runtime's is 64: it
+    // read the next 4 bytes too, a date out of range, NULL: Puck Off's
+    // strcpy of it faulted).
+    char *bridgeCtime(const int32_t *t)
     {
-        return ctime(t);
+        if (!t)
+            return NULL;
+        time_t wide = (time_t)*t;
+        return ctime(&wide);
     }
 
     int bridgePutenv(const char *s)
@@ -3430,6 +3703,27 @@ namespace RtBridge
         MAP("getaddrinfo", bridgeGetAddrInfo);
         MAP("gai_strerror", bridgeGaiStrerror);
         MAP("if_nametoindex", bridgeIfNametoindex);
+        MAP("__xpg_basename", bridgeXpgBasename);
+        MAP("mallopt", bridgeMallopt);
+        MAP("getopt", bridgeGetopt);
+        MAP("__sched_cpucount", bridgeSchedCpucount);
+        MAP("getauxval", bridgeGetauxval);
+        MAP("exp2", bridgeExp2);
+        MAP("__xpg_strerror_r", bridgeXpgStrerrorR);
+        MAP("mtrace", bridgeMtrace);
+        MAP("muntrace", bridgeMtrace);
+        MAP("moncontrol", bridgeMoncontrol);
+        MAP("_mcleanup", bridgeMtrace);
+        MAP("madvise", bridgeMadvise);
+        MAP("malloc_usable_size", bridgeMallocUsableSize);
+        MAP("getrlimit64", bridgeGetrlimit64);
+        MAP("execle", bridgeExecle);
+        // glibc's fpos64_t begins with the 64-bit offset, as fpos_t does.
+        MAP("fgetpos64", bridgeFgetpos);
+        MAP("fsetpos64", bridgeFsetpos);
+        MAP("dirname", bridgeDirname);
+        MAP("if_nameindex", bridgeIfNameindex);
+        MAP("if_freenameindex", bridgeIfFreenameindex);
         MAP("if_indextoname", bridgeIfIndextoname);
         // (recvmsg and sendmsg: networkBridge.cpp's)
         MAP("in6addr_any", rtIn6addrAny);
@@ -3550,6 +3844,8 @@ namespace RtBridge
         MAP("wcstoull", bridgeWcstoull);
 
         MAP("pthread_attr_setinheritsched", bridgePthreadAttrSetinheritsched);
+        MAP("pthread_attr_setscope", bridgePthreadAttrSetscope);
+        MAP("pthread_attr_getscope", bridgePthreadAttrGetscope);
         MAP("pthread_kill", bridgePthreadKill);
         MAP("pthread_sigmask", bridgePthreadSigmask);
 

@@ -275,6 +275,16 @@ namespace FileSystemBridge
         MAP("__lxstat", bridgeLxstat);
         MAP("__fxstat", bridgeFxstat);
         MAP("__fxstat64", bridgeFxstat64);
+        MAP("stat64", bridgeStat64);
+        MAP("lstat64", bridgeStat64);
+        MAP("fstat64", bridgeFstat64);
+        MAP("fcntl64", bridgeFcntl);
+        MAP("pread64", bridgePread64);
+        MAP("pwrite64", bridgePwrite64);
+        MAP("ftruncate64", bridgeFtruncate64);
+        MAP("fchmod", bridgeFchmod);
+        MAP("fchown", bridgeFchown);
+        MAP("utimes", bridgeUtimes);
         MAP("__xmknod", bridgeXmknod);
         MAP("fcntl", bridgeFcntl);
         MAP("__lxstat64", bridgeLxstat64);
@@ -1112,6 +1122,11 @@ extern "C"
         struct _stat64 win_stat;
         char winPath[MAX_PATH];
         ConvertPath(winPath, path, MAX_PATH);
+        // The root, "/": the current drive's ("\\" alone fails); Orange
+        // County Choppers Pinball's directory maker checks it is one, and
+        // retries forever otherwise.
+        if (!strcmp(winPath, "\\") && _getcwd(winPath, MAX_PATH) && winPath[0] && winPath[1] == ':')
+            winPath[3] = '\0', winPath[2] = '\\';
         log_debug("stat: %s (as %s)", path, winPath);
         if (dirCacheOn() && statFromDirCache(winPath, buf, use_stat64))
             return 0;
@@ -1203,6 +1218,11 @@ extern "C"
         return 0;
     }
 
+    int bridgeFstat64(int fd, struct linux_stat64 *buf)
+    {
+        return bridgeFxstat64(3, fd, buf);
+    }
+
     int bridgeXmknod(int ver, const char *path, unsigned int mode, void *dev)
     {
         log_debug("__xmknod called: ver=%d, path=\"%s\", mode=0x%x", ver, path, mode);
@@ -1211,6 +1231,63 @@ extern "C"
 
     extern "C" int bridgeIsSocket(int fd);
     extern "C" int bridgeSocketFcntl(int fd, int cmd, long arg);
+
+    // The large-file names of the stat and file calls (glibc's without
+    // _FILE_OFFSET_BITS' aliases: The Act's repacked sqlite and ffmpeg).
+    int bridgeStat64(const char *path, struct linux_stat64 *buf)
+    {
+        return myStatImpl(path, buf, true);
+    }
+
+    int bridgeFstat64(int fd, struct linux_stat64 *buf);
+
+    int bridgePread64(int fd, void *buf, unsigned int count, long long offset)
+    {
+        long long here = _lseeki64(fd, 0, SEEK_CUR);
+        if (here < 0 || _lseeki64(fd, offset, SEEK_SET) < 0)
+            return -1;
+        int n = _read(fd, buf, count);
+        _lseeki64(fd, here, SEEK_SET);
+        return n;
+    }
+
+    int bridgePwrite64(int fd, const void *buf, unsigned int count, long long offset)
+    {
+        long long here = _lseeki64(fd, 0, SEEK_CUR);
+        if (here < 0 || _lseeki64(fd, offset, SEEK_SET) < 0)
+            return -1;
+        int n = _write(fd, buf, count);
+        _lseeki64(fd, here, SEEK_SET);
+        return n;
+    }
+
+    int bridgeFtruncate64(int fd, long long length)
+    {
+        return _chsize_s(fd, length) == 0 ? 0 : -1;
+    }
+
+    // Owners and times of files: kept as they are.
+    int bridgeFchmod(int fd, int mode)
+    {
+        (void)fd;
+        (void)mode;
+        return 0;
+    }
+
+    int bridgeFchown(int fd, unsigned int uid, unsigned int gid)
+    {
+        (void)fd;
+        (void)uid;
+        (void)gid;
+        return 0;
+    }
+
+    int bridgeUtimes(const char *path, const void *times)
+    {
+        (void)path;
+        (void)times;
+        return 0;
+    }
 
     int bridgeFcntl(int fd, int cmd, ...)
     {

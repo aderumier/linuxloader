@@ -50,6 +50,9 @@ linuxloader\
   run-sif.bat       games\Space Invaders Frenzy\
   run-sd3.bat       games\Speed Driver 3\ (game\ and data\)
   run-*.bat         the other IGS games: see IGS games
+  run-army.bat, run-bowl.bat, run-occ.bat, run-ggs.bat, run-sky.bat,
+  run-act.bat, run-puckoff.bat
+                    more arcade PC games: see Other arcade PC games
   run-pinkpanther.bat games\Pink Panther Jewel Heist\
   run-tippin.bat    games\Tippin Bloks\
   run-bbhpro.bat    games\Big Buck Hunter Pro\
@@ -479,6 +482,32 @@ accelerate, brake and move through the menus, Space boosts, Z changes the
 view, C/V shift up/down, F2 opens test, F1 is service. The card reader is
 there with no card in it: on the card screen choose the right option (no
 card) and press 1.
+
+## Other arcade PC games
+
+Each `.bat` file runs one game from its folder in `games\`, the game's
+image unpacked as it is, writable:
+
+```
+  run-army.bat      games\America's Army\ (starts in System\)
+  run-bowl.bat      games\Rockin Bowl-O-Rama\
+  run-occ.bat       games\Orange County Choppers Pinball\
+  run-ggs.bat       games\Go Go Strike\
+  run-sky.bat       games\Skycurser\
+  run-act.bat       games\The Act\ (starts in decaf\bin\)
+  run-puckoff.bat   games\Puck Off\
+```
+
+Keys: 5 adds a coin, 1 starts, F2 opens the test menu. America's Army:
+the mouse aims player 1's gun, the left button fires. Rockin' Bowl-O-Rama
+and Go Go Strike: the mouse is the trackball (captured by the window).
+OCC Pinball: the Left and Right arrows are the flippers (hold one and
+release it to launch the ball), Space selects, Z/X nudge; its picture is
+upright in a portrait window. Skycurser: the arrows move, Left Ctrl fires,
+Left Alt is the katana, Space switches weapons. Puck Off: the mouse (captured
+by the window) or the arrows are the trackball, the left button selects,
+the right one is the menu; its remote-player lobby has no server to reach. Each game's page in the
+project's `docs/` folder has the rest.
 
 ## Nitro Trucks
 

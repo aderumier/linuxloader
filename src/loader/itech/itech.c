@@ -1,12 +1,17 @@
 // Incredible Technologies games (see itech.h): their cabinet's paths and the
 // start-up they need.
 
+#ifdef _WIN32
+#include "itechWin.h"
+#else
 #include <dlfcn.h>
+#endif
 #include <limits.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -86,6 +91,31 @@ __attribute__((force_align_arg_pointer)) static int gameSystem(const char *comma
 // game takes no stream as a crash.
 __attribute__((force_align_arg_pointer)) static FILE *gamePopen(const char *command, const char *type)
 {
+#ifdef _WIN32
+    // No shell: the commands' output itself. The CPU's clock (its timers'
+    // rate, the TSC's) and name; the partitions as above; the other /proc
+    // reads (the NVIDIA driver's version, the drives' models) print nothing,
+    // as they do on a Linux of today.
+    static const char partitions[] = "major minor  #blocks  name\n\n   8     0   39082680 sda\n"
+                                     "   8     1   39082648 sda1\n";
+    char text[128];
+    (void)type;
+    if (command && !strcmp(command, "cat /proc/partitions"))
+        return itechTextStream(partitions);
+    if (command && strstr(command, "cat /proc/cpuinfo") == command && strstr(command, "cpu MHz"))
+    {
+        snprintf(text, sizeof(text), "%.3f\n", itechTscMhz());
+        return itechTextStream(text);
+    }
+    if (command && strstr(command, "cat /proc/cpuinfo") == command && strstr(command, "model name"))
+    {
+        snprintf(text, sizeof(text), "model name\t: %s\n", itechCpuName());
+        return itechTextStream(text);
+    }
+    if (!command || strncmp(command, "cat /proc/", 10))
+        printf("IT: not run: %s\n", command ? command : "(null)");
+    return itechTextStream("");
+#endif
     if (command && !strcmp(command, "cat /proc/partitions"))
         return popen("printf 'major minor  #blocks  name\\n\\n   8     0   39082680 sda\\n"
                      "   8     1   39082648 sda1\\n'",
@@ -101,9 +131,12 @@ __attribute__((force_align_arg_pointer)) static FILE *gamePopen(const char *comm
 // controls task blinks).
 __attribute__((force_align_arg_pointer)) static void (*gameSignal(int sig, void (*handler)(int)))(int)
 {
-    if (sig == SIGSEGV)
+    static void (*(*real)(int, void (*)(int)))(int);
+    if (!real)
+        *(void **)&real = importTarget("signal");
+    if (sig == 11) // SIGSEGV, Linux's number
         return SIG_DFL;
-    return signal(sig, handler);
+    return real(sig, handler);
 }
 
 // The cabinet's X server, started by the game (StartXServer) on a screen of
@@ -136,7 +169,10 @@ __attribute__((force_align_arg_pointer)) static int gameCondTimedwait(pthread_co
         t.tv_sec++;
         t.tv_nsec -= 1000000000L;
     }
-    return pthread_cond_timedwait(cond, mutex, &t);
+    static int (*real)(pthread_cond_t *, pthread_mutex_t *, const struct timespec *);
+    if (!real)
+        *(void **)&real = importTarget("pthread_cond_timedwait");
+    return real(cond, mutex, &t);
 }
 
 // std::ends, which the file store writes at the end of its paths (an
@@ -148,6 +184,55 @@ __attribute__((force_align_arg_pointer)) static void *gameEnds(void *stream)
 {
     return stream;
 }
+
+#ifdef _WIN32
+// Its working directory, the cabinet's /game (the game directory, see
+// itechRedirectPath): Windows' own (a drive, backslashes) has no '/' for
+// its directory maker to walk up to the root by.
+__attribute__((force_align_arg_pointer)) static char *gameGetcwd(char *buf, size_t size)
+{
+    static char cwd[] = "/game";
+    if (!buf)
+        return strdup(cwd);
+    if (size < sizeof(cwd))
+        return NULL;
+    memcpy(buf, cwd, sizeof(cwd));
+    return buf;
+}
+
+// realpath, the same way: a cabinet path (relative ones under /game), "."
+// and ".." folded, no host path (no links to follow on Windows).
+__attribute__((force_align_arg_pointer)) static char *gameRealpath(const char *path, char *resolved)
+{
+    char joined[PATH_MAX], out[PATH_MAX];
+    size_t n = 0;
+
+    if (!path)
+        return NULL;
+    snprintf(joined, sizeof(joined), "%s%s", path[0] == '/' ? "" : "/game/", path);
+    for (char *part = strtok(joined, "/"); part; part = strtok(NULL, "/"))
+    {
+        if (!strcmp(part, "."))
+            continue;
+        if (!strcmp(part, ".."))
+        {
+            while (n && out[--n] != '/')
+                ;
+            continue;
+        }
+        n += snprintf(out + n, sizeof(out) - n, "/%s", part);
+        if (n >= sizeof(out))
+            return NULL;
+    }
+    if (!n)
+        out[n++] = '/';
+    out[n] = '\0';
+    if (!resolved)
+        return strdup(out);
+    memcpy(resolved, out, n + 1);
+    return resolved;
+}
+#endif
 
 // The cabinet ran as root: its memory locked, I/O ports and user switches.
 __attribute__((force_align_arg_pointer)) static int gameSucceed(void)
@@ -184,6 +269,10 @@ int itechInit(void)
         mkdir(path, 0755);
     }
 
+#ifdef _WIN32
+    hookExecutableImport("getcwd", (void *)gameGetcwd);
+    hookExecutableImport("realpath", (void *)gameRealpath);
+#endif
     hookExecutableImport("system", (void *)gameSystem);
     hookExecutableImport("popen", (void *)gamePopen);
     static const char *const succeed[] = {"mlockall", "mlock", "munlock", "iopl", "setuid", "seteuid",
