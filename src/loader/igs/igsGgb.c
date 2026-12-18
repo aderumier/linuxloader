@@ -30,6 +30,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#ifdef _WIN32
+#include "igsWin.h"
+#endif
 #include <time.h>
 
 #include <SDL3/SDL_gamepad.h>

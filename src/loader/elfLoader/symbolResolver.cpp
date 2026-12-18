@@ -35,6 +35,7 @@ extern "C"
 #include <math.h>
 #include <stdlib.h>
 #include <fstream>
+#include <iterator>
 #include <crtdbg.h>
 #include <algorithm>
 
@@ -47,6 +48,7 @@ extern "C"
 #include "symbolResolver.hpp"
 #include <mutex>
 #include "elfLoader.hpp"
+#include "../redirections/filesystemShared.h"
 #include "../log/log.h"
 #include "../patching/patch.h"
 
@@ -258,6 +260,11 @@ void SymbolResolver::InitSearchPaths(const std::string &libraryPathParam, const 
             // game/lib_extra, as their Linux launcher's LD_LIBRARY_PATH.
             m_LibrarySearchPaths.push_back(gameDir.substr(0, lastSlash) + "\\libso");
             m_LibrarySearchPaths.push_back(gameDir.substr(0, lastSlash) + "\\lib_extra");
+            // IGS dumps' runtime/lib (Panda Family's libIGS_API.so) and
+            // runtime (Percussion Master's libcasmcard.so), as their Linux
+            // launcher's LD_LIBRARY_PATH.
+            m_LibrarySearchPaths.push_back(gameDir.substr(0, lastSlash) + "\\runtime\\lib");
+            m_LibrarySearchPaths.push_back(gameDir.substr(0, lastSlash) + "\\runtime");
         }
     }
     log_info("Initialized %zu library search paths", m_LibrarySearchPaths.size());
@@ -275,6 +282,15 @@ void SymbolResolver::AddDllSearchSubPath(const std::string &subPath)
     AddDllDirectory(fullPathW.c_str());
     printf("[loader] Added subdirectory to DLL search path: %s\n", fullPath.c_str());
     log_info("Added subdirectory to DLL search path: %s", fullPath.c_str());
+}
+
+void SymbolResolver::AddLibrarySearchPath(const std::string &directory)
+{
+    if (directory.empty() ||
+        std::find(m_LibrarySearchPaths.begin(), m_LibrarySearchPaths.end(), directory) != m_LibrarySearchPaths.end())
+        return;
+    m_LibrarySearchPaths.push_back(directory);
+    log_info("Added library search path: %s", directory.c_str());
 }
 
 void SymbolResolver::RegisterLibrary(const std::string &linuxName, const std::string &windowsName)
@@ -305,6 +321,24 @@ void SymbolResolver::LoadNeededLibrary(const std::string &linuxName)
             return;
         }
     }
+
+    // IGS's own SDL_mixer (Speed Driver's lib_extra/: a second sound card,
+    // Mix_OpenAudio2...), which the stock DLL lacks: the game's ELF copy.
+    if (isMapped && !strcmp(basename, "libSDL_mixer-1.2.so.0"))
+        for (const auto &searchPath : m_LibrarySearchPaths)
+        {
+            std::ifstream file((searchPath + "\\" + basename).c_str(), std::ios::binary);
+            if (!file.good())
+                continue;
+            std::string bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+            if (bytes.compare(0, 4, "\x7f" "ELF") == 0 && bytes.find("Mix_OpenAudio2") != std::string::npos)
+            {
+                log_info("%s: the game's own (IGS's, Mix_OpenAudio2)", basename);
+                targetName = basename;
+                isMapped = false;
+            }
+            break;
+        }
 
     bool tryAsDll = isMapped || (targetName.length() >= 4 && targetName.substr(targetName.length() - 4) == ".dll");
 
@@ -529,6 +563,24 @@ extern "C" int loaderImportSlots(const char **names, uint32_t **slots, int max)
         count++;
     }
     return count;
+}
+
+// The main executable's GOT slot for name, NULL if it does not import it
+// (all of them: Power Truck S has more than 1024 imports).
+extern "C" uint32_t *loaderImportSlot(const char *name)
+{
+    for (const auto &import : SymbolResolver::GetInstance().MainImports())
+        if (import.first == name)
+            return import.second;
+    return nullptr;
+}
+
+// name in the loaded libraries: the ELF ones, the DLLs standing in for
+// Linux ones (libSDL-1.2.so.0's SDL.dll), the bridges; NULL (no stub)
+// without it.
+extern "C" void *loaderLibrarySymbol(const char *name)
+{
+    return SymbolResolver::GetInstance().ResolveSymbolInSharedLibs(name);
 }
 
 // The loader's bridge for an imported name (what the import would bind to),
@@ -844,6 +896,20 @@ void *bridgeDlopenHandle(const char *filename)
 {
     const char *slash = strrchr(filename, '/');
     std::string name = slash ? slash + 1 : filename;
+    // A path to a file there (Crazy Shoot's Unity player's
+    // <data>/Mono/x86/libmono.so): its directory searched too.
+    if (slash)
+    {
+        char winPath[MAX_PATH];
+        ConvertPath(winPath, filename, sizeof(winPath));
+        if (GetFileAttributesA(winPath) != INVALID_FILE_ATTRIBUTES)
+        {
+            std::string directory = winPath;
+            size_t cut = directory.find_last_of('\\');
+            if (cut != std::string::npos)
+                SymbolResolver::GetInstance().AddLibrarySearchPath(directory.substr(0, cut));
+        }
+    }
     bridgeLoadNeededLibrary(filename);
     void *native = SymbolResolver::GetInstance().NativeLoaderByName(name);
     if (native)

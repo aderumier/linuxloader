@@ -103,14 +103,51 @@ static void ogreSetRenderSystemInstall(void)
 }
 
 // The game's symbols, as the ELF loader has them (its executable's, its
-// libraries'), else the loader's bridges (igsWin.h's dlsym).
+// libraries'), else the loader's bridges, else the DLLs standing in for
+// its libraries (SDL.dll's SDL 1.2: the Geode boards' window) (igsWin.h's
+// dlsym).
 void *bridgeFindNativeSymbol(const char *symbolName);
 void *loaderBridgedSymbol(const char *name);
+void *loaderLibrarySymbol(const char *name);
 
 void *igsWinSymbol(const char *name)
 {
     void *symbol = bridgeFindNativeSymbol(name);
-    return symbol ? symbol : loaderBridgedSymbol(name);
+    if (!symbol)
+        symbol = loaderBridgedSymbol(name);
+    return symbol ? symbol : loaderLibrarySymbol(name);
+}
+
+// Two loopback TCP ends, the game's descriptors (the loader's socket
+// bridges: Linux's numbers and structures).
+int igsWinGameSocketPair(int pair[2])
+{
+    int (*sock)(int, int, int) = igsWinSymbol("socket");
+    int (*bindTo)(int, const struct sockaddr *, int) = igsWinSymbol("bind");
+    int (*listenOn)(int, int) = igsWinSymbol("listen");
+    int (*nameOf)(int, struct sockaddr *, int *) = igsWinSymbol("getsockname");
+    int (*connectTo)(int, const struct sockaddr *, int) = igsWinSymbol("connect");
+    int (*acceptOn)(int, struct sockaddr *, int *) = igsWinSymbol("accept");
+    struct sockaddr_in address = {.sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+    int length = sizeof(address);
+    int listener = sock(2, 1, 0); // AF_INET, SOCK_STREAM
+
+    pair[0] = pair[1] = -1;
+    if (listener < 0)
+        return -1;
+    if (bindTo(listener, (struct sockaddr *)&address, sizeof(address)) == 0 && listenOn(listener, 1) == 0 &&
+        nameOf(listener, (struct sockaddr *)&address, &length) == 0 && (pair[0] = sock(2, 1, 0)) >= 0 &&
+        connectTo(pair[0], (struct sockaddr *)&address, sizeof(address)) == 0)
+        pair[1] = acceptOn(listener, NULL, NULL);
+    igsWinGameClose(listener);
+    if (pair[1] < 0)
+    {
+        if (pair[0] >= 0)
+            igsWinGameClose(pair[0]);
+        pair[0] = -1;
+        return -1;
+    }
+    return 0;
 }
 #endif
 
@@ -278,6 +315,15 @@ int isIgsGame(void)
 // The Speed Rider packages keep Ogre's plugins in libso/, while their
 // plugin list (ogrePlugins) names the cabinet's directory (PluginFolder=.):
 // the game reads a copy naming libso/, removed at exit.
+// Where the loader's copies of Ogre's settings go: /tmp, on Windows the
+// game's directory (the current one: the game's file calls read it as the
+// loader wrote it, which a /tmp path would not be).
+#ifdef _WIN32
+#define OGRE_TEMP_DIR ""
+#else
+#define OGRE_TEMP_DIR "/tmp/"
+#endif
+
 static char ogrePlugins[PATH_MAX];
 
 __attribute__((destructor)) static void removeOgrePlugins(void)
@@ -295,7 +341,7 @@ static void ogrePluginsPrepare(void)
     snprintf(path, sizeof(path), "%s/%s", gameDir, current->ogrePlugins);
     if (!(in = fopen(path, "r")))
         return;
-    strcpy(ogrePlugins, "/tmp/linuxloader-sr-plugins.XXXXXX");
+    strcpy(ogrePlugins, OGRE_TEMP_DIR "linuxloader-sr-plugins.XXXXXX");
     if ((fd = mkstemp(ogrePlugins)) < 0 || !(out = fdopen(fd, "w")))
     {
         if (fd >= 0)
@@ -337,7 +383,7 @@ static void ogreConfigPrepare(void)
     snprintf(path, sizeof(path), "%s/%s", gameDir, current->ogreConfig);
     if (!(in = fopen(path, "r")))
         return;
-    strcpy(ogreConfig, "/tmp/linuxloader-ogre-cfg.XXXXXX");
+    strcpy(ogreConfig, OGRE_TEMP_DIR "linuxloader-ogre-cfg.XXXXXX");
     if ((fd = mkstemp(ogreConfig)) < 0 || !(out = fdopen(fd, "w")))
     {
         if (fd >= 0)
@@ -985,6 +1031,12 @@ static void opOverlay(void)
     glad_glPopAttrib();
 }
 
+// Set by the game's own swap hooks (swapBuffers, sdlSwapBuffers), which
+// finish the frame before the loader's glXSwapBuffers: igsBeforeSwap, in
+// that swap on Windows, does not again (the frame presented twice, the
+// second time from the scaled frame's emptied framebuffer: black).
+static int frameFinished;
+
 // The frame's end, before its swap: scaled, saved (IGS_SHOT).
 static void frameDone(void)
 {
@@ -1061,6 +1113,7 @@ static void frameDone(void)
 __attribute__((force_align_arg_pointer)) static void swapBuffers(void *dpy, unsigned long drawable)
 {
     frameDone();
+    frameFinished = 1;
     realSwapBuffers(dpy, drawable);
 }
 
@@ -1200,6 +1253,11 @@ void igsBeforeSwap(void)
 #ifdef _WIN32
     extern volatile long llProfileSwaps; // (the profiler's frame rate)
     llProfileSwaps++;
+    if (frameFinished)
+    {
+        frameFinished = 0;
+        return;
+    }
 #endif
     if (current && current->loadingEnds)
         loadingSwaps();
@@ -1221,6 +1279,7 @@ __attribute__((force_align_arg_pointer)) static void sdlSwapBuffers(void)
     if (current && current->a36FishBoard == 4)
         opOverlay();
     frameDone();
+    frameFinished = 1;
     realSdlSwapBuffers();
     // (We Dancing Online 2 counts its frames, unsynced: the limiter's pace)
     if (current && current->wedoBoard[0] && getConfig()->fpsLimiter)
@@ -1318,30 +1377,68 @@ __attribute__((force_align_arg_pointer)) static FILE *gameFopen(const char *path
     }
     // EZ Touch looks for a USB keyboard there (its evdev device then):
     // none
+#ifdef _WIN32
+    // (the game's calls, Linux flags and paths: the loader's libc, which
+    // has /dev/dsp, the redirections, the Linux open flags)
+    static FILE *(*bridged)(const char *, const char *);
+    if (!bridged)
+        *(void **)&bridged = igsWinSymbol("fopen");
+    if (!strcmp(path, "/proc/bus/usb/devices"))
+        return bridged("/dev/null", mode);
+    return bridged(gamePath(path), mode);
+#else
     if (!strcmp(path, "/proc/bus/usb/devices"))
         return fopen("/dev/null", mode);
     return fopen(gamePath(path), mode);
+#endif
 }
+
+#ifdef _WIN32
+#define IGS_LINUX_O_CREAT 0100
+#endif
 
 __attribute__((force_align_arg_pointer)) static int gameOpen(const char *path, int flags, ...)
 {
     va_list args;
     va_start(args, flags);
+#ifdef _WIN32
+    int mode = (flags & IGS_LINUX_O_CREAT) ? va_arg(args, int) : 0; // (mode_t promoted)
+    va_end(args);
+    static int (*bridged)(const char *, int, ...);
+    if (!bridged)
+        *(void **)&bridged = igsWinSymbol("open");
+    return bridged(gamePath(path), flags, mode);
+#else
     int mode = (flags & O_CREAT) ? va_arg(args, int) : 0; // (mode_t promoted)
     va_end(args);
     return open(gamePath(path), flags, mode);
+#endif
 }
 
 __attribute__((force_align_arg_pointer)) static int gameAccess(const char *path, int mode)
 {
+#ifdef _WIN32
+    static int (*bridged)(const char *, int);
+    if (!bridged)
+        *(void **)&bridged = igsWinSymbol("access");
+    return bridged(gamePath(path), mode);
+#else
     return access(gamePath(path), mode);
+#endif
 }
 
 // Rock Fever 4 makes its rankings' directories 0600: the cabinet's root went
 // in all the same, a user cannot. Their owner gets in.
 __attribute__((force_align_arg_pointer)) static int gameMkdir(const char *path, mode_t mode)
 {
+#ifdef _WIN32
+    static int (*bridged)(const char *, unsigned int);
+    if (!bridged)
+        *(void **)&bridged = igsWinSymbol("mkdir");
+    return bridged(path, mode | 0700);
+#else
     return mkdir(path, mode | 0700);
+#endif
 }
 
 // A function of the game's made to return 0 (returnZero).
@@ -1534,11 +1631,36 @@ __attribute__((force_align_arg_pointer)) static IgsEmptyVector noSr1Joysticks(vo
     return (IgsEmptyVector){NULL, NULL, NULL};
 }
 
+#ifdef _WIN32
+// The game's SDL_RWFromFile import (We Dancing's sounds, staged in /tmp):
+// its SDL is a Windows DLL, which the loader's file layer does not reach,
+// so the game's paths are the loader's here (/tmp/ the game's tmp/).
+const char *gameRedirectPath(const char *path, char *buf, size_t size);
+static void *(*realRWFromFile)(const char *, const char *);
+
+__attribute__((force_align_arg_pointer)) static void *gameRWFromFile(const char *file, const char *mode)
+{
+    char buffer[PATH_MAX];
+
+    if (file)
+    {
+        file = gameRedirectPath(gamePath(file), buffer, sizeof(buffer));
+        if (!strncmp(file, "/tmp/", 5) || !strncmp(file, "/var/tmp/", 9))
+            file = strstr(file + 1, "tmp/");
+    }
+    return realRWFromFile(file, mode);
+}
+#endif
+
 int igsInit(void)
 {
     char path[PATH_MAX];
 
     current = igsCurrentGame();
+#ifdef _WIN32
+    if (executableImports("SDL_RWFromFile"))
+        *(void **)&realRWFromFile = hookExecutableImport("SDL_RWFromFile", (void *)gameRWFromFile);
+#endif
     // Started in the game's directory, which the cabinet runs it from too.
     if (!getcwd(gameDir, sizeof(gameDir)))
         gameDir[0] = '\0';
@@ -1554,6 +1676,14 @@ int igsInit(void)
     }
     if (current->ogreConfig)
         ogreConfigPrepare();
+#ifdef _WIN32
+    // The dumps' libcasmcard (Power Truck S's stand-in, Percussion Master
+    // 2's and 2008's) makes raw Linux system calls (int $0x80, its
+    // read_card_file): the loader's reader instead, there, no card in it.
+    // (Hero of Robots': its own, below.)
+    if (!current->casCard && executableImports("CasConnect"))
+        igsCardInstall(current);
+#endif
 
     if (current->sr1Rom)
     {
@@ -1566,6 +1696,7 @@ int igsInit(void)
         igsSr1Install(current, gameDir);
         // The bike and rider materials are vp40/fp40 Cg programs.
         igsNvProgramInstall();
+        ogreLogInstall();
         return 0;
     }
 
@@ -1588,6 +1719,13 @@ int igsInit(void)
         if (current->setVideoMode &&
             MH_CreateHook((void *)(uintptr_t)current->setVideoMode, (void *)setVideoMode, (void **)&realSetVideoMode) != MH_OK)
             log_error("IGS: cannot hook the video mode");
+        // (the game's code bytes, igsGame.h's a27CodePatches)
+        for (int i = 0; i + 1 < 12 && current->a27CodePatches[i]; i += 2)
+        {
+            char byte[3];
+            snprintf(byte, sizeof(byte), "%02x", current->a27CodePatches[i + 1] & 0xff);
+            patchMemoryFromString(current->a27CodePatches[i], byte);
+        }
         frameScaleInstall();
         igsA36Install(current, gameDir);
         return 0;
@@ -1703,7 +1841,11 @@ int igsInit(void)
         // host's is sdl12-compat, whose own OpenGL framebuffer (its scaling)
         // would cover the loader's scaled frame at each swap.
         setenv("SDL12COMPAT_OPENGL_SCALING", "0", 1);
-        *(void **)&realSetVideoMode = hookExecutableImport("SDL_SetVideoMode", (void *)importedSetVideoMode);
+#ifdef _WIN32
+        // (no import of it, SDL linked in: not the bridge's, there)
+        if (executableImports("SDL_SetVideoMode"))
+#endif
+            *(void **)&realSetVideoMode = hookExecutableImport("SDL_SetVideoMode", (void *)importedSetVideoMode);
         if (realSetVideoMode)
         {
             *(void **)&realSdlSwapBuffers = hookExecutableImport("SDL_GL_SwapBuffers", (void *)sdlSwapBuffers);

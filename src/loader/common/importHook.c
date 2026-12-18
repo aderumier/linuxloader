@@ -18,18 +18,22 @@ void *bridgeHookImport(const char *symbolName, void *replacement);
 
 void *hookExecutableImport(const char *name, void *replacement)
 {
-    const char *names[1024];
-    uint32_t *slots[1024];
-    int n = loaderImportSlots(names, slots, 1024);
+    uint32_t *slot = loaderImportSlot(name);
 
-    for (int i = 0; i < n; i++)
-        if (strcmp(names[i], name) == 0)
-        {
-            void *original = *(void **)slots[i];
-            *(void **)slots[i] = replacement;
-            return original;
-        }
+    if (slot)
+    {
+        void *original = *(void **)slot;
+        *(void **)slot = replacement;
+        return original;
+    }
     return bridgeHookImport(name, replacement);
+}
+
+// Whether the executable itself imports name (hookExecutableImport hooks
+// the resolver's bridge otherwise, and returns it).
+int executableImports(const char *name)
+{
+    return loaderImportSlot(name) != NULL;
 }
 
 // The slot holds the hook already there, if any: chained as it is.

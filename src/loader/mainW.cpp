@@ -24,9 +24,15 @@
 #include "elfLoader/termiosBridge.hpp"
 #include "elfLoader/networkBridge.hpp"
 #include "elfLoader/mathBridge.hpp"
+#include "elfLoader/hostLibsBridge.hpp"
 #include "elfLoader/symbolResolver.hpp"
 #include "elfLoader/pthread/pthreadEmu.hpp"
 #include "loader/config/config.h"
+extern "C"
+{
+#include "loader/config/gameData.h"
+#include "loader/igs/igsGame.h"
+}
 extern "C"
 {
 #include "loader/config/iniParser.h"
@@ -190,6 +196,7 @@ void initBridges()
     Alsa2SdlBridge::initBridges();
     RegexBridge::initBridges();
     MathBridge::initBridges();
+    HostLibsBridge::initBridges();
     CppBridge::initLibstdcxxBridges();
     EpollBridge::initBridges();
     MqBridge::initBridges();
@@ -278,6 +285,15 @@ int main(int argc, char *argv[], char *envp[])
     // runs from its directory, so its executable's absolute path is the
     // current directory's).
     GetFullPathNameA(originalElfPath, MAX_PATH_LENGTH, gamePath, NULL);
+    // readlink("/proc/self/exe"): the executable as a Linux path, from the
+    // root of its drive (the current one: the game runs from its directory),
+    // its separators '/' (Crazy Shoot's Unity player puts the current
+    // directory before a path not starting with '/', and names its data
+    // folder after the part past the last '/').
+    g_absoluteElfPath = gamePath[0] && gamePath[1] == ':' ? gamePath + 2 : gamePath;
+    for (char &c : g_absoluteElfPath)
+        if (c == '\\')
+            c = '/';
     SymbolResolver::GetInstance().InitSearchPaths(libraryPath, gamePath);
 
     // Install Exception Handler (BEFORE any C++ code runs)
@@ -305,6 +321,14 @@ int main(int argc, char *argv[], char *envp[])
     uint8_t *baseAddr = (uint8_t *)loader.GetBaseAddress();
     if (baseAddr)
         partialElfCrc = getCrc32Mem(baseAddr + 10, 0x4000);
+    // An IGS game the range does not name (Percussion Master 2008, Rock
+    // Fever 5): its table knows the file's checksum too.
+    if (!getGameData(partialElfCrc))
+    {
+        const IgsGame *igs = igsGetGameByFileCrc(elfCrc);
+        if (igs)
+            partialElfCrc = igs->crc32;
+    }
 
     initConfig(configPath);
 

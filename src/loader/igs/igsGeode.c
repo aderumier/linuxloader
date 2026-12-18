@@ -11,15 +11,21 @@
 // pixel (RGB 565); GraphRefresh's front surface (lpDDPrimary) shown in an
 // SDL 1.2 window each frame.
 
+#ifdef _WIN32
+#include "igsWin.h"
+#else
 #include <dlfcn.h>
+#endif
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <limits.h>
 #include <time.h>
 #include <string.h>
+#ifndef _WIN32
 #include <sys/mman.h>
 #include <unistd.h>
+#endif
 
 #include "igs.h"
 #include "igsGame.h"

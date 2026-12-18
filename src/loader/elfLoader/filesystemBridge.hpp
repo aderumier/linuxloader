@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <stdint.h>
 #include <string>
+#include <vector>
 #include <windows.h>
 
 #ifndef _DIRENT_H
@@ -38,6 +39,10 @@ struct DIR_Impl
     bool finished;
     std::string path;
     std::string search; // FindFirstFile's pattern (rewinddir)
+    // a listing from the directory cache (filesystemBridge.cpp): no hFind,
+    // findData filled from it
+    std::vector<WIN32_FIND_DATAA> cached;
+    size_t cachedNext = 0;
 };
 
 #endif

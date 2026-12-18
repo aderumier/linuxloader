@@ -208,7 +208,8 @@ typedef struct
     uint32_t a27RomPatches[8];
     // the game's code bytes patched in memory at load (address, byte pairs,
     // 0 ends): IQ Paradise Part 4's board version check (it wants its own
-    // board's version 3, its board ROM missing here)
+    // board's version 3, its board ROM missing here); the PLX games' too
+    // (Percussion Master 2008's card reader timer)
     uint32_t a27CodePatches[12];
     // the AMD Geode GX2 in software (igsGeode.c, Percussion Master Kids):
     // the game's Durango library calls and globals (IGS_GEODE_*)

@@ -61,6 +61,20 @@ static int loadSdl3(void)
 
     if (sdl3.OpenAudioDeviceStream)
         return 0;
+#ifdef _WIN32
+    // (the loader's own SDL3, linked in)
+    (void)h;
+    sdl3.InitSubSystem = SDL_InitSubSystem;
+    sdl3.OpenAudioDeviceStream = SDL_OpenAudioDeviceStream;
+    sdl3.ResumeAudioStreamDevice = SDL_ResumeAudioStreamDevice;
+    sdl3.PauseAudioStreamDevice = SDL_PauseAudioStreamDevice;
+    sdl3.DestroyAudioStream = SDL_DestroyAudioStream;
+    sdl3.PutAudioStreamData = SDL_PutAudioStreamData;
+    sdl3.LockAudioStream = SDL_LockAudioStream;
+    sdl3.UnlockAudioStream = SDL_UnlockAudioStream;
+    sdl3.GetError = SDL_GetError;
+    return 0;
+#endif
     if (!(h = dlopen("libSDL3.so.0", RTLD_NOW | RTLD_NOLOAD)) && !(h = dlopen("libSDL3.so.0", RTLD_NOW)))
         return -1;
 #define LOAD(name) *(void **)&sdl3.name = dlsym(h, "SDL_" #name)
@@ -98,7 +112,7 @@ static int bytesPerSample(uint16_t format)
     return (format & 0xff) / 8;
 }
 
-int SDL_OpenAudio2(Sdl12AudioSpec *desired, Sdl12AudioSpec *obtained)
+__attribute__((force_align_arg_pointer)) int SDL_OpenAudio2(Sdl12AudioSpec *desired, Sdl12AudioSpec *obtained)
 {
     SDL_AudioSpec want;
 
@@ -144,7 +158,7 @@ int SDL_OpenAudio2(Sdl12AudioSpec *desired, Sdl12AudioSpec *obtained)
     return 0;
 }
 
-void SDL_PauseAudio2(int pause)
+__attribute__((force_align_arg_pointer)) void SDL_PauseAudio2(int pause)
 {
     if (!stream)
         return;
@@ -154,19 +168,19 @@ void SDL_PauseAudio2(int pause)
         sdl3.ResumeAudioStreamDevice(stream);
 }
 
-void SDL_LockAudio2(void)
+__attribute__((force_align_arg_pointer)) void SDL_LockAudio2(void)
 {
     if (stream)
         sdl3.LockAudioStream(stream);
 }
 
-void SDL_UnlockAudio2(void)
+__attribute__((force_align_arg_pointer)) void SDL_UnlockAudio2(void)
 {
     if (stream)
         sdl3.UnlockAudioStream(stream);
 }
 
-void SDL_CloseAudio2(void)
+__attribute__((force_align_arg_pointer)) void SDL_CloseAudio2(void)
 {
     if (stream)
         sdl3.DestroyAudioStream(stream);
@@ -175,7 +189,7 @@ void SDL_CloseAudio2(void)
 
 // The second card's mixing is the first's (SDL 1.2's, by the second card's
 // format).
-void SDL_MixAudio2(uint8_t *dst, const uint8_t *src, uint32_t len, int volume)
+__attribute__((force_align_arg_pointer)) void SDL_MixAudio2(uint8_t *dst, const uint8_t *src, uint32_t len, int volume)
 {
     static void (*mix)(uint8_t *, const uint8_t *, uint32_t, int);
 

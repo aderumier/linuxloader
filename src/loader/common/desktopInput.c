@@ -161,7 +161,8 @@ int desktopPointerWindowSize(int *width, int *height)
 }
 
 // A game's own keys besides the JVS ones (desktopKeyboardExtraKeys), by
-// X keysym; on Windows, the letters and digits only (their virtual keys).
+// X keysym; on Windows, the letters, digits, Backspace, Tab, Return, Space
+// and F1 to F12 (their virtual keys).
 static unsigned long extraKeysyms[32];
 static unsigned char extraCodes[32];
 static int extraCount;
@@ -685,7 +686,15 @@ JVSIO *desktopInputState(void)
         unsigned long k = extraKeysyms[i];
         if (k >= 'a' && k <= 'z')
             k -= 'a' - 'A';
-        if (((k >= 'A' && k <= 'Z') || (k >= '0' && k <= '9')) && (GetAsyncKeyState((int)k) & 0x8000))
+        // (and X's Backspace, Tab, Return, Space and F1 to F12: Hero of
+        // Robots' card binder keys)
+        if (k == 0xff08 || k == 0xff09 || k == 0xff0d)
+            k &= 0xff; // VK_BACK, VK_TAB, VK_RETURN
+        else if (k >= 0xffbe && k <= 0xffc9)
+            k = VK_F1 + (k - 0xffbe);
+        if (((k >= 'A' && k <= 'Z') || (k >= '0' && k <= '9') || k == VK_BACK || k == VK_TAB || k == VK_RETURN ||
+             k == VK_SPACE || (k >= VK_F1 && k <= VK_F12)) &&
+            (GetAsyncKeyState((int)k) & 0x8000))
             extraHeld |= 1u << i;
     }
     for (int p = 0; p < 3; p++)

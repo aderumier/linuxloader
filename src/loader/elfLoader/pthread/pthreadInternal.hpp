@@ -146,6 +146,7 @@ typedef struct PthreadAttrInternal {
     size_t  stack_size;
     int     sched_policy;
     int     sched_priority;
+    void   *stack_addr; // (pthread_getattr_np's: the thread's stack, lowest address)
 } PthreadAttrInternal;
 
 // Mutex attribute

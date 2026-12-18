@@ -252,6 +252,7 @@ namespace NetworkBridge
         MAP("gethostbyname", bridgeGethostbyname);
         MAP("gethostname", bridgeGethostname);
         MAP("getservbyname", bridgeGetservbyname);
+        MAP("getprotobyname", bridgeGetprotobyname);
     }
 
     unsigned long bridgeInet_addr(const char *cp)
@@ -380,6 +381,34 @@ extern "C" int bridgeIsSocket(int fd)
     unsigned i = (unsigned)fd / 4;
     return fd > 2 && (unsigned)fd < socketHandleLimit && (fd & 3) == 0 &&
            (socketBits[i / 32] & (LONG)(1u << (i % 32))) != 0;
+}
+
+// fcntl's F_GETFL / F_SETFL on a socket: O_NONBLOCK as Winsock's FIONBIO
+// (which it cannot be asked for: kept here). IQ Paradise reads its touch
+// screen's port (a socket pair, igsA27.c) non-blocking.
+static volatile LONG socketNonBlocking[4096 / 32];
+
+extern "C" int bridgeSocketFcntl(int fd, int cmd, long arg)
+{
+    const int linuxGetFl = 3, linuxSetFl = 4, linuxNonBlock = 04000, linuxReadWrite = 2;
+    unsigned i = (unsigned)fd % 4096;
+    if (cmd == linuxGetFl)
+        return linuxReadWrite | ((socketNonBlocking[i / 32] >> (i % 32) & 1) ? linuxNonBlock : 0);
+    if (cmd == linuxSetFl)
+    {
+        u_long on = (arg & linuxNonBlock) != 0;
+        if (ioctlsocket(bridgeSocketHandle(fd), FIONBIO, &on) != 0)
+        {
+            errno = mapWSAErrorToErrno(WSAGetLastError());
+            return -1;
+        }
+        if (on)
+            InterlockedOr(&socketNonBlocking[i / 32], (LONG)(1u << (i % 32)));
+        else
+            InterlockedAnd(&socketNonBlocking[i / 32], (LONG) ~(1u << (i % 32)));
+        return 0;
+    }
+    return 0;
 }
 
 extern "C" long bridgeSocketRead(int fd, void *buffer, size_t count)
@@ -1021,6 +1050,45 @@ void *NetworkBridge::bridgeGetservbyname(const char *name, const char *proto)
     out.s_aliases = se->s_aliases;
     out.s_port = se->s_port;
     out.s_proto = se->s_proto;
+    return &out;
+}
+
+// glibc's struct protoent (Winsock's has a short p_proto): IQnet's network
+// check asks for "tcp"/"udp".
+struct LinuxProtoent
+{
+    char *p_name;
+    char **p_aliases;
+    int p_proto;
+};
+
+void *NetworkBridge::bridgeGetprotobyname(const char *name)
+{
+    std::lock_guard<std::mutex> lock(g_net_mutex);
+    static LinuxProtoent out;
+    static char *noAliases[1];
+    static char nameCopy[32];
+    int proto = -1;
+    if (!name)
+        return nullptr;
+    // Winsock's protocol database may be absent (Wine without /etc/protocols)
+    struct protoent *pe = getprotobyname(name);
+    if (pe)
+        proto = pe->p_proto;
+    else if (!strcmp(name, "ip"))
+        proto = 0;
+    else if (!strcmp(name, "icmp"))
+        proto = 1;
+    else if (!strcmp(name, "tcp"))
+        proto = 6;
+    else if (!strcmp(name, "udp"))
+        proto = 17;
+    if (proto < 0)
+        return nullptr;
+    snprintf(nameCopy, sizeof(nameCopy), "%s", name);
+    out.p_name = nameCopy;
+    out.p_aliases = noAliases;
+    out.p_proto = proto;
     return &out;
 }
 

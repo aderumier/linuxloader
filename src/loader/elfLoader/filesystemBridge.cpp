@@ -6,12 +6,18 @@
 #include "memoryManager.hpp"
 #include "../log/log.h"
 #include <string>
+#include <unordered_map>
+#include <vector>
+#include <algorithm>
 #include <windows.h>
 #include <io.h>
 #include <direct.h>
 #include <cstdarg>
 #include "../config/config.h"
 #include "../common/gamePath.h"
+extern "C" {
+#include "../igs/igs.h"
+}
 
 extern std::string g_absoluteElfPath;
 
@@ -25,6 +31,156 @@ static_assert(sizeof(linux_stat64_safe) == 96, "Linux stat64 size mismatch");
 extern "C" int linuxEventIsFd(int fd);
 extern "C" int linuxEventFcntl(int fd, int cmd, long arg);
 
+
+// The directory cache, while an IGS game loads: Hero of Robots' Ogre lists
+// each media folder once per kind of file it looks for (17 times in a row),
+// then stats every match; on Windows each stat is two opens of the file (the
+// CRT's _stat64, then the file index). A folder's listing, its file indexes
+// included (FileIdBothDirectoryInfo), answers its readdir and the stat of
+// its files for 2 s; anything that changes files clears it.
+namespace
+{
+    struct CachedDir
+    {
+        std::vector<WIN32_FIND_DATAA> entries;
+        std::vector<uint64_t> fileIds;
+        std::unordered_map<std::string, size_t> byName; // lower case
+        DWORD volume = 0;
+        ULONGLONG made = 0;
+    };
+    SRWLOCK dirCacheLock = SRWLOCK_INIT;
+    std::unordered_map<std::string, CachedDir> dirCache; // key: lower-case Windows path, no trailing '\'
+    volatile LONG dirCacheGeneration, dirCacheBuiltGeneration;
+    const ULONGLONG DIR_CACHE_MS = 2000;
+
+    std::string lowerKey(const std::string &path)
+    {
+        std::string key = path;
+        while (key.size() > 1 && (key.back() == '\\' || key.back() == '/'))
+            key.pop_back();
+        for (char &c : key)
+            c = c == '/' ? '\\' : (char)tolower((unsigned char)c);
+        return key;
+    }
+
+    bool dirCacheOn()
+    {
+        return isIgsGame() && igsLoading();
+    }
+
+    // (with dirCacheLock held) the folder's listing, made if needed; NULL
+    // when it cannot be read
+    CachedDir *cachedDir(const std::string &winDir)
+    {
+        ULONGLONG now = GetTickCount64();
+        LONG generation = dirCacheGeneration;
+        if (generation != dirCacheBuiltGeneration)
+        {
+            dirCache.clear();
+            dirCacheBuiltGeneration = generation;
+        }
+        std::string key = lowerKey(winDir);
+        auto found = dirCache.find(key);
+        if (found != dirCache.end() && now - found->second.made < DIR_CACHE_MS)
+            return &found->second;
+        HANDLE h = CreateFileA(winDir.empty() ? "." : winDir.c_str(), FILE_LIST_DIRECTORY,
+                               FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
+                               FILE_FLAG_BACKUP_SEMANTICS, NULL);
+        if (h == INVALID_HANDLE_VALUE)
+            return NULL;
+        CachedDir dir;
+        BY_HANDLE_FILE_INFORMATION info;
+        if (GetFileInformationByHandle(h, &info))
+            dir.volume = info.dwVolumeSerialNumber;
+        static thread_local std::vector<unsigned char> buffer(64 * 1024);
+        FILE_INFO_BY_HANDLE_CLASS kind = FileIdBothDirectoryRestartInfo;
+        bool ok = true;
+        while (GetFileInformationByHandleEx(h, kind, buffer.data(), (DWORD)buffer.size()))
+        {
+            kind = FileIdBothDirectoryInfo;
+            for (unsigned char *p = buffer.data();;)
+            {
+                FILE_ID_BOTH_DIR_INFO *e = (FILE_ID_BOTH_DIR_INFO *)p;
+                WIN32_FIND_DATAA d;
+                memset(&d, 0, sizeof(d));
+                int n = WideCharToMultiByte(CP_ACP, 0, e->FileName, (int)(e->FileNameLength / 2), d.cFileName,
+                                            sizeof(d.cFileName) - 1, NULL, NULL);
+                d.cFileName[n > 0 ? n : 0] = '\0';
+                d.dwFileAttributes = e->FileAttributes;
+                d.ftCreationTime = *(FILETIME *)&e->CreationTime;
+                d.ftLastAccessTime = *(FILETIME *)&e->LastAccessTime;
+                d.ftLastWriteTime = *(FILETIME *)&e->LastWriteTime;
+                d.nFileSizeHigh = (DWORD)(e->EndOfFile.QuadPart >> 32);
+                d.nFileSizeLow = (DWORD)e->EndOfFile.QuadPart;
+                // (names the ANSI code page cannot spell: not cached)
+                if (n <= 0 || strchr(d.cFileName, '?'))
+                    ok = false;
+                std::string lower = d.cFileName;
+                for (char &c : lower)
+                    c = (char)tolower((unsigned char)c);
+                dir.byName[lower] = dir.entries.size();
+                dir.entries.push_back(d);
+                dir.fileIds.push_back((uint64_t)e->FileId.QuadPart);
+                if (!e->NextEntryOffset)
+                    break;
+                p += e->NextEntryOffset;
+            }
+        }
+        DWORD error = GetLastError();
+        CloseHandle(h);
+        if (!ok || error != ERROR_NO_MORE_FILES)
+            return NULL;
+        dir.made = now;
+        CachedDir &kept = dirCache[key];
+        kept = std::move(dir);
+        return &kept;
+    }
+}
+
+// Something changed files: the listings are thrown away.
+extern "C" void fsDirCacheChanged(void)
+{
+    InterlockedIncrement(&dirCacheGeneration);
+}
+
+namespace
+{
+    // The writes' bridges: the listings thrown away first.
+    FILE *cacheFopen(const char *path, const char *mode)
+    {
+        if (mode && strpbrk(mode, "wa+"))
+            fsDirCacheChanged();
+        return sharedFopen(path, mode);
+    }
+    FILE *cacheFopen64(const char *path, const char *mode)
+    {
+        if (mode && strpbrk(mode, "wa+"))
+            fsDirCacheChanged();
+        return sharedFopen64(path, mode);
+    }
+    int cacheOpen(const char *path, int flags, int mode)
+    {
+        if (flags & 0x243) // O_WRONLY, O_RDWR, O_CREAT, O_TRUNC
+            fsDirCacheChanged();
+        return sharedOpen(path, flags, mode);
+    }
+    int cacheWrite(int fd, const void *buf, size_t count)
+    {
+        fsDirCacheChanged();
+        return sharedWrite(fd, buf, count);
+    }
+    int cacheMkdir(const char *path, mode_t mode)
+    {
+        fsDirCacheChanged();
+        return sharedMkdir(path, mode);
+    }
+    int cacheRemove(const char *path)
+    {
+        fsDirCacheChanged();
+        return sharedRemove(path);
+    }
+}
+
 namespace FileSystemBridge
 {
 
@@ -33,7 +189,7 @@ namespace FileSystemBridge
         log_info("Initializing FileSystemBridge...");
 
         // Standard I/O functions
-        MAP("fopen", sharedFopen);
+        MAP("fopen", cacheFopen);
         MAP("fread", sharedFread);
         MAP("fwrite", bridgeFwrite);
         MAP("fseek", sharedFseek);
@@ -54,7 +210,7 @@ namespace FileSystemBridge
         MAP("flock", LibcBridge::bridgeStubSuccess);
 
         // LFS (Large File Support) functions
-        MAP("fopen64", sharedFopen64);
+        MAP("fopen64", cacheFopen64);
         MAP("fseeko64", sharedFseek);
         MAP("lseek64", _lseeki64);
         MAP("ftello64", sharedFtell);
@@ -64,12 +220,12 @@ namespace FileSystemBridge
 
         // POSIX low-level I/O functions
         MAP("read", sharedRead);
-        MAP("write", sharedWrite);
+        MAP("write", cacheWrite);
         MAP("__write", sharedWrite);
         MAP("close", sharedClose);
         MAP("lseek", bridgeLseek);
-        MAP("open", sharedOpen);
-        MAP("open64", sharedOpen);
+        MAP("open", cacheOpen);
+        MAP("open64", cacheOpen);
         MAP("readlink", bridgeReadlink);
         MAP("fdopen", bridgeFdopen);
         MAP("setvbuf", bridgeSetvbuf);
@@ -94,7 +250,7 @@ namespace FileSystemBridge
         MAP("ioctl", sharedIoctl);
         MAP("select", sharedSelect);
         MAP("creat", bridgeCreat);
-        MAP("mkdir", sharedMkdir);
+        MAP("mkdir", cacheMkdir);
         MAP("rmdir", bridgeRmdir);
         MAP("getcwd", bridgeGetcwd);
         MAP("opendir", bridgeOpendir);
@@ -109,7 +265,7 @@ namespace FileSystemBridge
         MAP("clearerr", clearerr);
 
         MAP("unlink", bridgeUnlink);
-        MAP("remove", sharedRemove);
+        MAP("remove", cacheRemove);
         MAP("rename", bridgeRename);
 
         MAP("stat", bridgeStat);
@@ -334,6 +490,7 @@ namespace FileSystemBridge
 
     int bridgeChdir(const char *path)
     {
+        fsDirCacheChanged();
         char pathBuf[MAX_PATH];
         path = gameRedirectPath(path, pathBuf, sizeof(pathBuf));
         char winPath[MAX_PATH];
@@ -349,6 +506,7 @@ namespace FileSystemBridge
 
     int bridgeCreat(const char *pathname, int mode)
     {
+        fsDirCacheChanged();
         if (strncmp(pathname, "/tmp", 4) == 0)
             pathname += 1;
 
@@ -362,6 +520,7 @@ namespace FileSystemBridge
 
     int bridgeRmdir(const char *path)
     {
+        fsDirCacheChanged();
         if (strncmp(path, "/home/disk2/ram/tmp", 4) == 0)
             return 0;
 
@@ -393,6 +552,19 @@ namespace FileSystemBridge
 
 extern "C"
 {
+    // FindNextFile, or the cached listing's next entry
+    static bool dirNext(DIR_Impl *dir)
+    {
+        if (dir->hFind == INVALID_HANDLE_VALUE)
+        {
+            if (dir->cachedNext >= dir->cached.size())
+                return false;
+            dir->findData = dir->cached[dir->cachedNext++];
+            return true;
+        }
+        return FindNextFileA(dir->hFind, &dir->findData) != 0;
+    }
+
     void *bridgeOpendir(const char *name)
     {
         log_debug("opendir(\"%s\")", name);
@@ -443,6 +615,23 @@ extern "C"
         DIR_Impl *dir = new DIR_Impl();
         dir->path = name; // logging uses original name
         dir->search = searchPath;
+        if (dirCacheOn())
+        {
+            AcquireSRWLockExclusive(&dirCacheLock);
+            CachedDir *cached = cachedDir(searchPath.substr(0, searchPath.size() - 2));
+            if (cached && !cached->entries.empty())
+                dir->cached = cached->entries;
+            ReleaseSRWLockExclusive(&dirCacheLock);
+            if (!dir->cached.empty())
+            {
+                dir->hFind = INVALID_HANDLE_VALUE;
+                dir->findData = dir->cached[0];
+                dir->cachedNext = 1;
+                dir->first_read = true;
+                dir->finished = false;
+                return (void *)dir;
+            }
+        }
         dir->hFind = FindFirstFileA(searchPath.c_str(), &dir->findData);
 
         if (dir->hFind == INVALID_HANDLE_VALUE)
@@ -472,7 +661,7 @@ extern "C"
         }
         else
         {
-            if (!FindNextFileA(dir->hFind, &dir->findData))
+            if (!dirNext(dir))
             {
                 dir->finished = true;
                 return NULL;
@@ -519,6 +708,14 @@ extern "C"
         if (!dirp)
             return;
         DIR_Impl *dir = (DIR_Impl *)dirp;
+        if (dir->hFind == INVALID_HANDLE_VALUE && !dir->cached.empty())
+        {
+            dir->findData = dir->cached[0];
+            dir->cachedNext = 1;
+            dir->first_read = true;
+            dir->finished = false;
+            return;
+        }
         if (dir->hFind != INVALID_HANDLE_VALUE)
             FindClose(dir->hFind);
         dir->hFind = FindFirstFileA(dir->search.c_str(), &dir->findData);
@@ -542,7 +739,7 @@ extern "C"
         }
         else
         {
-            if (!FindNextFileA(dir->hFind, &dir->findData))
+            if (!dirNext(dir))
             {
                 dir->finished = true;
                 *result = NULL;
@@ -582,7 +779,7 @@ extern "C"
         }
         else
         {
-            if (!FindNextFileA(dir->hFind, &dir->findData))
+            if (!dirNext(dir))
             {
                 dir->finished = true;
                 *result = NULL;
@@ -657,6 +854,7 @@ extern "C"
 
     int bridgeUnlink(const char *pathname)
     {
+        fsDirCacheChanged();
         char pathBuf[MAX_PATH];
         pathname = gameRedirectPath(pathname, pathBuf, sizeof(pathBuf));
         if (strncmp(pathname, "/tmp", 4) == 0)
@@ -668,6 +866,7 @@ extern "C"
 
     int bridgeRename(const char *oldpath, const char *newpath)
     {
+        fsDirCacheChanged();
         log_debug("rename(\" % s\", \" % s\")", oldpath, newpath);
         char oldBuf[MAX_PATH];
         oldpath = gameRedirectPath(oldpath, oldBuf, sizeof(oldBuf));
@@ -798,6 +997,84 @@ extern "C"
         SetFileId((HANDLE)_get_osfhandle(fd), buf, use_stat64);
     }
 
+    // A file in a cached listing: its stat as _stat64 and SetPathFileId
+    // give it (the CRT's mode bits, times, size; the volume and file index).
+    static bool statFromDirCache(const char *winPath, void *buf, bool use_stat64)
+    {
+        const char *slash = strrchr(winPath, '\\');
+        if (!slash || !slash[1] || strchr(winPath, '*') || strchr(winPath, '?'))
+            return false;
+        std::string name = slash + 1;
+        for (char &c : name)
+            c = (char)tolower((unsigned char)c);
+        if (name == "." || name == "..")
+            return false;
+        AcquireSRWLockExclusive(&dirCacheLock);
+        CachedDir *dir = cachedDir(std::string(winPath, slash - winPath));
+        auto found = dir ? dir->byName.find(name) : std::unordered_map<std::string, size_t>::iterator();
+        bool hit = dir && found != dir->byName.end();
+        WIN32_FIND_DATAA d;
+        uint64_t fileId = 0;
+        DWORD volume = 0;
+        if (hit)
+        {
+            d = dir->entries[found->second];
+            fileId = dir->fileIds[found->second];
+            volume = dir->volume;
+        }
+        ReleaseSRWLockExclusive(&dirCacheLock);
+        // (a reparse point: the CRT follows it, the listing does not)
+        if (!hit || (d.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT))
+            return false;
+
+        auto toTime = [](const FILETIME &t) -> __time64_t {
+            uint64_t v = ((uint64_t)t.dwHighDateTime << 32) | t.dwLowDateTime;
+            return v ? (__time64_t)(v / 10000000ULL - 11644473600ULL) : 0;
+        };
+        struct _stat64 st;
+        memset(&st, 0, sizeof(st));
+        unsigned short mode = (d.dwFileAttributes & FILE_ATTRIBUTE_READONLY) ? _S_IREAD : (_S_IREAD | _S_IWRITE);
+        if (d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+            mode |= _S_IFDIR | _S_IEXEC;
+        else
+        {
+            mode |= _S_IFREG;
+            const char *dot = strrchr(d.cFileName, '.');
+            if (dot && (!_stricmp(dot, ".exe") || !_stricmp(dot, ".cmd") || !_stricmp(dot, ".bat") || !_stricmp(dot, ".com")))
+                mode |= _S_IEXEC;
+        }
+        mode |= (mode & 0700) >> 3;
+        mode |= (mode & 0700) >> 6;
+        st.st_mode = mode;
+        st.st_nlink = 1;
+        st.st_size = (d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ? 0 : (((__int64)d.nFileSizeHigh << 32) | d.nFileSizeLow);
+        st.st_mtime = toTime(d.ftLastWriteTime);
+        st.st_atime = d.ftLastAccessTime.dwLowDateTime || d.ftLastAccessTime.dwHighDateTime ? toTime(d.ftLastAccessTime) : st.st_mtime;
+        st.st_ctime = d.ftCreationTime.dwLowDateTime || d.ftCreationTime.dwHighDateTime ? toTime(d.ftCreationTime) : st.st_mtime;
+        st.st_dev = st.st_rdev = winPath[1] == ':' ? (unsigned)(tolower((unsigned char)winPath[0]) - 'a') : (unsigned)_getdrive() - 1;
+        if (use_stat64)
+            CopyStat64(st, buf);
+        else
+            CopyStatVer3(st, buf);
+        // (SetFileId's)
+        uint32_t ino = (uint32_t)fileId ^ ((uint32_t)(fileId >> 32) * 0x9e3779b1u);
+        if (use_stat64)
+        {
+            struct linux_stat64_safe *dst = (struct linux_stat64_safe *)buf;
+            dst->st_dev = volume;
+            dst->st_dev_high = 0;
+            memcpy(dst->pad + 4, &ino, 4);
+            dst->st_ino = ino;
+        }
+        else
+        {
+            struct linux_stat_ver3 *dst = (struct linux_stat_ver3 *)buf;
+            dst->st_dev = volume;
+            dst->st_ino = ino;
+        }
+        return true;
+    }
+
     static int myStatImpl(const char *path, void *buf, bool use_stat64)
     {
         char pathBuf[MAX_PATH];
@@ -836,6 +1113,8 @@ extern "C"
         char winPath[MAX_PATH];
         ConvertPath(winPath, path, MAX_PATH);
         log_debug("stat: %s (as %s)", path, winPath);
+        if (dirCacheOn() && statFromDirCache(winPath, buf, use_stat64))
+            return 0;
         if (_stat64(winPath, &win_stat) != 0)
         {
             log_debug("stat failed: %s", path);
@@ -930,6 +1209,9 @@ extern "C"
         return 0;
     }
 
+    extern "C" int bridgeIsSocket(int fd);
+    extern "C" int bridgeSocketFcntl(int fd, int cmd, long arg);
+
     int bridgeFcntl(int fd, int cmd, ...)
     {
         log_debug("fcntl(fd=%d, cmd=%d)", fd, cmd);
@@ -942,6 +1224,15 @@ extern "C"
             long arg = va_arg(ap, long);
             va_end(ap);
             return linuxEventFcntl(fd, cmd, arg);
+        }
+        // (a socket's O_NONBLOCK: Winsock's FIONBIO)
+        if (bridgeIsSocket(fd))
+        {
+            va_list ap;
+            va_start(ap, cmd);
+            long arg = va_arg(ap, long);
+            va_end(ap);
+            return bridgeSocketFcntl(fd, cmd, arg);
         }
         return 0;
     }

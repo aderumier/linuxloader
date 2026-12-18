@@ -20,14 +20,14 @@ extern "C" {
                                 XSetWindowAttributes *attributes);
     int bridgeXDestroyWindow(Display *dpy, Window win);
     int bridgeXConfigureWindow(Display *dpy, Window win, unsigned long value_mask, int *changes);
-    void bridgeXMapWindow(Display *dpy, Window win);
+    int bridgeXMapWindow(Display *dpy, Window win);
     int bridgeXMoveWindow(Display *dpy, Window win, int x, int y);
     int bridgeXResizeWindow(Display *dpy, Window win, unsigned int width, unsigned int height);
     int bridgeXSync(Display *dpy, int discard);
     int bridgeXFlush(Display *dpy);
     void bridgeXLockDisplay(Display *dpy);
     void bridgeXUnlockDisplay(Display *dpy);
-    void bridgeXSetErrorHandler(void *handler);
+    void *bridgeXSetErrorHandler(void *handler);
     int bridgeXGetErrorText(Display *dpy, int code, char *buffer, int length);
 
     int bridgeXDisplayWidth(void *dpy, int screen_number);
@@ -44,8 +44,8 @@ extern "C" {
 
     // --- Event Handling ---
     int bridgeXPending(Display *dpy);
-    void bridgeXNextEvent(Display *dpy, XEvent *event_return);
-    void bridgeXSendEvent(Display *dpy, Window w, bool propagate, long event_mask, XEvent *event_send);
+    int bridgeXNextEvent(Display *dpy, XEvent *event_return);
+    int bridgeXSendEvent(Display *dpy, Window w, bool propagate, long event_mask, XEvent *event_send);
     
     int bridgeXCheckTypedEvent(Display *dpy, int type, XEvent *event_return);
     int bridgeXSelectInput(Display *dpy, Window win, long event_mask);
@@ -56,11 +56,11 @@ extern "C" {
     // --- Input (Mouse/Keyboard) ---
     int bridgeXQueryPointer(Display *dpy, Window win, Window *root_return, Window *child_return, int *root_x_return, int *root_y_return,
                              int *win_x_return, int *win_y_return, unsigned int *mask_return);
-    void bridgeXWarpPointer(Display *dpy, Window src_w, Window dest_w, int src_x, int src_y, unsigned int src_width,
+    int bridgeXWarpPointer(Display *dpy, Window src_w, Window dest_w, int src_x, int src_y, unsigned int src_width,
                              unsigned int src_height, int dest_x, int dest_y);
-    void bridgeXGrabPointer(Display *dpy, Window win, int owner_events, unsigned int event_mask, int pointer_mode, int keyboard_mode,
+    int bridgeXGrabPointer(Display *dpy, Window win, int owner_events, unsigned int event_mask, int pointer_mode, int keyboard_mode,
                              Window confine_to, Cursor cursor, Time time);
-    void bridgeXUngrabPointer(Display *dpy, Time time);
+    int bridgeXUngrabPointer(Display *dpy, Time time);
     int bridgeXGrabKeyboard(Display *dpy, Window win, int owner_events, int pointer_mode, int keyboard_mode, Time time);
     int bridgeXUngrabKeyboard(Display *dpy, Time time);
     int bridgeXAutoRepeatOn(Display *dpy);
@@ -78,7 +78,7 @@ extern "C" {
                                int nelements);
     int bridgeXParseColor(Display *dpy, Colormap colormap, const char *spec, int *color_return);
 
-    void bridgeXMapRaised(Display *dpy, Window w);
+    int bridgeXMapRaised(Display *dpy, Window w);
     void *bridgeXRRGetScreenResources(Display *dpy, Window window);
     void *bridgeXRRGetCrtcInfo(Display *dpy, int crtc);
     int bridgeXLookupString(XKeyEvent *key_event, char *buffer_return, int buffer_size, int *keysym_return, int *status_return);
@@ -89,7 +89,7 @@ extern "C" {
     int bridgeXSetWMProperties(Display *dpy, Window win, XTextProperty *window_name, XTextProperty *icon_name, char **argv, int argc,
                                 XSizeHints *normal_hints, XWMHints *wm_hints, XClassHint *class_hints);
     void bridgeXSetWMNormalHints(Display *dpy, Window w, XSizeHints *hints);
-    void bridgeXSetTransientForHint(Display *dpy, Window w, Window transient_for);
+    int bridgeXSetTransientForHint(Display *dpy, Window w, Window transient_for);
     int bridgeXStringListToTextProperty(char **list, int count, XTextProperty *text_prop_return);
 
     // --- Pixmaps & Cursors ---
@@ -100,7 +100,7 @@ extern "C" {
     int bridgeXFreePixmap(Display *dpy, Pixmap pixmap);
     int bridgeXFreeCursor(Display *dpy, Cursor cursor);
     int bridgeXDefineCursor(Display *dpy, Window w, Cursor c);
-    void bridgeXUndefineCursor(Display *dpy, Window w);
+    int bridgeXUndefineCursor(Display *dpy, Window w);
     Cursor bridgeXCreateFontCursor(Display *dpy, int shape);
     Pixmap bridgeXCreateBitmapFromData(Display *dpy, Drawable drawable, char *data, unsigned int width, unsigned int height);
 
@@ -116,7 +116,7 @@ extern "C" {
 
     // --- Misc / Legacy Stubs ---
     int bridgeXInitThreads();
-    void bridgeXFree(void *data);
+    int bridgeXFree(void *data);
     int bridgeXReply(Display *dpy, int *rep, int size, int expect_reply);
 
     XWMHints *bridgeXAllocWMHints();
@@ -125,11 +125,11 @@ extern "C" {
     int bridgeXDefaultScreen(Display *dpy);
     Window bridgeXRootWindow(Display *dpy, int screen);
     char *bridgeXDisplayName(Display *dpy);
-    int bridgeXQueryExtension(Display *dpy, const char *name, int *evenbase, int *errbase);
+    int bridgeXQueryExtension(Display *dpy, const char *name, int *majorOpcode, int *firstEvent, int *firstError);
     int bridgeXMissingExtension(Display *dpy, int *evenbase, int *errbase);
     int bridgeXEventsQueued(Display *dpy, int mode);
     int bridgeXPeekEvent(Display *dpy, XEvent *event_return);
-    int bridgeXMaskEvent(Display *dpy, long event_mask, int event_type);
+    int bridgeXMaskEvent(Display *dpy, long eventMask, XEvent *event);
     int bridgeXIfEvent(Display *dpy, XEvent *event, int (*predicate)(Display *, XEvent *, char *), char *arg);
     Window bridgeXCreateSimpleWindow(Display *dpy, Window parent, int x, int y, unsigned int width, unsigned int height,
                                      unsigned int border_width, unsigned long border_pixel, unsigned long background_pixel);
@@ -146,12 +146,13 @@ extern "C" {
     int bridgeXChangePointerControl(Display *dpy, int mouse_gain, int mouse_speed, int min_denom, int max_denom, int threshold);
     int bridgeXGetPointerControl(Display *dpy, int *accel_numerator_ret, int *accel_denominator_ret, int *threshold_ret);
     XVisualInfo *bridgeXGetVisualInfo(Display *dpy, long valuemask, XVisualInfo *vistr, int *nitems);
-    int bridgeXMatchVisualInfo(Display *dpy, int depth, int class_type, XVisualInfo *vistr);
+    int bridgeXMatchVisualInfo(Display *dpy, int screen, int depth, int class_type, XVisualInfo *vistr);
     VisualID bridgeXVisualIDFromVisual(Visual *visual);
     unsigned long bridgeXCreateGC(Display *dpy, Drawable d, unsigned long valuemask, void *values);
     int bridgeXFreeGC(Display *dpy, unsigned long gc);
     Pixmap bridgeXCreatePixmap(Display *dpy, Drawable d, unsigned int width, unsigned int height, unsigned int depth);
-    void *bridgeXCreateImage(Display *dpy, Visual *visual, unsigned int depth, int format, char *data, unsigned int width, unsigned int height);
+    void *bridgeXCreateImage(Display *dpy, Visual *visual, unsigned int depth, int format, int offset, char *data,
+                             unsigned int width, unsigned int height, int bitmapPad, int bytesPerLine);
     int bridgeXPutImage(Display *dpy, unsigned long gc, Pixmap src, void *image, int sx, int sy, int dx, int dy, unsigned int width, unsigned int height);
     int bridgeXListPixmapFormats(Display *dpy, int *nformats_return);
     int bridgeXShmQueryExtension(Display *dpy);
@@ -163,7 +164,7 @@ extern "C" {
     int bridgeXQueryKeymap(Display *dpy, char *key_return);
     int bridgeXRefreshKeyboardMapping(void *event);
     void *bridgeXGetModifierMapping(Display *dpy);
-    void bridgeXFreeModifiermap(void *modmap);
+    int bridgeXFreeModifiermap(void *modmap);
     int bridgeXAllocColor(Display *dpy, Colormap cmap, void *color_return);
     int bridgeXFreeColors(Display *dpy, Colormap cmap, int *list, int ncolors, int deltops);
     int bridgeXQueryColors(Display *dpy, Colormap cmap, void *color, int ncolors);
@@ -178,20 +179,21 @@ extern "C" {
     int bridgeXutf8TextListToTextProperty(char **list, int count, void *text_prop_return, int mode);
     int bridgeXutf8LookupString(Display *dpy, XKeyEvent *key_event, char *buffer_return, int nbytes, int *keysym_return, int *status_return);
     int bridgeXSetIOErrorHandler(int (*IOErrorHandler)(Display *));
-    int bridgeXGetErrorDatabaseText(Display *dpy, const char *name, const char *value, char *buffer, unsigned long nbuffer);
-    void bridgeXextAddDisplay(Display *dpy, void *xext);
+    int bridgeXGetErrorDatabaseText(Display *dpy, const char *name, const char *message, const char *defaultString,
+                                    char *buffer, int nbuffer);
+    void *bridgeXextAddDisplay(void *extinfo, Display *dpy, const char *name, void *hooks, int nevents, void *data);
     int bridgeXextCreateExtension(Display *dpy, void *info, int extension, int event_base, int error_base);
     void bridgeXextDestroyExtension(Display *dpy, void *info);
-    void bridgeXextRemoveDisplay(Display *dpy, void *xext);
-    void bridgeXSetExtensionErrorHandler(void *handler);
+    int bridgeXextRemoveDisplay(Display *dpy, void *xext);
+    void *bridgeXSetExtensionErrorHandler(void *handler);
     void bridgeXESetEventToWire(Display *dpy, void *event, void *xEvent);
     void bridgeXESetWireToEvent(Display *dpy, void *event, void *wire);
-    int bridge_XEatData(Display *dpy, int n, int *read_all);
+    void bridge_XEatData(Display *dpy, unsigned long n);
     void *bridge_XGetRequest(Display *dpy, unsigned char type, size_t len);
     int bridge_XSend(Display *dpy, char *request, int extra, int async);
     int bridge_XRead(Display *dpy, char *buf, int len);
     int bridge_XReadPad(Display *dpy, char *buf, int len, int padlen);
-    void bridge_XSetLastRequestRead(Display *dpy);
+    int bridge_XSetLastRequestRead(Display *dpy);
     int bridge_XFlushGCCache(Display *dpy);
     void *bridgeXOpenIM(Display *dpy, char **args, int nargs);
     int bridgeXCloseIM(void *im);

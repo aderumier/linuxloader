@@ -20,7 +20,6 @@
 // is its error (0: none).
 
 #include <errno.h>
-#include <glob.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -28,8 +27,13 @@
 #include <string.h>
 #include <time.h>
 #include <sys/stat.h>
+#ifdef _WIN32
+#include "igsWin.h"
+#else
+#include <glob.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#endif
 
 #include <SDL3/SDL_gamepad.h>
 
@@ -216,14 +220,27 @@ static char **rc4Buffer;
 __attribute__((force_align_arg_pointer)) static char *wedoRc4Malloc(const char *path)
 {
     static const char version[] = "version 58\nversionname M208TW\n";
-    char *buffer = malloc(sizeof(version));
+#ifdef _WIN32
+    // (the game's heap, the loader's allocator: the game frees it)
+    static void *(*gameMalloc)(size_t);
+    static void (*gameFree)(void *);
+    if (!gameMalloc)
+    {
+        *(void **)&gameMalloc = igsWinSymbol("malloc");
+        *(void **)&gameFree = igsWinSymbol("free");
+    }
+#else
+    void *(*gameMalloc)(size_t) = malloc;
+    void (*gameFree)(void *) = free;
+#endif
+    char *buffer = gameMalloc(sizeof(version));
     if (!buffer)
         return NULL;
     memcpy(buffer, version, sizeof(version));
     if (trace)
         printf("IGS WEDO: %s deciphered as its version\n", path);
     if (*rc4Buffer)
-        free(*rc4Buffer);
+        gameFree(*rc4Buffer);
     *rc4Buffer = buffer;
     return buffer;
 }
@@ -234,6 +251,93 @@ __attribute__((force_align_arg_pointer)) static char *wedoRc4Malloc(const char *
 // tmp/ (where the loader's file calls take the game's /tmp/ paths), rm
 // only there; the mixer's (aumix) and anything else left out.
 #define WEDO_TMP "tmp"
+#ifdef _WIN32
+// Windows: cp and rm done here (their options ignored): cp's last argument
+// the destination (a directory: each source's name in it), rm's each file.
+// A directory copied with its contents (cp -r: the game stages its sound
+// folders, ./sound/effect/ into /tmp/effect).
+static int copyTree(const char *source, const char *target)
+{
+    char pattern[MAX_PATH];
+    WIN32_FIND_DATAA found;
+    int result = 0;
+
+    CreateDirectoryA(target, NULL);
+    snprintf(pattern, sizeof(pattern), "%s/*", source);
+    HANDLE h = FindFirstFileA(pattern, &found);
+    if (h == INVALID_HANDLE_VALUE)
+        return 1;
+    do
+    {
+        char from[MAX_PATH], to[MAX_PATH];
+        if (!strcmp(found.cFileName, ".") || !strcmp(found.cFileName, ".."))
+            continue;
+        snprintf(from, sizeof(from), "%s/%s", source, found.cFileName);
+        snprintf(to, sizeof(to), "%s/%s", target, found.cFileName);
+        if (found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+            result |= copyTree(from, to);
+        else if (!CopyFileA(from, to, FALSE))
+            result = 1;
+    } while (FindNextFileA(h, &found));
+    FindClose(h);
+    return result;
+}
+
+static int run(char *const all[])
+{
+    // (the options left out, wherever they are: the game's "cp a b -f")
+    size_t total = 0, argc = 0, first = 1;
+    int result = 0;
+
+    while (all[total])
+        total++;
+    const char **argv = malloc((total + 1) * sizeof(*argv));
+    if (!argv)
+        return -1;
+    for (size_t i = 0; i < total; i++)
+        if (i == 0 || all[i][0] != '-')
+            argv[argc++] = all[i];
+    argv[argc] = NULL;
+    if (!strcmp(argv[0], "rm"))
+    {
+        for (size_t i = first; i < argc; i++)
+            if (!DeleteFileA(argv[i]))
+                result = 1;
+        free(argv);
+        return result;
+    }
+    if (argc < first + 2)
+    {
+        free(argv);
+        return 1;
+    }
+    const char *destination = argv[argc - 1];
+    DWORD attributes = GetFileAttributesA(destination);
+    int toDirectory = attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY);
+    for (size_t i = first; i < argc - 1; i++)
+    {
+        char target[MAX_PATH], source[MAX_PATH];
+        snprintf(source, sizeof(source), "%s", argv[i]);
+        size_t length = strlen(source);
+        while (length > 1 && (source[length - 1] == '/' || source[length - 1] == '\\'))
+            source[--length] = 0; // (./sound/effect/: its name effect)
+        const char *name = source + length;
+        while (name > source && name[-1] != '/' && name[-1] != '\\')
+            name--;
+        if (toDirectory)
+            snprintf(target, sizeof(target), "%s/%s", destination, name);
+        else
+            snprintf(target, sizeof(target), "%s", destination);
+        DWORD kind = GetFileAttributesA(source);
+        if (kind != INVALID_FILE_ATTRIBUTES && (kind & FILE_ATTRIBUTE_DIRECTORY))
+            result |= copyTree(source, target);
+        else if (!CopyFileA(source, target, FALSE))
+            result = 1;
+    }
+    free(argv);
+    return result;
+}
+#else
 static int run(char *const argv[])
 {
     pid_t pid = fork();
@@ -247,6 +351,7 @@ static int run(char *const argv[])
         return -1;
     return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }
+#endif
 
 __attribute__((force_align_arg_pointer)) static int wedoSystem(const char *command)
 {
@@ -305,6 +410,25 @@ __attribute__((force_align_arg_pointer)) static int wedoSystem(const char *comma
             goto done;
         if (strpbrk(path, "*?["))
         {
+#ifdef _WIN32
+            // (the wildcards in the name only, as the game's)
+            WIN32_FIND_DATAA found;
+            HANDLE h = FindFirstFileA(path, &found);
+            const char *slash = strrchr(path, '/');
+            int directory = slash ? (int)(slash - path + 1) : 0;
+            if (h != INVALID_HANDLE_VALUE)
+            {
+                do
+                {
+                    char match[512];
+                    if (found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+                        continue;
+                    snprintf(match, sizeof(match), "%.*s%s", directory, path, found.cFileName);
+                    ADD(match);
+                } while (FindNextFileA(h, &found));
+                FindClose(h);
+            }
+#else
             glob_t found;
             if (glob(path, 0, NULL, &found) == 0)
             {
@@ -312,6 +436,7 @@ __attribute__((force_align_arg_pointer)) static int wedoSystem(const char *comma
                     ADD(found.gl_pathv[k]);
                 globfree(&found);
             }
+#endif
         }
         else
             ADD(path);

@@ -1,5 +1,9 @@
 #if defined(_WIN32) || defined(__MINGW32__)
 #include <winsock2.h>
+extern "C"
+{
+#include "../common/hostNic.h"
+}
 #include "../redirections/filesystemShared.h"
 #include "memoryManager.hpp"
 #include "libcBridge.hpp"
@@ -20,6 +24,7 @@
 #include <process.h>
 #include <sys/stat.h>
 #include <sys/time.h>
+#include <sys/timeb.h>
 #include <sys/utime.h>
 #include <wctype.h>
 #include <windows.h>
@@ -82,6 +87,16 @@ int llPreciseSleeps;
 
 extern "C" int namcoEs1DropCommand(const char *command);
 extern "C" int namcoN2Command(const char *command, int *status);
+
+// sigaltstack: accepted, the old one none (the signals the loader delivers
+// run on the thread's own stack; Mono sets one up for its stack overflows)
+static int bridgeSigaltstack(const void *stack, void *old)
+{
+    (void)stack;
+    if (old)
+        memset(old, 0, 12), ((int *)old)[1] = 2; // { NULL, SS_DISABLE, 0 }
+    return 0;
+}
 
 namespace LibcBridge
 {
@@ -303,6 +318,7 @@ namespace LibcBridge
         MAP("sigaction", bridgeSigaction);
         MAP("setrlimit", bridgeStubSuccess);
         MAP("alarm", bridgeStubSuccess);
+        MAP("sigaltstack", bridgeSigaltstack);
         MAP("qsort", bridgeQsort);
         MAP("poll", bridgePoll);
         MAP("bsearch", bridgeBsearch);
@@ -434,15 +450,22 @@ namespace LibcBridge
                      "jmp *%ecx\n\t");
     }
 
+    extern "C" void llFaultStack(uint32_t code, uint32_t eip, uint32_t esp);
+
     void bridgeAbort()
     {
         log_fatal("abort() called by ELF! (from %p)", __builtin_return_address(0));
+        // (LL_FAULT_STACK: its callers, as for a fault: a C++ exception no
+        // one caught, std::terminate's)
+        uint32_t esp;
+        __asm__ volatile("mov %%esp, %0" : "=r"(esp));
+        llFaultStack(0x40000015 /* STATUS_FATAL_APP_EXIT */, (uint32_t)(uintptr_t)__builtin_return_address(0), esp);
         ::abort();
     }
 
     void bridgeExit(int status)
     {
-        log_fatal("exit(%d) called by ELF!", status);
+        log_fatal("exit(%d) called by ELF! (from %p)", status, __builtin_return_address(0));
         ::exit(status);
     }
 
@@ -1542,10 +1565,27 @@ namespace LibcBridge
         return strftime(s, maxsize, translated, timeptr);
     }
 
+    // glibc's i386 struct timeb: a 32-bit time_t, then millitm, timezone and
+    // dstflag (12 bytes). MinGW's has a 64-bit time: written as it is, it ran
+    // past the game's (Fish Hunter SKL 2's on its stack, over its return).
+    struct LinuxTimeb
+    {
+        int32_t time;
+        uint16_t millitm;
+        int16_t timezone;
+        int16_t dstflag;
+    };
+
     void bridgeFtime(struct timeb *tp)
     {
         log_trace("Intercepted ftime");
-        ftime(tp);
+        struct __timeb64 now;
+        _ftime64(&now);
+        LinuxTimeb *out = reinterpret_cast<LinuxTimeb *>(tp);
+        out->time = (int32_t)now.time;
+        out->millitm = now.millitm;
+        out->timezone = now.timezone;
+        out->dstflag = now.dstflag;
     }
 
     double bridgeDifftime(time_t time1, time_t time2)
@@ -1786,7 +1826,8 @@ namespace LibcBridge
         if (strncmp(command, "touch /var/tmp/warning", 20) == 0)
             command = "type nul > .\\tmp\\warning";
 
-        if (strncmp(command, "ifconfig eth0", 11) == 0)
+        // (the host's adapters never changed: hostNic.h)
+        if (strncmp(command, "ifconfig eth0", 11) == 0 || hostNicChangingCommand(command))
             return 0;
 
         // Namco: the cabinet's shell commands (the network config, the work
@@ -1985,8 +2026,13 @@ namespace LibcBridge
                 win_sig = SIGSEGV;
                 break;
             default:
+                // Linux takes any other (SIGPIPE ignored, SIGUSR1...), as
+                // the games count on: Vibraphone's network start failed on
+                // SIG_ERR for SIGPIPE. Not raised here: the default kept.
                 log_info("signal: unsupported signal %d", signum);
-                return (void (*)(int))-1; // SIG_ERR
+                if (signum <= 0 || signum > 64 || signum == 9 || signum == 19)
+                    return (void (*)(int))-1; // SIG_ERR (SIGKILL, SIGSTOP)
+                return (void (*)(int))0;      // SIG_DFL
         }
 
         return installGuestSignal(signum, win_sig, handler);
@@ -2142,6 +2188,7 @@ namespace LibcBridge
 
 #define L_MAP_FAILED ((void *)-1)
 #define L_MAP_ANONYMOUS 0x20
+#define L_MAP_FIXED 0x10
 #define L_PROT_EXEC 0x4
 
     void *bridgeMmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset)
@@ -2169,6 +2216,11 @@ namespace LibcBridge
                 winProt = PAGE_EXECUTE_READWRITE;
 
             void *ret = VirtualAlloc(addr, length, MEM_COMMIT | MEM_RESERVE, winProt);
+            // An address that is only a hint (no MAP_FIXED), taken: any
+            // other, as Linux gives (Mono's Boehm GC asks for its heap next
+            // to its last block)
+            if (!ret && addr && !(flags & L_MAP_FIXED))
+                ret = VirtualAlloc(NULL, length, MEM_COMMIT | MEM_RESERVE, winProt);
             if (!ret)
                 return L_MAP_FAILED;
             return ret;

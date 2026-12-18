@@ -624,6 +624,11 @@ static const IgsGame games[] = {
         .a36PlxBarMap = 0x08161880,
         .a36PlxDone = {0x08160e30, 0x08160f40, 0x081615a0, 0x08161e20},
         .a36PlxDoorbell = 0x080983bd,
+        // Its attract loop starts its card reader's timer in its mode 1 only,
+        // but stops and reads it whenever the reader is there: else with the
+        // stack's leftover as its index (a crash on Windows, the loader's
+        // reader there). Started whenever the reader is there (jne -> nops).
+        .a27CodePatches = {0x080a5aab, 0x90, 0x080a5aac, 0x90},
     },
     {
         // Rock Fever 5 (RF5v2): the same board and cabinet; its doorbell

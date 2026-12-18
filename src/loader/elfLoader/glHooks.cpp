@@ -4107,6 +4107,21 @@ void *GLHooks_GetProcAddress(const char *procName)
 #endif
     void *proc = (void *)SDL_GL_GetProcAddress(procName);
 #if defined(_WIN32) || defined(__MINGW32__)
+    // A context the loader's SDL did not make (the IGS games' own SDL 1.2
+    // DLL's): WGL's, then opengl32's exports (Fish Hunter's GL 1.2 check).
+    HMODULE opengl32 = proc ? NULL : GetModuleHandleA("opengl32.dll");
+    if (opengl32)
+    {
+        void *(WINAPI * getContext)(void) = (void *(WINAPI *)(void))GetProcAddress(opengl32, "wglGetCurrentContext");
+        void *(WINAPI * wglProc)(const char *) =
+            (void *(WINAPI *)(const char *))GetProcAddress(opengl32, "wglGetProcAddress");
+        if (getContext && wglProc && getContext())
+        {
+            proc = wglProc(procName);
+            if ((uintptr_t)proc <= 3 || (intptr_t)proc == -1)
+                proc = (void *)GetProcAddress(opengl32, procName);
+        }
+    }
     if (proc)
         return stdcallThunk(proc);
 #else

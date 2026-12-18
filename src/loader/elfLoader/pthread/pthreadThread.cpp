@@ -110,6 +110,7 @@ int PthreadEmu::pthreadAttrInit(void *attr)
     a->stack_size = 0; // Default
     a->sched_policy = 0;
     a->sched_priority = 0;
+    a->stack_addr = nullptr;
 
     *(void **)attr = a;
     return 0;
@@ -179,6 +180,41 @@ int PthreadEmu::pthreadAttrSetstack(void *attr, void *stackaddr, size_t stacksiz
 {
     (void)stackaddr;
     return pthreadAttrSetstacksize(attr, stacksize);
+}
+
+// The calling thread's attributes (Mono, in Crazy Shoot's Unity player,
+// asks for its own to find its stack's bounds): its stack, the allocation
+// its stack pointer is in (a Windows thread's, or the loader's own stack for
+// the game's main thread).
+int PthreadEmu::pthreadGetattrNp(uint32_t thread, void *attr)
+{
+    (void)thread;
+    if (pthreadAttrInit(attr) != 0)
+        return LINUX_EINVAL;
+    PthreadAttrInternal *a = *(PthreadAttrInternal **)attr;
+    MEMORY_BASIC_INFORMATION info;
+    volatile char onStack = 0; // (an address in this thread's stack)
+    if (VirtualQuery((const void *)&onStack, &info, sizeof(info)))
+    {
+        uint8_t *base = (uint8_t *)info.AllocationBase, *p = base;
+        while (VirtualQuery(p, &info, sizeof(info)) && info.AllocationBase == base && info.RegionSize)
+            p += info.RegionSize;
+        a->stack_addr = base;
+        a->stack_size = (size_t)(p - base);
+    }
+    return 0;
+}
+
+int PthreadEmu::pthreadAttrGetstack(const void *attr, void **stackaddr, size_t *stacksize)
+{
+    if (!attr || !stackaddr || !stacksize)
+        return LINUX_EINVAL;
+    PthreadAttrInternal *a = *(PthreadAttrInternal **)attr;
+    if (!a)
+        return LINUX_EINVAL;
+    *stackaddr = a->stack_addr;
+    *stacksize = a->stack_size;
+    return 0;
 }
 
 int PthreadEmu::pthreadAttrSetaffinityNp(void *attr, size_t cpusetsize, const void *cpuset)

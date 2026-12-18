@@ -91,6 +91,8 @@ namespace PthreadBridge
         MAP("pthread_attr_setstacksize", PthreadEmu::pthreadAttrSetstacksize);
         MAP("pthread_attr_getstacksize", PthreadEmu::pthreadAttrGetstacksize);
         MAP("pthread_attr_setstack", PthreadEmu::pthreadAttrSetstack);
+        MAP("pthread_attr_getstack", PthreadEmu::pthreadAttrGetstack);
+        MAP("pthread_getattr_np", PthreadEmu::pthreadGetattrNp);
         MAP("pthread_attr_setaffinity_np", PthreadEmu::pthreadAttrSetaffinityNp);
         MAP("pthread_attr_setdetachstate", PthreadEmu::pthreadAttrSetdetachstate);
         MAP("pthread_attr_getdetachstate", PthreadEmu::pthreadAttrGetdetachstate);

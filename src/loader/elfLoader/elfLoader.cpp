@@ -1123,8 +1123,13 @@ bool ElfLoader::ExportSymbols()
             if (type == STT_TLS && shndx != 0 && !symbolName.empty())
                 Tls::RegisterSymbol(symbolName.c_str(), m_TlsModid, static_cast<uint32_t>(value));
 
+            // (STT_NOTYPE: assembly labels exported as functions, FMOD Ex's
+            // SIMD mixers called from its own C code; not the linker's
+            // boundary markers, which every module defines)
+            bool label = type == STT_NOTYPE && shndx < 0xff00 && symbolName != "_end" && symbolName != "_edata" &&
+                         symbolName != "__bss_start" && symbolName != "_etext";
             if (value != 0 && shndx != 0 && (bind == STB_GLOBAL || bind == STB_WEAK || bind == 10) &&
-                (type == STT_FUNC || type == STT_OBJECT || type == 10))
+                (type == STT_FUNC || type == STT_OBJECT || type == 10 || label))
             {
                 void *symbolAddr = reinterpret_cast<void *>(value + m_LoadBias);
                 SymbolResolver::GetInstance().RegisterNativeSymbol(symbolName, symbolAddr);

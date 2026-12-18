@@ -376,6 +376,7 @@ elseif(WIN32 OR MINGW OR CMAKE_C_COMPILER MATCHES "mingw")
         src/loader/common/sindenGuns.c
         src/loader/common/gunCrosshair.c
         src/loader/common/winProfile.c
+        src/loader/common/hostNic.c
         src/loader/graphics/shaderWork/*.c
         src/loader/elfLoader/*.cpp
         src/loader/elfLoader/pthread/*.cpp
@@ -386,17 +387,21 @@ elseif(WIN32 OR MINGW OR CMAKE_C_COMPILER MATCHES "mingw")
 
     # glibc's errno for the Gaelco executables: the resolver answers it here.
     list(FILTER SRC_FILES EXCLUDE REGEX "gaelcoErrno")
-    # IGS: the A36 board's games (Hero of Robots); the other boards' are
-    # not ported yet (igsWinStubs.c stands in for them), nor the card
-    # binder (ImGui).
-    list(FILTER SRC_FILES EXCLUDE REGEX "igs/igs(A27|Wedo|Ggb|Geode|Cimarron|Iq2008|Sd2|Sr1)\\.c")
-    # The IGS boards' ARM CPU, interpreted at the board's clock: optimized
-    # (the loader's own -O0 ran it too slowly for Hero of Robots' loading)
-    set_source_files_properties(src/loader/igs/igsArm7.c src/loader/igs/igsA36.c src/loader/igs/igsStm32.c
-        PROPERTIES COMPILE_OPTIONS "-O2;-fno-strict-aliasing")
+    # IGS: every board, and Hero of Robots' card binder, drawn with Dear
+    # ImGui (MIT) over the game's frame.
+    list(APPEND SRC_FILES
+        src/loader/igs/igsBinder.cpp
+        src/imgui/imgui.cpp
+        src/imgui/imgui_draw.cpp
+        src/imgui/imgui_tables.cpp
+        src/imgui/imgui_widgets.cpp
+        src/imgui/imgui_impl_opengl3.cpp)
 
     # Executable target
     add_executable(linuxloader ${SRC_FILES})
+    target_compile_definitions(linuxloader PRIVATE IMGUI_DISABLE_DEMO_WINDOWS IMGUI_DISABLE_DEBUG_TOOLS
+        OVERLAY_FONT_PATH=${PROJECT_SOURCE_DIR}/src/fonts/cozette.ttf)
+    target_include_directories(linuxloader PRIVATE ${PROJECT_SOURCE_DIR}/src/imgui)
 
     target_compile_definitions(${PROJECT_NAME} PRIVATE
         _WIN32_WINNT=0x0600
@@ -405,7 +410,12 @@ elseif(WIN32 OR MINGW OR CMAKE_C_COMPILER MATCHES "mingw")
 
     # Guest code is i386 SysV and needs a 16-byte aligned ESP at every call;
     # MinGW defaults to 4, so both flags are required to realign native->guest calls.
+    # Optimized, as the Linux build (RelWithDebInfo): every libc, file and
+    # thread call of the games goes through the bridges (unoptimized, Hero
+    # of Robots loaded in 29 s on Windows, 20 s with -O2).
     target_compile_options(${PROJECT_NAME} PRIVATE
+        -O2
+        -fno-strict-aliasing
         -mincoming-stack-boundary=2
         -mpreferred-stack-boundary=4
         -Wall

@@ -49,6 +49,7 @@ linuxloader\
   run-wlpm.bat      games\World's Largest Pac-Man\
   run-sif.bat       games\Space Invaders Frenzy\
   run-sd3.bat       games\Speed Driver 3\ (game\ and data\)
+  run-*.bat         the other IGS games: see IGS games
   run-pinkpanther.bat games\Pink Panther Jewel Heist\
   run-tippin.bat    games\Tippin Bloks\
   run-bbhpro.bat    games\Big Buck Hunter Pro\
@@ -414,7 +415,61 @@ decrypted `game_dump.exec` next to the original `game` and the game's data
 settings and audits there. The mouse (or a light gun, see Light guns) aims
 and its left button fires; 5/6 add coins, 1/2 start, F2 opens test.
 
-## Speed Driver 3
+## IGS games
+
+Each `.bat` file runs one game from its folder in `games\`, the game's
+image unpacked as it is (the folder must be writable: the games keep their
+settings, records and bookkeeping there). The boards (IGS036, A27, A36,
+the I/O and card boards) are the loader's.
+
+```
+  run-demon.bat     games\Demon Hunter\
+  run-ezt.bat       games\EZ Touch (Shou Zhi Zhi)\
+  run-fh2.bat       games\Fish Hunter SKL 2\
+  run-ggb2.bat      games\Go Go Ball 2 DX\
+  run-gc.bat        games\Gold Captain\
+  run-hor.bat       games\Hero of Robots\
+  run-iqnet.bat     games\IQnet\
+  run-iq2008.bat    games\IQ Paradise 2008\
+  run-iq4.bat       games\IQ Paradise Part 4\
+  run-mb.bat        games\MuziBox\
+  run-op.bat        games\Ocean Party\
+  run-pf.bat        games\Panda Family\
+  run-pm1.bat       games\Percussion Master\
+  run-pm2.bat       games\Percussion Master 2\
+  run-pm3.bat       games\Percussion Master 3\
+  run-pm2008.bat    games\Percussion Master 2008\
+  run-pmkids.bat    games\Percussion Master Kids\
+  run-pmplus.bat    games\Percussion Master Plus\
+  run-pr.bat        games\Pirate Revenge\
+  run-pt.bat        games\Power Truck\
+  run-pts.bat       games\Power Truck S\
+  run-rf5.bat       games\Rock Fever 5\
+  run-scratch.bat   games\Scratch\
+  run-sd.bat        games\Speed Driver\
+  run-sd2.bat       games\Speed Driver 2\
+  run-sd3.bat       games\Speed Driver 3\
+  run-sd4.bat       games\Speed Driver 4\
+  run-sr.bat        games\Speed Rider\
+  run-sr2.bat       games\Speed Rider 2\
+  run-vib.bat       games\Vibraphone\
+  run-wedo.bat      games\We Dancing Online 2\
+```
+
+Keys, for most of them: 5 adds a coin, 1 starts and confirms, F2 opens the
+test menu, F1 is service. The racing games (Speed Driver, Speed Rider,
+Power Truck): the arrows steer (or lean), accelerate and brake, Space
+boosts. Gold Captain and Pirate Revenge: the arrows turn the helm, Space or
+the left mouse button fires, Z or the right one starts. The touch screen
+games (EZ Touch, the IQ games, Panda Family, Vibraphone, Go Go Ball): the
+mouse. Each game's own keys are in its page in the project's `docs/`
+folder (for example `docs/speed-rider.md`), not in this zip.
+
+The cabinet's network is simulated: a game never changes a Windows network
+adapter. `[Network] NIC_NAME` names the adapter (as Windows shows it) whose
+address the games see as their cabinet's.
+
+### Speed Driver 3
 
 `run-sd3.bat` starts IGS's Speed Driver 3. Its folder is the TeknoRaven
 package (`game\`, `data\`), writable: the game runs from `game\` and keeps

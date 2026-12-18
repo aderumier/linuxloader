@@ -42,22 +42,34 @@
 
 // The library links without the C runtime's start files (-nostdlib): its
 // C++ globals' destructors are registered against this.
+#ifndef _WIN32
 extern "C" {
 __attribute__((visibility("hidden"))) void *__dso_handle = &__dso_handle;
 }
+#endif
 
 #define binderLog(...) fprintf(stderr, "IGS binder: " __VA_ARGS__)
 
 // The Cozette font (MIT, src/fonts), in the library.
 #define FONT_STR2(x) #x
 #define FONT_STR(x) FONT_STR2(x)
-__asm__(".section .rodata\n"
+#ifdef _WIN32
+// PE: no .previous; the compiler names its own sections after this
+#define FONT_SECTION ".section .rdata,\"dr\"\n"
+#define FONT_SECTION_END ".text\n"
+#else
+#define FONT_SECTION ".section .rodata\n"
+#define FONT_SECTION_END ".previous\n"
+#endif
+__asm__(FONT_SECTION
         ".balign 16\n"
         "igsCozetteTtf:\n"
         ".incbin \"" FONT_STR(OVERLAY_FONT_PATH) "\"\n"
         "igsCozetteTtfEnd:\n"
-        ".previous\n");
-extern "C" const unsigned char igsCozetteTtf[], igsCozetteTtfEnd[];
+        FONT_SECTION_END);
+// (by their assembler names: 32-bit Windows puts a _ before C names)
+extern "C" const unsigned char igsCozetteTtf[] __asm__("igsCozetteTtf");
+extern "C" const unsigned char igsCozetteTtfEnd[] __asm__("igsCozetteTtfEnd");
 static const float COZETTE_SIZE = 13.0f;
 
 #define CARD_TABLE "../media/localization/Card/QRCardRes.csv"

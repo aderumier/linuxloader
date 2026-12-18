@@ -269,6 +269,54 @@ static int rf5Services;
 #define PANDA_SETTINGS_SIZE 0xc3c
 static char pandaSettingsPath[PATH_MAX];
 
+// The settings file written by a thread of its own: the game saves them at
+// every idle tick, and a file write in the board's thread (slow on Windows,
+// its scanner on each one) holds the firmware in the middle of the PC's
+// exchange: the game's ShareRAM checksum check then failed (assert).
+static pthread_mutex_t pandaNvLock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t pandaNvWake = PTHREAD_COND_INITIALIZER;
+static uint8_t pandaNvCopy[PANDA_SETTINGS_SIZE];
+static int pandaNvDirty, pandaNvStarted;
+
+static void *pandaNvWriter(void *arg)
+{
+    static uint8_t data[PANDA_SETTINGS_SIZE];
+
+    (void)arg;
+    for (;;)
+    {
+        pthread_mutex_lock(&pandaNvLock);
+        while (!pandaNvDirty)
+            pthread_cond_wait(&pandaNvWake, &pandaNvLock);
+        memcpy(data, pandaNvCopy, sizeof(data));
+        pandaNvDirty = 0;
+        pthread_mutex_unlock(&pandaNvLock);
+        FILE *f = fopen(pandaSettingsPath, "wb");
+        if (f)
+        {
+            fwrite(data, 1, sizeof(data), f);
+            fclose(f);
+        }
+    }
+    return NULL;
+}
+
+static void pandaNvSave(const uint8_t *settings)
+{
+    pthread_mutex_lock(&pandaNvLock);
+    memcpy(pandaNvCopy, settings, sizeof(pandaNvCopy));
+    pandaNvDirty = 1;
+    if (!pandaNvStarted)
+    {
+        pthread_t thread;
+        pandaNvStarted = 1;
+        if (pthread_create(&thread, NULL, pandaNvWriter, NULL) == 0)
+            pthread_detach(thread);
+    }
+    pthread_cond_signal(&pandaNvWake);
+    pthread_mutex_unlock(&pandaNvLock);
+}
+
 static uint32_t plxMatrix(void)
 {
     // the controls sampled at most every 5 ms (the matrix is read 800
@@ -1068,12 +1116,7 @@ static void rf5Service(Arm7 *cpu, uint32_t address)
             if (r0 == PANDA_SETTINGS && pandaSettingsPath[0])
             {
                 // the game's settings saved: the battery's SRAM, here a file
-                FILE *f = fopen(pandaSettingsPath, "wb");
-                if (f)
-                {
-                    fwrite(b->sram + (PANDA_SETTINGS - 0x02000000), 1, PANDA_SETTINGS_SIZE, f);
-                    fclose(f);
-                }
+                pandaNvSave(b->sram + (PANDA_SETTINGS - 0x02000000));
             }
             address = 0xdb0;
             break;
