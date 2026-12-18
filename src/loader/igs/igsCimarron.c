@@ -18,7 +18,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include "igsWin.h"
+#else
 #include <sys/mman.h>
+#endif
 #include <time.h>
 
 #include "igs.h"

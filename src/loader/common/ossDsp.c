@@ -220,13 +220,31 @@ void ossDspClose(void)
 // (Gold Captain) or exit unless it answers its devices (Pirate Revenge). A
 // master and a PCM volume, kept and read back; the sound itself is not
 // scaled.
-#if !defined(_WIN32) && !defined(__MINGW32__)
+#if defined(_WIN32) || defined(__MINGW32__)
+// (Linux's numbers: _IOC(dir, 'M', device, 4))
+#define SOUND_MIXER_NRDEVICES 25
+#define SOUND_MASK_VOLUME 0x01
+#define SOUND_MASK_PCM 0x10
+#define SOUND_MIXER_READ_DEVMASK 0x80044dfe
+#define SOUND_MIXER_READ_STEREODEVS 0x80044dfb
+#define SOUND_MIXER_READ_RECMASK 0x80044dfd
+#define SOUND_MIXER_READ_RECSRC 0x80044dff
+#define SOUND_MIXER_READ_CAPS 0x80044dfc
+#define _IOC_NR(r) ((r) & 0xff)
+#define _IOC_TYPE(r) (((r) >> 8) & 0xff)
+#define _IOC_DIR(r) (((r) >> 30) & 3)
+#define _IOC_WRITE 1
+#endif
 static int mixerFd = -1;
 static int mixerVolumes[SOUND_MIXER_NRDEVICES];
 
 int ossMixerIsPath(const char *path)
 {
+#if defined(_WIN32) || defined(__MINGW32__)
+    return isIgsGame() && path && strcmp(path, "/dev/mixer") == 0;
+#else
     return (isIgsGame() || isPaokaiGame()) && path && strcmp(path, "/dev/mixer") == 0;
+#endif
 }
 
 int ossMixerIsFd(int fd)
@@ -240,7 +258,11 @@ int ossMixerOpen(void)
         return mixerFd;
     for (int i = 0; i < SOUND_MIXER_NRDEVICES; i++)
         mixerVolumes[i] = 100 | 100 << 8;
+#if defined(_WIN32) || defined(__MINGW32__)
+    mixerFd = _open("nul", O_RDWR);
+#else
     mixerFd = open("/dev/null", O_RDWR | O_CLOEXEC);
+#endif
     return mixerFd;
 }
 
@@ -278,36 +300,6 @@ int ossMixerIoctl(unsigned long request, void *arg)
     }
     return 0;
 }
-#else
-// No IGS game on Windows: no mixer to open.
-int ossMixerIsPath(const char *path)
-{
-    (void)path;
-    return 0;
-}
-
-int ossMixerIsFd(int fd)
-{
-    (void)fd;
-    return 0;
-}
-
-int ossMixerOpen(void)
-{
-    return -1;
-}
-
-void ossMixerClose(void)
-{
-}
-
-int ossMixerIoctl(unsigned long request, void *arg)
-{
-    (void)request;
-    (void)arg;
-    return 0;
-}
-#endif
 
 static int bufferSize(void)
 {

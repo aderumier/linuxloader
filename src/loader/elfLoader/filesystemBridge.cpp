@@ -930,6 +930,9 @@ extern "C"
         return 0;
     }
 
+    extern "C" int bridgeIsSocket(int fd);
+    extern "C" int bridgeSocketFcntl(int fd, int cmd, long arg);
+
     int bridgeFcntl(int fd, int cmd, ...)
     {
         log_debug("fcntl(fd=%d, cmd=%d)", fd, cmd);
@@ -942,6 +945,15 @@ extern "C"
             long arg = va_arg(ap, long);
             va_end(ap);
             return linuxEventFcntl(fd, cmd, arg);
+        }
+        // (a socket's O_NONBLOCK: Winsock's FIONBIO)
+        if (bridgeIsSocket(fd))
+        {
+            va_list ap;
+            va_start(ap, cmd);
+            long arg = va_arg(ap, long);
+            va_end(ap);
+            return bridgeSocketFcntl(fd, cmd, arg);
         }
         return 0;
     }

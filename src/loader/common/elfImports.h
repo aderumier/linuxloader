@@ -12,5 +12,7 @@
 //
 // At most max names and slots, the number recorded.
 int loaderImportSlots(const char **names, uint32_t **slots, int max);
+// The main executable's import slot for name, NULL if it has none.
+uint32_t *loaderImportSlot(const char *name);
 
 #endif // ELF_IMPORTS_H

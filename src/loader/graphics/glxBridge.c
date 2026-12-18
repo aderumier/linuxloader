@@ -57,12 +57,14 @@ struct __GLXFBConfigRec
 //   GLX Implementation
 // ==========================================================================
 
+void *x11BridgeVisual(void); // (x11Bridge.c)
+
 XVisualInfo *bridgeGlxChooseVisual(Display *dpy, int screen, int *attribList)
 {
     XVisualInfo *vi = (XVisualInfo *)calloc(1, sizeof(XVisualInfo));
     if (vi)
     {
-        vi->visual = (void *)1;
+        vi->visual = x11BridgeVisual();
         vi->visualid = 1;
         vi->screen = screen;
         vi->depth = 24;

@@ -32,6 +32,22 @@ int bridgeXInitThreads()
     return 1;
 }
 
+// The one visual (Xlib's Visual, i386): TrueColor, 8 bits a channel. SDL
+// 1.2's X11 driver reads its masks from it.
+static struct
+{
+    void *extData;
+    unsigned long visualid;
+    int classType;
+    unsigned long redMask, greenMask, blueMask;
+    int bitsPerRgb, mapEntries;
+} s_dummyVisual = {NULL, 1, 4, 0xff0000, 0x00ff00, 0x0000ff, 8, 256};
+
+void *x11BridgeVisual(void)
+{
+    return &s_dummyVisual;
+}
+
 static char s_dummyDisplay[4096] = {0};
 static char s_commandBuffer[8192] = {0};
 static char s_dummyScreens[4096] = {0};
@@ -39,6 +55,11 @@ static char s_dummyScreens[4096] = {0};
 Display *bridgeXOpenDisplay(const char *name)
 {
     log_debug("XOpenDisplay(\"%s\")\n", name ? name : "NULL");
+    // (SDL 1.2's X11 driver, static in the IGS games, compares the
+    // server's vendor string: ServerVendor(dpy))
+    *(int *)(s_dummyDisplay + 0x10) = 11;                                          // Offset 0x10: proto_major_version
+    *(int *)(s_dummyDisplay + 0x14) = 0;                                           // Offset 0x14: proto_minor_version
+    *(const char **)(s_dummyDisplay + 0x18) = "The X.Org Foundation";              // Offset 0x18: vendor
     *(int *)(s_dummyDisplay + 0x84) = 0;                                           // Offset 0x84: Default Screen (int)
     *(void **)(s_dummyDisplay + 0x8C) = s_dummyScreens;                            // Offset 0x8C: Screens pointer
     *(Window *)(s_dummyScreens + 0x08) = 0;                                        // Offset 0x08 : window ID
@@ -79,9 +100,9 @@ int bridgeXConfigureWindow(Display *dpy, Window w, unsigned long value_mask, int
     return 1;
 }
 
-void bridgeXMapWindow(Display *dpy, Window win)
+int bridgeXMapWindow(Display *dpy, Window win)
 {
-    return;
+    return 1;
 }
 
 int bridgeXReply(Display *dpy, int *rep, int extra, int discard)
@@ -126,8 +147,13 @@ void bridgeXUnlockDisplay(Display *dpy)
 {
 }
 
-void bridgeXSetErrorHandler(void *handler)
+// Xlib returns the previous handler.
+void *bridgeXSetErrorHandler(void *handler)
 {
+    static void *previous;
+    void *old = previous;
+    previous = handler;
+    return old;
 }
 
 int bridgeXGetErrorText(Display *dpy, int code, char *buffer, int length)
@@ -169,19 +195,33 @@ void *bridgeXextFindDisplay(Display *dpy)
     return s_dummyExtData;
 }
 
+// Ogre 1.4's GLX window (Speed Rider) draws only once its message pump
+// (XPending, XNextEvent) has told it the window is mapped and visible: the
+// IGS games get the events a window just mapped would, once.
+static void mapEvent(Display *dpy, XEvent *event, int i);
+int isIgsGame(void);
+static int pendingMapEvents = -1;
+
 int bridgeXPending(Display *dpy)
 {
-    return 0;
+    if (pendingMapEvents < 0)
+        pendingMapEvents = isIgsGame() ? 4 : 0;
+    return pendingMapEvents;
 }
 
-void bridgeXNextEvent(Display *dpy, XEvent *event_return)
+int bridgeXNextEvent(Display *dpy, XEvent *event_return)
 {
-    return;
+    if (bridgeXPending(dpy) > 0)
+    {
+        mapEvent(dpy, event_return, 4 - pendingMapEvents--);
+        return 0;
+    }
+    return 1;
 }
 
-void bridgeXSendEvent(Display *dpy, Window w, bool propagate, long event_mask, XEvent *event_send)
+int bridgeXSendEvent(Display *dpy, Window w, bool propagate, long event_mask, XEvent *event_send)
 {
-    return;
+    return 1;
 }
 
 XWMHints *bridgeXAllocWMHints()
@@ -252,18 +292,22 @@ int bridgeXQueryPointer(Display *dpy, Window win, Window *root_return, Window *c
     return 0;
 }
 
-void bridgeXWarpPointer(Display *dpy, Window src_w, Window dest_w, int src_x, int src_y, unsigned int src_width, unsigned int src_height,
+int bridgeXWarpPointer(Display *dpy, Window src_w, Window dest_w, int src_x, int src_y, unsigned int src_width, unsigned int src_height,
                         int dest_x, int dest_y)
 {
+    return 1;
 }
 
-void bridgeXGrabPointer(Display *dpy, Window win, int owner_events, unsigned int event_mask, int pointer_mode, int keyboard_mode,
-                        Window confine_to, Cursor cursor, Time time)
+// GrabSuccess (0): SDL 1.2's X11 driver retries until it gets it.
+int bridgeXGrabPointer(Display *dpy, Window win, int owner_events, unsigned int event_mask, int pointer_mode, int keyboard_mode,
+                       Window confine_to, Cursor cursor, Time time)
 {
+    return 0;
 }
 
-void bridgeXUngrabPointer(Display *dpy, Time time)
+int bridgeXUngrabPointer(Display *dpy, Time time)
 {
+    return 1;
 }
 
 int bridgeXGrabKeyboard(Display *dpy, Window win, int owner_events, int pointer_mode, int keyboard_mode, Time time)
@@ -293,7 +337,7 @@ int bridgeXGetWindowAttributes(Display *dpy, Window win, XWindowAttributes *attr
     attr->width = getConfig()->width;
     attr->height = getConfig()->height;
     attr->depth = 24;
-    attr->visual = (void *)1;
+    attr->visual = x11BridgeVisual();
     attr->map_state = 2;
     if (x11WindowAttributesFilter)
         x11WindowAttributesFilter(win, attr);
@@ -342,11 +386,12 @@ int bridgeXParseColor(Display *dpy, Colormap colormap, const char *spec, int *co
     return 1;
 }
 
-void bridgeXMapRaised(Display *dpy, Window w)
+int bridgeXMapRaised(Display *dpy, Window w)
 {
     SDL_Window *sdlWin = getSDLWindow();
     if (sdlWin)
         SDL_RaiseWindow(sdlWin);
+    return 1;
 }
 
 static char s_dummyScreenResources[1024] = {0};
@@ -395,8 +440,9 @@ void bridgeXSetWMNormalHints(Display *dpy, Window w, XSizeHints *hints)
 {
 }
 
-void bridgeXSetTransientForHint(Display *dpy, Window w, Window transient_for)
+int bridgeXSetTransientForHint(Display *dpy, Window w, Window transient_for)
 {
+    return 1;
 }
 
 int bridgeXStringListToTextProperty(char **list, int count, XTextProperty *text_prop_return)
@@ -415,10 +461,11 @@ int bridgeXStringListToTextProperty(char **list, int count, XTextProperty *text_
     return 0;
 }
 
-void bridgeXFree(void *data)
+int bridgeXFree(void *data)
 {
     if (data)
         free(data);
+    return 1;
 }
 
 Pixmap bridgeXCreatePixmapFromBitmapData(Display *dpy, Drawable drawable, char *data, unsigned int width, unsigned int height,
@@ -449,8 +496,9 @@ int bridgeXDefineCursor(Display *dpy, Window w, Cursor c)
     return 0;
 }
 
-void bridgeXUndefineCursor(Display *dpy, Window w)
+int bridgeXUndefineCursor(Display *dpy, Window w)
 {
+    return 1;
 }
 
 Cursor bridgeXCreateFontCursor(Display *dpy, int shape)
@@ -597,12 +645,17 @@ char *bridgeXDisplayName(Display *dpy)
     return (char *)n;
 }
 
-int bridgeXQueryExtension(Display *dpy, const char *name, int *evenbase, int *errbase)
+// Xlib's: (display, name, major opcode, first event, first error).
+int bridgeXQueryExtension(Display *dpy, const char *name, int *majorOpcode, int *firstEvent, int *firstError)
 {
-    if (evenbase)
-        *evenbase = 1;
-    if (errbase)
-        *errbase = 128;
+    (void)dpy;
+    (void)name;
+    if (majorOpcode)
+        *majorOpcode = 128;
+    if (firstEvent)
+        *firstEvent = 1;
+    if (firstError)
+        *firstError = 128;
     return 1;
 }
 
@@ -623,52 +676,79 @@ int bridgeXPeekEvent(Display *dpy, XEvent *event_return)
     return 0;
 }
 
-int bridgeXMaskEvent(Display *dpy, long event_mask, int event_type)
-{
-    return 0;
-}
 
 // Games waiting for their window's MapNotify after XMapWindow (Tokyo Cop:
 // XIfEvent with a predicate): they get the events a window just mapped
 // would, the first one their predicate takes (as on Linux). Xlib's i386
 // layouts, in words: type, serial, send_event, display, then the event's.
-int bridgeXIfEvent(Display *dpy, XEvent *event, int (*predicate)(Display *, XEvent *, char *), char *arg)
+static void mapEvent(Display *dpy, XEvent *event, int i)
 {
     extern int blitWidth, blitHeight, gWidth, gHeight;
     const long window = (long)getSDLWindow();
     const int width = blitWidth > 0 ? blitWidth : gWidth, height = blitHeight > 0 ? blitHeight : gHeight;
 
+    memset(event, 0, sizeof(*event));
+    event->xany.display = dpy;
+    switch (i)
+    {
+    case 0: // MapNotify: event, window
+        event->type = 19;
+        event->pad[4] = event->pad[5] = window;
+        break;
+    case 1: // Expose: window, x, y, width, height
+        event->type = 12;
+        event->pad[4] = window;
+        event->pad[7] = width;
+        event->pad[8] = height;
+        break;
+    case 2: // ConfigureNotify: event, window, x, y, width, height
+        event->type = 22;
+        event->pad[4] = event->pad[5] = window;
+        event->pad[8] = width;
+        event->pad[9] = height;
+        break;
+    default: // VisibilityNotify: window, state (unobscured)
+        event->type = 15;
+        event->pad[4] = window;
+        break;
+    }
+}
+
+int bridgeXIfEvent(Display *dpy, XEvent *event, int (*predicate)(Display *, XEvent *, char *), char *arg)
+{
     for (int i = 0; i < 4; i++)
     {
-        memset(event, 0, sizeof(*event));
-        event->xany.display = dpy;
-        switch (i)
-        {
-        case 0: // MapNotify: event, window
-            event->type = 19;
-            event->pad[4] = event->pad[5] = window;
-            break;
-        case 1: // Expose: window, x, y, width, height
-            event->type = 12;
-            event->pad[4] = window;
-            event->pad[7] = width;
-            event->pad[8] = height;
-            break;
-        case 2: // ConfigureNotify: event, window, x, y, width, height
-            event->type = 22;
-            event->pad[4] = event->pad[5] = window;
-            event->pad[8] = width;
-            event->pad[9] = height;
-            break;
-        default: // VisibilityNotify: window, state (unobscured)
-            event->type = 15;
-            event->pad[4] = window;
-            break;
-        }
+        mapEvent(dpy, event, i);
         if (predicate(dpy, event, arg))
             return 0;
     }
     log_warn("XIfEvent: the game waits for an event the loader's window does not send");
+    return 0;
+}
+
+// Xlib's XMaskEvent(display, mask, event) blocks for an event the mask
+// selects: SDL 1.2's X11 driver (static in the IGS games) waits so for its
+// window's MapNotify. The mapped window's events, in turn, those the mask
+// takes (StructureNotify: MapNotify, ConfigureNotify; Exposure: Expose;
+// VisibilityChange: VisibilityNotify); other masks, as no event comes, a
+// pause and the next of them.
+int bridgeXMaskEvent(Display *dpy, long eventMask, XEvent *event)
+{
+    static const long masks[4] = {0x20000, 0x8000, 0x20000, 0x10000};
+    static int next;
+
+    for (int n = 0; n < 4; n++)
+    {
+        int i = (next + n) % 4;
+        if (eventMask & masks[i])
+        {
+            next = i + 1;
+            mapEvent(dpy, event, i);
+            return 0;
+        }
+    }
+    Sleep(10);
+    mapEvent(dpy, event, 3);
     return 0;
 }
 
@@ -754,7 +834,7 @@ XVisualInfo *bridgeXGetVisualInfo(Display *dpy, long valuemask, XVisualInfo *vis
     XVisualInfo *vi = (XVisualInfo *)calloc(1, sizeof(XVisualInfo));
     if (vi)
     {
-        vi->visual = (void *)1;
+        vi->visual = x11BridgeVisual();
         vi->visualid = 1;
         vi->screen = 0;
         vi->depth = 24;
@@ -770,11 +850,14 @@ XVisualInfo *bridgeXGetVisualInfo(Display *dpy, long valuemask, XVisualInfo *vis
     return vi;
 }
 
-int bridgeXMatchVisualInfo(Display *dpy, int depth, int class_type, XVisualInfo *vistr)
+// Xlib's: (display, screen, depth, class, the visual's information); non-zero
+// when one is found.
+int bridgeXMatchVisualInfo(Display *dpy, int screen, int depth, int class_type, XVisualInfo *vistr)
 {
+    (void)screen;
     if (vistr)
     {
-        vistr->visual = (void *)1;
+        vistr->visual = x11BridgeVisual();
         vistr->visualid = 1;
         vistr->screen = 0;
         vistr->depth = depth;
@@ -785,7 +868,7 @@ int bridgeXMatchVisualInfo(Display *dpy, int depth, int class_type, XVisualInfo 
         vistr->colormap_size = 256;
         vistr->bits_per_rgb = 8;
     }
-    return 0; // Success
+    return 1;
 }
 
 VisualID bridgeXVisualIDFromVisual(Visual *visual)
@@ -809,9 +892,110 @@ Pixmap bridgeXCreatePixmap(Display *dpy, Drawable d, unsigned int width, unsigne
     return 1;
 }
 
-void *bridgeXCreateImage(Display *dpy, Visual *visual, unsigned int depth, int format, char *data, unsigned int width, unsigned int height)
+// An XImage's functions (its f, at +0x40: XDestroyImage, XGetPixel,
+// XPutPixel are macros calling them): the pixels at 8, 16 or 32 bits.
+static uint8_t *ximagePixel(uint8_t *image, int x, int y)
 {
-    return calloc(1, 256);
+    char *data = *(char **)(image + 16);
+    int bytesPerLine = *(int *)(image + 40), bitsPerPixel = *(int *)(image + 44);
+    return data ? (uint8_t *)data + y * bytesPerLine + x * (bitsPerPixel / 8) : NULL;
+}
+
+static int ximageDestroy(uint8_t *image)
+{
+    if (image)
+    {
+        free(*(char **)(image + 16));
+        free(image);
+    }
+    return 1;
+}
+
+static unsigned long ximageGetPixel(uint8_t *image, int x, int y)
+{
+    uint8_t *p = ximagePixel(image, x, y);
+    switch (p ? *(int *)(image + 44) : 0)
+    {
+    case 8:
+        return *p;
+    case 16:
+        return *(uint16_t *)p;
+    case 32:
+        return *(uint32_t *)p;
+    }
+    return 0;
+}
+
+static int ximagePutPixel(uint8_t *image, int x, int y, unsigned long pixel)
+{
+    uint8_t *p = ximagePixel(image, x, y);
+    switch (p ? *(int *)(image + 44) : 0)
+    {
+    case 8:
+        *p = (uint8_t)pixel;
+        break;
+    case 16:
+        *(uint16_t *)p = (uint16_t)pixel;
+        break;
+    case 32:
+        *(uint32_t *)p = (uint32_t)pixel;
+        break;
+    }
+    return 1;
+}
+
+static void *ximageSubImage(uint8_t *image, int x, int y, unsigned int width, unsigned int height)
+{
+    (void)image;
+    (void)x;
+    (void)y;
+    (void)width;
+    (void)height;
+    return NULL;
+}
+
+static int ximageAddPixel(uint8_t *image, long value)
+{
+    (void)image;
+    (void)value;
+    return 1;
+}
+
+// Xlib's: (display, visual, depth, format, offset, data, width, height,
+// bitmap_pad, bytes_per_line); its XImage's fields (i386 offsets) as Xlib
+// fills them, the pixels the caller's.
+void *bridgeXCreateImage(Display *dpy, Visual *visual, unsigned int depth, int format, int offset, char *data,
+                         unsigned int width, unsigned int height, int bitmapPad, int bytesPerLine)
+{
+    (void)dpy;
+    (void)visual;
+    uint8_t *image = calloc(1, 256);
+    if (!image)
+        return NULL;
+    int bitsPerPixel = depth > 16 ? 32 : depth > 8 ? 16 : 8;
+    if (!bytesPerLine)
+        bytesPerLine = (int)((width * bitsPerPixel + bitmapPad - 1) / (bitmapPad ? bitmapPad : 32) * (bitmapPad ? bitmapPad : 32) / 8);
+    *(int *)(image + 0) = (int)width;
+    *(int *)(image + 4) = (int)height;
+    *(int *)(image + 8) = offset;
+    *(int *)(image + 12) = format;
+    *(char **)(image + 16) = data;
+    *(int *)(image + 24) = 32;  // bitmap_unit
+    *(int *)(image + 32) = bitmapPad;
+    *(int *)(image + 36) = (int)depth;
+    *(int *)(image + 40) = bytesPerLine;
+    *(int *)(image + 44) = bitsPerPixel;
+    *(unsigned long *)(image + 48) = 0xff0000;
+    *(unsigned long *)(image + 52) = 0x00ff00;
+    *(unsigned long *)(image + 56) = 0x0000ff;
+    void **f = (void **)(image + 0x40);
+    f[0] = NULL; // create_image
+    f[1] = (void *)ximageDestroy;
+    f[2] = (void *)ximageGetPixel;
+    f[3] = (void *)ximagePutPixel;
+    f[4] = (void *)ximageSubImage;
+    f[5] = (void *)ximageAddPixel;
+    return image;
 }
 
 int bridgeXPutImage(Display *dpy, unsigned long gc, Pixmap src, void *image, int sx, int sy, int dx, int dy, unsigned int width, unsigned int height)
@@ -875,9 +1059,10 @@ void *bridgeXGetModifierMapping(Display *dpy)
     return calloc(1, 32);
 }
 
-void bridgeXFreeModifiermap(void *modmap)
+int bridgeXFreeModifiermap(void *modmap)
 {
     free(modmap);
+    return 1;
 }
 
 // Colours: dummies. The output must be a full i386 XColor (12 bytes:
@@ -968,16 +1153,31 @@ int bridgeXSetIOErrorHandler(int (*IOErrorHandler)(Display *))
     return 0;
 }
 
-int bridgeXGetErrorDatabaseText(Display *dpy, const char *name, const char *value, char *buffer, unsigned long nbuffer)
+// Xlib's: (display, name, message, default string, buffer, its length): the
+// default string.
+int bridgeXGetErrorDatabaseText(Display *dpy, const char *name, const char *message, const char *defaultString,
+                                char *buffer, int nbuffer)
 {
-    if (buffer && nbuffer)
-        buffer[0] = '\0';
+    (void)dpy;
+    (void)name;
+    (void)message;
+    if (buffer && nbuffer > 0)
+        snprintf(buffer, (size_t)nbuffer, "%s", defaultString ? defaultString : "");
     return 0;
 }
 
 // X extension framework internals: the shim has no live extensions.
-void bridgeXextAddDisplay(Display *dpy, void *xext)
+// libXext's: (extension info, display, name, hooks, events, data): the
+// display's XExtDisplayInfo, the one XextFindDisplay gives.
+void *bridgeXextAddDisplay(void *extinfo, Display *dpy, const char *name, void *hooks, int nevents, void *data)
 {
+    (void)extinfo;
+    (void)dpy;
+    (void)name;
+    (void)hooks;
+    (void)nevents;
+    (void)data;
+    return s_dummyExtData;
 }
 
 int bridgeXextCreateExtension(Display *dpy, void *info, int extension, int event_base, int error_base)
@@ -989,12 +1189,18 @@ void bridgeXextDestroyExtension(Display *dpy, void *info)
 {
 }
 
-void bridgeXextRemoveDisplay(Display *dpy, void *xext)
+int bridgeXextRemoveDisplay(Display *dpy, void *xext)
 {
+    return 1;
 }
 
-void bridgeXSetExtensionErrorHandler(void *handler)
+// Xlib returns the previous handler.
+void *bridgeXSetExtensionErrorHandler(void *handler)
 {
+    static void *previous;
+    void *old = previous;
+    previous = handler;
+    return old;
 }
 
 // XInput (XI) event translation: no-ops.
@@ -1007,11 +1213,13 @@ void bridgeXESetWireToEvent(Display *dpy, void *event, void *wire)
 }
 
 // X11 wire-protocol internals: the shim talks to no server.
-int bridge_XEatData(Display *dpy, int n, int *read_all)
+// Xlib's void _XEatData(Display *, unsigned long): the reply's extra data
+// skipped (none here; SDL 1.2's X11 driver calls it after its extension
+// replies).
+void bridge_XEatData(Display *dpy, unsigned long n)
 {
-    if (read_all)
-        *read_all = 1;
-    return 0;
+    (void)dpy;
+    (void)n;
 }
 
 // Xlib's request buffer: the extension wrappers (Pac-Man Chomp Mania's
@@ -1047,8 +1255,9 @@ int bridge_XReadPad(Display *dpy, char *buf, int len, int padlen)
     return 0;
 }
 
-void bridge_XSetLastRequestRead(Display *dpy)
+int bridge_XSetLastRequestRead(Display *dpy)
 {
+    return 1;
 }
 
 int bridge_XFlushGCCache(Display *dpy)
@@ -1179,9 +1388,25 @@ int bridgeXRRSetScreenConfigAndRate(void *dpy, void *config, Window draw, int si
     return 0; // RRSetConfigSuccess
 }
 
-// No events for a window, no children, no keyboard settings.
+// A window's events: those of its mapping, once each, as the mask takes
+// them (Power Truck's Ogre pumps StructureNotify | VisibilityChange and
+// draws nothing until its window is mapped and visible); then none. No
+// children, no keyboard settings.
 int bridgeXCheckWindowEvent(Display *dpy, Window w, long mask, XEvent *event)
 {
+    static const long masks[4] = {0x20000, 0x8000, 0x20000, 0x10000};
+    static int sent[4];
+
+    for (int i = 0; i < 4; i++)
+        if (!sent[i] && (mask & masks[i]))
+        {
+            sent[i] = 1;
+            mapEvent(dpy, event, i);
+            event->pad[4] = (long)w; // (the asking window's: Ogre checks it)
+            if (i == 0 || i == 2)
+                event->pad[5] = (long)w;
+            return 1;
+        }
     return 0;
 }
 

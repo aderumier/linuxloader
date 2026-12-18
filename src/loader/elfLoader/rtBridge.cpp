@@ -549,9 +549,21 @@ namespace RtBridge
         return (float)floor(x);
     }
 
+    // Linux's clock() counts microseconds (CLOCKS_PER_SEC 1000000), the
+    // Windows CRT's milliseconds: a game timing itself by it ran 1000 times
+    // slow (Pirate Revenge's fade-in). The time since start, in
+    // microseconds (the games busy-loop: their CPU time is the time).
     clock_t bridgeClock(void)
     {
-        return clock();
+        static LARGE_INTEGER frequency, start;
+        LARGE_INTEGER now;
+        if (!frequency.QuadPart)
+        {
+            QueryPerformanceFrequency(&frequency);
+            QueryPerformanceCounter(&start);
+        }
+        QueryPerformanceCounter(&now);
+        return (clock_t)(int32_t)((now.QuadPart - start.QuadPart) * 1000000 / frequency.QuadPart);
     }
 
     // glibc's sysconf, for the names the games ask (Linux _SC_ values).
@@ -905,31 +917,156 @@ namespace RtBridge
     // conversion in the game's own data (its scripts are UTF-8), so the
     // conversions the engine asks for are the identity's.
 
+    // iconv on Windows' code pages: Speed Rider's ranking names are Big5,
+    // turned into UTF-8 for Ogre (whose UTFString throws on raw Big5). A
+    // charset Windows has no page for keeps the identity copy (as before).
+    struct IconvPage
+    {
+        UINT from, to; // 0: identity
+    };
+
+    static UINT iconvCodePage(const char *name)
+    {
+        char n[32];
+        size_t i = 0;
+        if (!name)
+            return 0;
+        for (; name[i] && name[i] != '/' && i < sizeof(n) - 1; i++)
+            n[i] = (char)toupper((unsigned char)name[i]);
+        n[i] = 0;
+        if (!strcmp(n, "UTF-8") || !strcmp(n, "UTF8"))
+            return CP_UTF8;
+        if (!strcmp(n, "BIG5") || !strcmp(n, "BIG-5") || !strcmp(n, "CP950") || !strcmp(n, "BIG5-HKSCS"))
+            return 950;
+        if (!strcmp(n, "GB2312") || !strcmp(n, "GBK") || !strcmp(n, "CP936") || !strcmp(n, "EUC-CN"))
+            return 936;
+        if (!strcmp(n, "GB18030"))
+            return 54936;
+        if (!strcmp(n, "SHIFT_JIS") || !strcmp(n, "SJIS") || !strcmp(n, "CP932"))
+            return 932;
+        if (!strcmp(n, "EUC-KR") || !strcmp(n, "CP949"))
+            return 949;
+        if (!strcmp(n, "UCS-2LE") || !strcmp(n, "UTF-16LE") || !strcmp(n, "UCS-2") || !strcmp(n, "UTF-16"))
+            return 1200;
+        if (!strcmp(n, "ISO-8859-1") || !strcmp(n, "LATIN1"))
+            return 28591;
+        if (!strcmp(n, "CP1252") || !strcmp(n, "WINDOWS-1252"))
+            return 1252;
+        return 0;
+    }
+
     void *bridgeIconvOpen(const char *tocode, const char *fromcode)
     {
-        (void)tocode;
-        (void)fromcode;
-        return (void *)1; // a handle meaning "the identity"
+        IconvPage *cd = (IconvPage *)malloc(sizeof(IconvPage));
+        if (!cd)
+            return (void *)-1;
+        cd->from = iconvCodePage(fromcode);
+        cd->to = iconvCodePage(tocode);
+        if (!cd->from || !cd->to || cd->from == cd->to)
+            cd->from = cd->to = 0;
+        return cd;
     }
 
     int bridgeIconvClose(void *cd)
     {
-        (void)cd;
+        if (cd && cd != (void *)-1)
+            free(cd);
         return 0;
     }
 
-    size_t bridgeIconv(void *cd, char **inbuf, size_t *inbytesleft, char **outbuf, size_t *outbytesleft)
+    // The input length of the character at in (0: incomplete).
+    static size_t iconvCharLength(UINT page, const unsigned char *in, size_t left)
     {
-        (void)cd;
-        if (!inbuf || !*inbuf || !outbuf || !*outbuf)
+        size_t n = 1;
+        if (page == 1200)
+            n = left >= 4 && (in[1] & 0xfc) == 0xd8 ? 4 : 2;
+        else if (page == CP_UTF8)
+            n = in[0] < 0x80 ? 1 : in[0] >= 0xf0 ? 4 : in[0] >= 0xe0 ? 3 : 2;
+        else if (page == 54936)
+            n = in[0] < 0x81 ? 1 : left >= 2 && in[1] >= 0x30 && in[1] <= 0x39 ? 4 : 2;
+        else if (IsDBCSLeadByteEx(page, in[0]))
+            n = 2;
+        return n <= left ? n : 0;
+    }
+
+    size_t bridgeIconv(void *handle, char **inbuf, size_t *inbytesleft, char **outbuf, size_t *outbytesleft)
+    {
+        IconvPage *cd = (IconvPage *)handle;
+        if (!inbuf || !*inbuf)
+            return 0; // reset: no shift state kept
+        if (!outbuf || !*outbuf)
+        {
+            errno = 22; // Linux EINVAL
             return (size_t)-1;
-        size_t n = *inbytesleft > *outbytesleft ? *outbytesleft : *inbytesleft;
-        memcpy(*outbuf, *inbuf, n);
-        *inbuf += n;
-        *inbytesleft -= n;
-        *outbuf += n;
-        *outbytesleft -= n;
-        return *inbytesleft ? (size_t)-1 : 0;
+        }
+        if (!cd || cd == (void *)-1 || !cd->from)
+        {
+            size_t n = *inbytesleft > *outbytesleft ? *outbytesleft : *inbytesleft;
+            memcpy(*outbuf, *inbuf, n);
+            *inbuf += n;
+            *inbytesleft -= n;
+            *outbuf += n;
+            *outbytesleft -= n;
+            if (*inbytesleft)
+            {
+                errno = 7; // Linux E2BIG
+                return (size_t)-1;
+            }
+            return 0;
+        }
+        while (*inbytesleft)
+        {
+            const unsigned char *in = (const unsigned char *)*inbuf;
+            size_t len = iconvCharLength(cd->from, in, *inbytesleft);
+            wchar_t wide[4];
+            int wn;
+            if (!len)
+            {
+                errno = 22; // incomplete sequence at the end
+                return (size_t)-1;
+            }
+            if (cd->from == 1200)
+            {
+                memcpy(wide, in, len);
+                wn = (int)(len / 2);
+            }
+            else
+                wn = MultiByteToWideChar(cd->from, MB_ERR_INVALID_CHARS, (const char *)in, (int)len, wide, 4);
+            if (wn <= 0)
+            {
+                errno = 84; // Linux EILSEQ
+                return (size_t)-1;
+            }
+            char out[16];
+            int on;
+            if (cd->to == 1200)
+            {
+                memcpy(out, wide, wn * 2);
+                on = wn * 2;
+            }
+            else
+            {
+                BOOL lossy = FALSE;
+                BOOL *lossyArg = cd->to == CP_UTF8 || cd->to == 54936 ? NULL : &lossy;
+                on = WideCharToMultiByte(cd->to, 0, wide, wn, out, sizeof(out), NULL, lossyArg);
+                if (on <= 0 || lossy)
+                {
+                    errno = 84;
+                    return (size_t)-1;
+                }
+            }
+            if ((size_t)on > *outbytesleft)
+            {
+                errno = 7;
+                return (size_t)-1;
+            }
+            memcpy(*outbuf, out, on);
+            *outbuf += on;
+            *outbytesleft -= on;
+            *inbuf += len;
+            *inbytesleft -= len;
+        }
+        return 0;
     }
 
     double bridgeLdexp(double x, int exp)
@@ -940,6 +1077,17 @@ namespace RtBridge
     long bridgeLrint(double x)
     {
         return (long)lrint(x);
+    }
+
+    // (edx:eax on i386, as glibc's: Speed Rider)
+    long long bridgeLlrint(double x)
+    {
+        return llrint(x);
+    }
+
+    long long bridgeLlrintf(float x)
+    {
+        return llrintf(x);
     }
 
     // libvorbis' (ll-deps, Jurassic Park's music).
@@ -3297,6 +3445,8 @@ namespace RtBridge
         MAP("inet_ntop", bridgeInetNtop);
         MAP("ldexp", bridgeLdexp);
         MAP("lrint", bridgeLrint);
+        MAP("llrint", bridgeLlrint);
+        MAP("llrintf", bridgeLlrintf);
         MAP("rint", bridgeRint);
         MAP("sincos", bridgeSincos);
         MAP("sincosf", bridgeSincosf);

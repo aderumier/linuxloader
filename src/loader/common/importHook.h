@@ -6,6 +6,11 @@
 // game does not import it. Only the executable's calls are diverted: the
 // libraries' own calls to name are not.
 void *hookExecutableImport(const char *name, void *replacement);
+#ifdef _WIN32
+// Whether the executable imports name itself (Windows: hookExecutableImport
+// falls back to the loader's bridge of that name, non-NULL).
+int executableImports(const char *name);
+#endif
 // The same, returning the hook already in the slot when there is one (hooks
 // of the same import chained), else the library's function.
 void *hookExecutableImportChained(const char *name, void *replacement);

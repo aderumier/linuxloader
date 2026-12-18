@@ -376,6 +376,7 @@ elseif(WIN32 OR MINGW OR CMAKE_C_COMPILER MATCHES "mingw")
         src/loader/common/sindenGuns.c
         src/loader/common/gunCrosshair.c
         src/loader/common/winProfile.c
+        src/loader/common/hostNic.c
         src/loader/graphics/shaderWork/*.c
         src/loader/elfLoader/*.cpp
         src/loader/elfLoader/pthread/*.cpp
@@ -386,10 +387,8 @@ elseif(WIN32 OR MINGW OR CMAKE_C_COMPILER MATCHES "mingw")
 
     # glibc's errno for the Gaelco executables: the resolver answers it here.
     list(FILTER SRC_FILES EXCLUDE REGEX "gaelcoErrno")
-    # IGS: the A36 board's games (Hero of Robots); the other boards' are
-    # not ported yet (igsWinStubs.c stands in for them), nor the card
-    # binder (ImGui).
-    list(FILTER SRC_FILES EXCLUDE REGEX "igs/igs(A27|Wedo|Ggb|Geode|Cimarron|Iq2008|Sd2|Sr1)\\.c")
+    # IGS: every board; the card binder (ImGui) is not ported
+    # (igsWinStubs.c stands in for it).
     # The IGS boards' ARM CPU, interpreted at the board's clock: optimized
     # (the loader's own -O0 ran it too slowly for Hero of Robots' loading)
     set_source_files_properties(src/loader/igs/igsArm7.c src/loader/igs/igsA36.c src/loader/igs/igsStm32.c

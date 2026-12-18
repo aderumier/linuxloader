@@ -35,6 +35,7 @@ extern "C"
 #include <math.h>
 #include <stdlib.h>
 #include <fstream>
+#include <iterator>
 #include <crtdbg.h>
 #include <algorithm>
 
@@ -258,6 +259,11 @@ void SymbolResolver::InitSearchPaths(const std::string &libraryPathParam, const 
             // game/lib_extra, as their Linux launcher's LD_LIBRARY_PATH.
             m_LibrarySearchPaths.push_back(gameDir.substr(0, lastSlash) + "\\libso");
             m_LibrarySearchPaths.push_back(gameDir.substr(0, lastSlash) + "\\lib_extra");
+            // IGS dumps' runtime/lib (Panda Family's libIGS_API.so) and
+            // runtime (Percussion Master's libcasmcard.so), as their Linux
+            // launcher's LD_LIBRARY_PATH.
+            m_LibrarySearchPaths.push_back(gameDir.substr(0, lastSlash) + "\\runtime\\lib");
+            m_LibrarySearchPaths.push_back(gameDir.substr(0, lastSlash) + "\\runtime");
         }
     }
     log_info("Initialized %zu library search paths", m_LibrarySearchPaths.size());
@@ -305,6 +311,24 @@ void SymbolResolver::LoadNeededLibrary(const std::string &linuxName)
             return;
         }
     }
+
+    // IGS's own SDL_mixer (Speed Driver's lib_extra/: a second sound card,
+    // Mix_OpenAudio2...), which the stock DLL lacks: the game's ELF copy.
+    if (isMapped && !strcmp(basename, "libSDL_mixer-1.2.so.0"))
+        for (const auto &searchPath : m_LibrarySearchPaths)
+        {
+            std::ifstream file((searchPath + "\\" + basename).c_str(), std::ios::binary);
+            if (!file.good())
+                continue;
+            std::string bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+            if (bytes.compare(0, 4, "\x7f" "ELF") == 0 && bytes.find("Mix_OpenAudio2") != std::string::npos)
+            {
+                log_info("%s: the game's own (IGS's, Mix_OpenAudio2)", basename);
+                targetName = basename;
+                isMapped = false;
+            }
+            break;
+        }
 
     bool tryAsDll = isMapped || (targetName.length() >= 4 && targetName.substr(targetName.length() - 4) == ".dll");
 
@@ -529,6 +553,24 @@ extern "C" int loaderImportSlots(const char **names, uint32_t **slots, int max)
         count++;
     }
     return count;
+}
+
+// The main executable's GOT slot for name, NULL if it does not import it
+// (all of them: Power Truck S has more than 1024 imports).
+extern "C" uint32_t *loaderImportSlot(const char *name)
+{
+    for (const auto &import : SymbolResolver::GetInstance().MainImports())
+        if (import.first == name)
+            return import.second;
+    return nullptr;
+}
+
+// name in the loaded libraries: the ELF ones, the DLLs standing in for
+// Linux ones (libSDL-1.2.so.0's SDL.dll), the bridges; NULL (no stub)
+// without it.
+extern "C" void *loaderLibrarySymbol(const char *name)
+{
+    return SymbolResolver::GetInstance().ResolveSymbolInSharedLibs(name);
 }
 
 // The loader's bridge for an imported name (what the import would bind to),

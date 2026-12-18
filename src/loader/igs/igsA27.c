@@ -53,15 +53,19 @@
 #include <pthread.h>
 #include <stdarg.h>
 #include <stdint.h>
-#include <sys/ioctl.h>
-#include <sys/select.h>
-#include <sys/socket.h>
 #include <stdio.h>
-#include <sys/mman.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#ifdef _WIN32
+#include "igsWin.h"
+#else
+#include <sys/ioctl.h>
+#include <sys/select.h>
+#include <sys/socket.h>
+#include <sys/mman.h>
 #include <unistd.h>
+#endif
 
 #include "igs.h"
 #include "igsArm7.h"
@@ -997,6 +1001,15 @@ static int touchFd = -1, touchScreen;
 static int touchWidth = 640, touchHeight = 480; // the touch screen's: the game's frame
 static uint32_t touchCalibration;
 
+static int touchWrite(int fd, const void *data, size_t n)
+{
+#ifdef _WIN32
+    return igsWinGameWrite(fd, data, n);
+#else
+    return (int)write(fd, data, n);
+#endif
+}
+
 static void *touchThread(void *arg)
 {
     int fd = (int)(intptr_t)arg, wasHeld = 0;
@@ -1005,6 +1018,14 @@ static void *touchThread(void *arg)
 
     for (;;)
     {
+#ifdef _WIN32
+        // (the pair's ends are the game's descriptors: the loader's calls)
+        if (igsWinGameReadable(fd, 10))
+        {
+            uint8_t c;
+            if (igsWinGameRead(fd, &c, 1) != 1)
+                return NULL;
+#else
         fd_set set;
         struct timeval wait = {0, 10000};
         FD_ZERO(&set);
@@ -1014,6 +1035,7 @@ static void *touchThread(void *arg)
             uint8_t c;
             if (read(fd, &c, 1) != 1)
                 return NULL;
+#endif
             if (c == 0x01)
                 got = 0;
             else if (c == '\r')
@@ -1021,7 +1043,7 @@ static void *touchThread(void *arg)
                 static const uint8_t done[3] = {0x01, '0', '\r'};
                 if (trace)
                     printf("IGS touch: command %.*s\n", (int)got, (const char *)command);
-                if (write(fd, done, sizeof(done)) < 0)
+                if (touchWrite(fd, done, sizeof(done)) < 0)
                     return NULL;
                 got = 0;
             }
@@ -1082,7 +1104,7 @@ static void *touchThread(void *arg)
         int rx = minX + x * (maxX - minX) / sw, ry = minY + (sh - 1 - y) * (maxY - minY) / sh;
         unsigned tx = rx < 0 ? 0 : rx > 16383 ? 16383 : (unsigned)rx, ty = ry < 0 ? 0 : ry > 16383 ? 16383 : (unsigned)ry;
         uint8_t report[5] = {held ? 0xc0 : 0x80, tx & 0x7f, (tx >> 7) & 0x7f, ty & 0x7f, (ty >> 7) & 0x7f};
-        if (write(fd, report, sizeof(report)) < 0)
+        if (touchWrite(fd, report, sizeof(report)) < 0)
             return NULL;
         wasHeld = held;
     }
@@ -1093,14 +1115,23 @@ static int touchOpen(void)
     int pair[2];
     if (touchFd >= 0)
         return touchFd;
+#ifdef _WIN32
+    if (igsWinGameSocketPair(pair) != 0)
+        return -1;
+#else
     if (socketpair(AF_UNIX, SOCK_STREAM, 0, pair) != 0)
         return -1;
+#endif
     pthread_t thread;
     if (pthread_create(&thread, NULL, touchThread, (void *)(intptr_t)pair[1]) != 0)
         return -1;
     pthread_detach(thread);
     // (the game's end as it opened the port: non-blocking)
+#ifdef _WIN32
+    igsWinGameNonBlocking(pair[0]);
+#else
     fcntl(pair[0], F_SETFL, fcntl(pair[0], F_GETFL) | O_NONBLOCK);
+#endif
     touchFd = pair[0];
     return touchFd;
 }
@@ -1208,7 +1239,14 @@ __attribute__((force_align_arg_pointer)) static int pccardIoctl(int fd, unsigned
         return 0;
     }
     // (the rest the loader's own, filesystemShared.c's: the OSS mixer's)
+#ifdef _WIN32
+    static int (*bridgeIoctl)(int, unsigned long, void *);
+    if (!bridgeIoctl)
+        *(void **)&bridgeIoctl = igsWinSymbol("ioctl");
+    return bridgeIoctl(fd, request, arg);
+#else
     return ioctl(fd, request, arg);
+#endif
 }
 
 __attribute__((force_align_arg_pointer)) static int pccardClose(int fd)

@@ -364,6 +364,9 @@ int sharedOpen(const char *pathname, int flags, ...)
     // Raw Thrills: the OSS sound device (Big Buck Safari's).
     if (ossDspIsPath(pathname))
         return ossDspOpen(flags);
+    // IGS: its mixer (common/ossDsp.c).
+    if (ossMixerIsPath(pathname))
+        return ossMixerOpen();
 #endif
     char pathBuf[PATH_MAX];
     pathname = gameRedirectPath(pathname, pathBuf, sizeof(pathBuf));
@@ -895,6 +898,8 @@ int sharedClose(int fd)
     randomClose(fd);
     if (ossDspIsFd(fd))
         ossDspClose();
+    if (ossMixerIsFd(fd))
+        ossMixerClose();
     if (namcoEs1JvsIsFd(fd))
         namcoEs1JvsClose();
     if (namcoEs1KickbackIsFd(fd))
@@ -1623,10 +1628,31 @@ int sharedSelect(int nfds, fd_set *readfds, fd_set *writefds, fd_set *exceptfds,
         memset(readfds, 0, (size_t)((nfds + LINUX_NFDBITS - 1) / LINUX_NFDBITS) * sizeof(unsigned long));
         return 0;
     }
+    // The emulated /dev/dsp (SDL 1.2's OSS driver, static in the IGS games,
+    // waits for it to be writable, and turns the sound off after 10 s
+    // without): always writable, its writes block as the device's do.
+    if (writefds && nfds > 0)
+    {
+        unsigned long *bits = (unsigned long *)writefds;
+        for (int fd = 0; fd < nfds; fd++)
+            if ((bits[fd / LINUX_NFDBITS] >> (fd % LINUX_NFDBITS) & 1) && ossDspIsFd(fd))
+            {
+                size_t size = (size_t)((nfds + LINUX_NFDBITS - 1) / LINUX_NFDBITS) * sizeof(unsigned long);
+                memset(writefds, 0, size);
+                bits[fd / LINUX_NFDBITS] = 1UL << (fd % LINUX_NFDBITS);
+                if (readfds)
+                    memset(readfds, 0, size);
+                if (exceptfds)
+                    memset(exceptfds, 0, size);
+                return 1;
+            }
+    }
     // The Namco games' sockets (Winsock handles are their descriptors):
     // Winsock's select, the Linux bitmaps converted both ways (Tank! Tank!
     // Tank!'s cabinet link waits there; 0 at once made it spin on a recvfrom).
-    if (isNamcoEs1Game() || isNamcoN2Game())
+    // The IGS games' too: their touch screen's serial port is a socket pair
+    // (igsA27.c), IQ Paradise waits for its answers there.
+    if (isNamcoEs1Game() || isNamcoN2Game() || isIgsGame())
     {
         int r = winsockSelect(nfds, readfds, writefds, exceptfds, timeout);
         if (r >= 0)
