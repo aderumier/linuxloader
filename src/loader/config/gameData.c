@@ -69,6 +69,7 @@ static const GameData gameData[] = {
     {OCEAN_PARTY_IGS, "Ocean Party", "ocean-party", "IGS", "IGS-OP", "2011", "1280x720", WORKING, NO_JVS_IO, DIGITAL, 1280, 720, -1, 0, 0, 0, 0, 0, 0, RED},
     {DEMON_HUNTER_IGS, "Demon Hunter", "demon-hunter", "IGS", "IGS-DH", "2011", "1280x720", WORKING, NO_JVS_IO, DIGITAL, 1280, 720, -1, 0, 0, 0, 0, 0, 0, RED},
     {SCRATCH_IGS, "Scratch", "scratch", "IGS", "IGS-SW", "2011", "1920x1080", WORKING, NO_JVS_IO, DIGITAL, 1920, 1080, -1, 0, 0, 0, 0, 0, 0, RED},
+    {SANGO_MARIO_IGS, "SangoMario", "sangomario", "IGS", "IGS-SM", "2011", "1280x720", WORKING, NO_JVS_IO, DIGITAL, 1280, 720, -1, 0, 0, 0, 0, 0, 0, RED},
     {HERO_OF_ROBOTS_IGS, "Hero of Robots", "hero-of-robots", "IGS", "IGS-HR", "2016", "1280x720", WORKING, NO_JVS_IO, DIGITAL, 1280, 720, -1, 0, 0, 0, 0, 0, 0, RED},
     {CRAZY_SHOOT_IGS, "Crazy Shoot", "crazy-shoot", "IGS", "IGS-CS", "2013", "1920x1080", WORKING, NO_JVS_IO, DIGITAL, 1920, 1080, -1, 0, 0, 0, 0, 0, 0, RED},
     {PERCUSSION_MASTER_IGS, "Percussion Master", "percussion-master", "IGS", "IGS-PM", "2004", "640x480", WORKING, NO_JVS_IO, DIGITAL, 640, 480, -1, 0, 0, 0, 0, 0, 0, RED},
