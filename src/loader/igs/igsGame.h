@@ -308,6 +308,11 @@ typedef struct
     // The PC's serial ports (a lamp board the game only writes to) on
     // /dev/zero, not missing.
     int ttyZero;
+    // Files lost from a recovered dump (SangoMario's): a path the game
+    // opens, relative to its directory, starting with one of lostFiles and
+    // not in the dump, is lostStandIn instead. NULL: none.
+    const char *lostFiles[4];
+    const char *lostStandIn;
     // Its card reader (libcasmcard) stood in for: a reader, no card
     // (igsCard.c).
     int casCard;
@@ -386,7 +391,8 @@ typedef struct
     uint16_t a36Stm32Pots[4][3];
     int a36Stm32Throttle; // the throttle's pot (VR1 + n)
     // In place of the STM32: the E2200 fish tables' control board (1),
-    // MuziBox's I/O board (2), Percussion Master 3's (3; igsStm32.c).
+    // MuziBox's I/O board (2), Percussion Master 3's (3; igsStm32.c), ...,
+    // SangoMario's seats (11: Ocean Party's board, its own buttons).
     int a36FishBoard;
     // The FPGA cipher's mask for the game's scripts, when it is not the
     // one its key has (all 0: the key's).

@@ -762,7 +762,7 @@ int igsStm32Write(IgsStm32 *s, uint32_t offset, uint32_t value)
                    : s->fish == 9 ? pandaByte(s, (uint8_t)value)
                    : s->fish == 8 ? crazyShootByte(s, (uint8_t)value)
                    : s->fish == 7 ? robotsByte(s, (uint8_t)value)
-                   : s->fish == 4 ? opByte(s, (uint8_t)value)
+                   : (s->fish == 4 || s->fish == 11) ? opByte(s, (uint8_t)value)
                    : s->fish == 3 ? pm3Byte(s, (uint8_t)value)
                    : s->fish == 2 ? muziboxByte(s, (uint8_t)value)
                    : s->fish ? fishByte(s, (uint8_t)value) : stm32Byte(s, (uint8_t)value);
@@ -1556,8 +1556,81 @@ static void pandaSample(IgsStm32 *s)
     s->inputs[1] = (uint8_t)(bits >> 8);
 }
 
+// SangoMario's six seats (fish 11, Ocean Party's board and frames): seat n's
+// buttons are input bits 8 + 24 n on, bit 0 the test switch. Found by
+// pressing them against the board's bookkeeping: 0-14 the bets (0-5 the
+// heroes, 6-11 the weapons, as the board numbers its symbols; 12-14 three
+// more slots), 15 the bet unit (10 / 100), 16 repeat (the last round's
+// bets), 17 cancel, 18 key out, 21 key in (100 credits); 19, 20, 22 and 23
+// not players' (22, 23 and 20 are held sensors: 22 puts the seat in error,
+// its keys ignored until a key out), left unpressed.
+enum
+{
+    SM_BET = 0, // 0..14
+    SM_UNIT = 15,
+    SM_REPEAT = 16,
+    SM_CANCEL = 17,
+    SM_KEY_OUT = 18,
+    SM_KEY_IN = 21,
+};
+
+// The keyboard plays 1P: Q W E R T Y the heroes, A S D F G H the weapons, Z X
+// C the other three bets, Tab the bet unit, space repeat, Backspace cancel, 5
+// key in, 6 key out; F2 the test switch. Pads 1 to 4 play 1P to 4P: the d-pad up, right, down,
+// left the first four heroes, Y B A X the next two heroes and the first two
+// weapons, LB RB LT RT the four other weapons, Back key in, Start the bet
+// unit, L3 cancel, R3 repeat.
+static void sangoSample(IgsStm32 *s)
+{
+    // (the keys in the buttons' order, to key out; then key in)
+    static const unsigned long keys[] = {'q', 'w', 'e', 'r', 't', 'y', 'a', 's', 'd', 'f',
+                                         'g', 'h', 'z', 'x', 'c', 0xff09, 0x20, 0xff08, '6', '5'};
+    static const int pad[][2] = {
+        {SDL_GAMEPAD_BUTTON_DPAD_UP, SM_BET + 0},    {SDL_GAMEPAD_BUTTON_DPAD_RIGHT, SM_BET + 1},
+        {SDL_GAMEPAD_BUTTON_DPAD_DOWN, SM_BET + 2},  {SDL_GAMEPAD_BUTTON_DPAD_LEFT, SM_BET + 3},
+        {SDL_GAMEPAD_BUTTON_NORTH, SM_BET + 4},      {SDL_GAMEPAD_BUTTON_EAST, SM_BET + 5},
+        {SDL_GAMEPAD_BUTTON_SOUTH, SM_BET + 6},      {SDL_GAMEPAD_BUTTON_WEST, SM_BET + 7},
+        {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, SM_BET + 8}, {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, SM_BET + 9},
+        {SDL_GAMEPAD_BUTTON_BACK, SM_KEY_IN},        {SDL_GAMEPAD_BUTTON_START, SM_UNIT},
+        {SDL_GAMEPAD_BUTTON_LEFT_STICK, SM_CANCEL},  {SDL_GAMEPAD_BUTTON_RIGHT_STICK, SM_REPEAT},
+    };
+    static int keysSet;
+    int jvs = getConfig()->inputMode == 2;
+    JVSIO *io = jvs ? getJVSIO() : desktopKeyboardState();
+
+    if (!keysSet)
+    {
+        desktopKeyboardExtraKeys(keys, sizeof(keys) / sizeof(keys[0]));
+        keysSet = 1;
+    }
+    memset(s->inputs, 0, sizeof(s->inputs));
+    if (io->state.inputSwitch[SYSTEM] & BUTTON_TEST)
+        s->inputs[0] |= 1;
+    if (jvs)
+        return;
+    unsigned extra = desktopKeyboardExtra();
+    for (int k = 0; k < (int)(sizeof(keys) / sizeof(keys[0])); k++)
+        if (extra & (1u << k))
+            opPress(s, 0, k <= SM_KEY_OUT ? k : SM_KEY_IN);
+    for (int p = 0; p < 4; p++)
+    {
+        for (int i = 0; i < (int)(sizeof(pad) / sizeof(pad[0])); i++)
+            if (desktopPlayerGamepadButton(p, pad[i][0]))
+                opPress(s, p, pad[i][1]);
+        if (desktopPlayerGamepadAxis(p, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 16000)
+            opPress(s, p, SM_BET + 10);
+        if (desktopPlayerGamepadAxis(p, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 16000)
+            opPress(s, p, SM_BET + 11);
+    }
+}
+
 void igsStm32Sample(IgsStm32 *s)
 {
+    if (s->fish == 11)
+    {
+        sangoSample(s);
+        return;
+    }
     if (s->fish == 9)
     {
         pandaSample(s);
