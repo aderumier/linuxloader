@@ -430,6 +430,20 @@ const char *igsRedirectPath(const char *path, char *buf, size_t size)
     if (g->sd2Rom)
         while (path[0] == '/' && path[1] == '/')
             path++;
+    // Lost files (a recovered dump's): the stand-in, only while the dump
+    // has none of its own
+    if (g->lostStandIn)
+    {
+        const char *rel = path;
+        while (rel[0] == '.' && rel[1] == '/')
+            rel += 2;
+        for (const char *const *lost = g->lostFiles; *lost; lost++)
+            if (!strncmp(rel, *lost, strlen(*lost)) && syscall(SYS_access, path, F_OK)) // (not our access hook)
+            {
+                snprintf(buf, size, "%s/%s", gameDir, g->lostStandIn);
+                return buf;
+            }
+    }
     // The BIOS reader and the security device: there, never read (the BIOS
     // check is the loader's, the device only opened). The OSS mixer is
     // common/ossDsp.c's.
@@ -939,10 +953,12 @@ static void abortShown(int sig)
     signal(SIGABRT, SIG_DFL);
 }
 
-// Ocean Party's seats' displays (on the cabinet, each seat's own LEDs; the
-// screen shows none of it): a panel by each seat that has credits or bets,
-// its credits and this round's bets, from the board's bookkeeping (its
-// external SRAM: credits 0x500000c8 + 4 seat, bets 0x50003ef4 + 0xa0 seat).
+// Ocean Party's and SangoMario's seats' displays (on the cabinet, each seat's
+// own LEDs; the screen shows none of it): a panel by each seat that has
+// credits or bets, its credits and this round's bets, from the board's
+// bookkeeping (its external SRAM: credits + 4 seat, bets + 0xa0 seat; Ocean
+// Party's at 0x500000c8 and 0x50003ef4, SangoMario's at 0x5000009c and
+// 0x500039b4).
 static const uint8_t opFont[][7] = {
     // 5x7, rows top down, bit 4 the left column
     ['0' - '0'] = {14, 17, 19, 21, 25, 17, 14}, {4, 12, 4, 4, 4, 4, 14},   {14, 17, 1, 2, 4, 8, 31},
@@ -975,7 +991,7 @@ static void opText(float x, float y, float pixel, const char *text)
     }
 }
 
-static void opOverlay(void)
+static void opOverlay(uint32_t creditsAt, uint32_t betsAt)
 {
     // where each seat's panel goes (fractions of the frame: its top left)
     static const float at[6][2] = {{0.10f, 0.80f}, {0.70f, 0.80f}, {0.80f, 0.45f},
@@ -1012,7 +1028,7 @@ static void opOverlay(void)
         glad_glUseProgram(0);
     for (int seat = 0; seat < 6; seat++)
     {
-        uint32_t credits = igsA36ExtSram(0x500000c8 + 4 * seat), bets = igsA36ExtSram(0x50003ef4 + 0xa0 * seat);
+        uint32_t credits = igsA36ExtSram(creditsAt + 4 * seat), bets = igsA36ExtSram(betsAt + 0xa0 * seat);
         char line[2][32];
         if (!credits && !bets)
             continue;
@@ -1281,7 +1297,9 @@ static void (*realSdlSwapBuffers)(void);
 __attribute__((force_align_arg_pointer)) static void sdlSwapBuffers(void)
 {
     if (current && current->a36FishBoard == 4)
-        opOverlay();
+        opOverlay(0x500000c8, 0x50003ef4);
+    if (current && current->a36FishBoard == 11)
+        opOverlay(0x5000009c, 0x500039b4);
     frameDone();
     frameFinished = 1;
     realSdlSwapBuffers();
