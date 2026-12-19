@@ -1292,6 +1292,38 @@ static void *boardThread(void *arg)
             }
         }
 
+        // IGS_WATCH=address,... (debugging): those external SRAM words shown
+        // when they change, with the time (CLOCK_REALTIME)
+        if (getenv("IGS_WATCH"))
+        {
+            static uint32_t watched[16], last[16];
+            static int count = -1;
+            if (count < 0)
+            {
+                count = 0;
+                for (const char *p = getenv("IGS_WATCH"); *p && count < 16;)
+                {
+                    char *end;
+                    watched[count++] = (uint32_t)strtoul(p, &end, 0);
+                    p = *end == ',' ? end + 1 : end;
+                    if (end == p && *p != ',')
+                        break;
+                }
+            }
+            for (int i = 0; i < count; i++)
+            {
+                uint32_t value = igsA36ExtSram(watched[i]);
+                if (value != last[i])
+                {
+                    struct timespec wall;
+                    clock_gettime(CLOCK_REALTIME, &wall);
+                    printf("IGS: watch %08x %u -> %u (%.2f)\n", watched[i], last[i], value,
+                           wall.tv_sec + wall.tv_nsec / 1e9);
+                    last[i] = value;
+                }
+            }
+        }
+
         // IGS_RAMDUMP=path (debugging): the board's RAM, SRAM and external SRAM written
         // to path.<n> every 5 s
         if (envOnce("IGS_RAMDUMP"))
@@ -2266,8 +2298,8 @@ void igsA36Install(const IgsGame *game, const char *gameDir)
             desktopGamepadEnableTwoPlayers();
             desktopKeyboardEnableTwoPlayers();
         }
-        else if (fishBoard == 3 || fishBoard == 4)
-            desktopGamepadEnableTwoPlayers(); // the two drums' players, Ocean Party's seats
+        else if (fishBoard == 3 || fishBoard == 4 || fishBoard == 11)
+            desktopGamepadEnableTwoPlayers(); // the two drums' players, Ocean Party's and SangoMario's seats
     }
     if (plxBoard && getConfig()->inputMode != 2)
     {
