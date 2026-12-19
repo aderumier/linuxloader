@@ -7,6 +7,7 @@
 #include "x11Bridge.h"
 #include "../log/log.h"
 #include "../config/config.h"
+int isTeamplayGame(void); // (teamplay/teamplay.c)
 #ifdef __linux__
 #include "../teamplay/teamplay.h"
 #include "../namco/namcoN2.h"
@@ -125,6 +126,7 @@ int bridgeXConfigureWindow(Display *dpy, Window w, unsigned long value_mask, int
 static void mapEvent(Display *dpy, XEvent *event, int i);
 static void keyQueuePush(const XEvent *event);
 static int keyEventsOn;
+static int pendingMapEvents;
 
 int bridgeXMapWindow(Display *dpy, Window win)
 {
@@ -138,6 +140,12 @@ int bridgeXMapWindow(Display *dpy, Window win)
         mapEvent(dpy, &event, 2);
         keyQueuePush(&event);
     }
+    // Police Trainer 2's glut-style loop draws its first frame on the
+    // window's Expose, waiting for events until then (select() on the X
+    // connection, which never comes readable here): the events a window
+    // just mapped gets, queued (as the IGS games' from the start).
+    if (isTeamplayGame() && pendingMapEvents <= 0)
+        pendingMapEvents = 4;
     return 1;
 }
 
