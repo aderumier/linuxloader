@@ -103,6 +103,8 @@ char *games[] = {"a.elf",
                  "trek",           // Teamplay (Star Trek: Voyager)
                  "armyops-bin",    // Global VR (America's Army)
                  "tuxracer",       // Roxor (Tux Racer)
+                 "tr",             // FreeBSD (Temple Run)
+                 "seawolf",        // FreeBSD (Sea Wolf: The Next Mission)
                  "decaf_Linux",    // Cecropia (The Act)
                  "GoldCaptain",    // IGS (Gold Captain)
                  "sship",          // IGS (Pirate Revenge)
@@ -238,6 +240,8 @@ uint32_t cleanElfCRC32[] = {
     0x210F3077, // Global VR | Puck Off game (v0710240921)
     0x1492D7CD, // Global VR | America's Army armyops-bin (1.0.1.082)
     0x4DF577F6, // Roxor     | Tux Racer tuxracer (4.1 ARCADE)
+    0xDA1D3457, // FreeBSD   | Temple Run tr (1.8.3-R)
+    0x82854F05, // FreeBSD   | Sea Wolf: The Next Mission seawolf
     0xE98156F6, // Cecropia  | The Act decaf_Linux (release009g)
     0xD05B6728, // IGS       | Gold Captain GoldCaptain (E2000 v1 e65, libcasmcard by name)
     0x16F1257A, // IGS       | Pirate Revenge sship (M-101CN, libcasmcard by name)

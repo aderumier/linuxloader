@@ -371,6 +371,11 @@ elseif(WIN32 OR MINGW OR CMAKE_C_COMPILER MATCHES "mingw")
         src/loader/namco/*.c
         src/loader/gaelco/*.c
         src/loader/igs/*.c
+        src/loader/freebsd/*.c
+        src/loader/freebsd/*.cpp
+        src/freebsd/fbsdCoastal.c
+        src/freebsd/fbsdCio.c
+        src/freebsd/fbsdStdcxx.c
         src/loader/common/gamePath.c
         src/loader/common/alignedCall.c
         src/loader/common/desktopInput.c

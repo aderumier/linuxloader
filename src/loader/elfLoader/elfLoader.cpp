@@ -19,6 +19,7 @@ extern "C" void llProfileModule(const char *path, uint32_t base, uint32_t size);
 #include <windows.h>
 #include <winnt.h>
 #include <psapi.h>
+#include "../freebsd/fbsdWin.h"
 
 extern "C" int isCecropiaGame(void); // cecropia/cecropia.c
 
@@ -1713,7 +1714,9 @@ bool ElfLoader::Execute(int argc, char **argv, char **envp)
     // the process stack, where main reads argv[0]'s address as argc: a stack
     // address that Linux puts high, so negative, and no argument is parsed.
     const uint8_t *code = reinterpret_cast<const uint8_t *>(actualEntry);
-    if (!(code[0] == 0x31 && code[1] == 0xed))
+    // (A FreeBSD crt1's _start is C: "push %ebp" first, the process stack
+    // its to read.)
+    if (!(code[0] == 0x31 && code[1] == 0xed) && !isFreebsdGame())
     {
         uint32_t *process = reinterpret_cast<uint32_t *>(esp);
         uint32_t mainArgc = process[0];

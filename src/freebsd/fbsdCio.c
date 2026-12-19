@@ -30,14 +30,20 @@
 // (left), B / Y / L2 / L1 fire (right), Back a coin, R3 the menu. The keys
 // stop at the board: the game's own key events are its debugging ones.
 
+#ifdef _WIN32
+#include "fbsdWinCompat.h"
+#else
 #include <dlfcn.h>
+#endif
 #include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#ifndef _WIN32
 #include <unistd.h>
+#endif
 
 #include "fbsdCio.h"
 #include "fbsdLibc.h"

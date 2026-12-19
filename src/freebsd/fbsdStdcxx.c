@@ -16,7 +16,15 @@
 // fstream and stringstream the game builds and destroys through the
 // library: the host's layout throughout, in the game's larger space.
 
+#ifdef _WIN32
+// (linuxloader.exe: the library's own objects, not the game's copies the
+// loader registered under their names)
+void *loaderLibrarySymbol(const char *name);
+#define RTLD_DEFAULT 0
+#define dlsym(handle, name) loaderLibrarySymbol(name)
+#else
 #include <dlfcn.h>
+#endif
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>

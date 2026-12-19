@@ -10,6 +10,9 @@
 #include "../log/log.h"
 #include "iniParser.h"
 #include "../mainShared.h"
+#ifdef _WIN32
+#include "../freebsd/fbsdWin.h"
+#endif
 #ifdef __linux__
 #include "../teamplay/teamplayGame.h"
 #endif
@@ -619,6 +622,10 @@ int initConfig(const char *configFilePath)
 #ifdef __linux__
         // A game's helper process, not a game (see teamplayGame.h).
         && !teamplayGetGameBySoundDaemonCrc(partialElfCrc)
+#endif
+#ifdef _WIN32
+        // A FreeBSD game, run as such (see freebsd/fbsdWin.h).
+        && !isFreebsdGame()
 #endif
     )
     {
