@@ -3322,6 +3322,13 @@ static void *stdcallThunk(void *target)
     ReleaseSRWLockExclusive(&lock);
     return thunk ? thunk : target;
 }
+
+// The thunk above for a system GL entry point the caller found itself
+// (Roxor: the names without a passthrough, GLHooks_RealGlProc's).
+void *GLHooks_CdeclThunk(void *stdcallProc)
+{
+    return stdcallProc ? stdcallThunk(stdcallProc) : NULL;
+}
 #endif
 
 void *GLHooks_GetProcAddress(const char *procName)

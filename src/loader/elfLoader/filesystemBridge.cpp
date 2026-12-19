@@ -17,6 +17,7 @@
 #include "../common/gamePath.h"
 extern "C" {
 #include "../igs/igs.h"
+#include "../roxor/roxor.h"
 }
 
 extern std::string g_absoluteElfPath;
@@ -539,11 +540,22 @@ namespace FileSystemBridge
         return _rmdir(winPath);
     }
 
+    // Tux Racer's Tcl takes its course's cup folder out of [pwd] by its
+    // last '/': its directory with the separators of its Linux.
+    static char *slashedCwd(char *path)
+    {
+        if (path && isRoxorGame())
+            for (char *c = path; *c; c++)
+                if (*c == '\\')
+                    *c = '/';
+        return path;
+    }
+
     char *bridgeGetcwd(char *buf, size_t size)
     {
         if (buf != nullptr)
-            return _getcwd(buf, (int)size);
-        char *tmp = _getcwd(NULL, 0);
+            return slashedCwd(_getcwd(buf, (int)size));
+        char *tmp = slashedCwd(_getcwd(NULL, 0));
         if (!tmp)
             return nullptr;
         size_t len = strlen(tmp) + 1;

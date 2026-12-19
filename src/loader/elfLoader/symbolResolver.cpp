@@ -325,7 +325,8 @@ void SymbolResolver::LoadNeededLibrary(const std::string &linuxName)
     }
 
     // IGS's own SDL_mixer (Speed Driver's lib_extra/: a second sound card,
-    // Mix_OpenAudio2...), which the stock DLL lacks: the game's ELF copy.
+    // Mix_OpenAudio2...), or one playing Ogg Vorbis (Tux Racer's music),
+    // which the stock DLL lacks: the game's ELF copy.
     if (isMapped && !strcmp(basename, "libSDL_mixer-1.2.so.0"))
         for (const auto &searchPath : m_LibrarySearchPaths)
         {
@@ -333,9 +334,10 @@ void SymbolResolver::LoadNeededLibrary(const std::string &linuxName)
             if (!file.good())
                 continue;
             std::string bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-            if (bytes.compare(0, 4, "\x7f" "ELF") == 0 && bytes.find("Mix_OpenAudio2") != std::string::npos)
+            if (bytes.compare(0, 4, "\x7f" "ELF") == 0 && (bytes.find("Mix_OpenAudio2") != std::string::npos ||
+                                                          bytes.find("libvorbisfile.so") != std::string::npos))
             {
-                log_info("%s: the game's own (IGS's, Mix_OpenAudio2)", basename);
+                log_info("%s: the game's own", basename);
                 targetName = basename;
                 isMapped = false;
             }

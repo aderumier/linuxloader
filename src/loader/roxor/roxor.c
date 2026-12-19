@@ -220,43 +220,24 @@ __attribute__((force_align_arg_pointer)) static void *setVideoMode(int width, in
 }
 
 #ifdef _WIN32
-// The boot trace, only with ROXOR_TRACE set.
-static void roxorTrace(char c)
-{
-    static int enabled = -1;
-
-    if (enabled < 0)
-        enabled = getenv("ROXOR_TRACE") != 0;
-    if (!enabled)
-        return;
-    FILE *f = fopen("roxor_trace.log", "a");
-    if (f)
-    {
-        fputc(c, f);
-        fclose(f);
-    }
-}
-
-// Temporary (diagnostic): stand between the game and the first Tcl call.
-static void *(*realTclCreateInterp)(void);
-__attribute__((force_align_arg_pointer)) static void *tclCreateInterp(void)
-{
-    roxorTrace('t');
-    void *r = realTclCreateInterp();
-    roxorTrace('u');
-    return r;
-}
-
 // The game's imports are resolved when the loader loads it (its GOT is
 // written then, see elfLoader.cpp): the loader recorded them (see
 // common/elfImports.h) and stands between the game's calls and their
 // targets here, on the slots that hold the resolved addresses.
 //
 // Its GL's (the loader's own is never loaded: the game's window and
-// context are its SDL's, made by SDL_SetVideoMode) is the system's,
-// before the aligning stubs' (the stub's copies the slot's target's,
-// see alignImports'): the core's (opengl32.dll's), the extensions'
-// (wglGetProcAddress's).
+// context are its SDL's, made by SDL_SetVideoMode) is the system's, through
+// cdecl fronts, before the aligning stubs' (the stub's copies the slot's
+// target's, see alignImports').
+// The extensions' entry points the game looks up itself (its
+// glActiveTextureARB, called through a pointer): cdecl too.
+static void *(*realGlGetProcAddress)(const char *);
+static void *glGetProcAddressCdecl(const char *name)
+{
+    void *gl = GLHooks_RealGlProc(name);
+    return gl ? gl : GLHooks_CdeclThunk(realGlGetProcAddress(name));
+}
+
 static void hookSetVideoMode(void)
 {
     const char *names[512];
@@ -270,22 +251,25 @@ static void hookSetVideoMode(void)
             realSetVideoMode = (void *(*)(int, int, int, unsigned int))(uintptr_t)*slots[i];
             *slots[i] = (uint32_t)(uintptr_t)setVideoMode;
         }
-        // Temporary (diagnostic): stand between the game and the first
-        // Tcl call.
-        else if (!realTclCreateInterp && !strcmp(names[i], "Tcl_CreateInterp"))
+        else if (!strcmp(names[i], "SDL_GL_GetProcAddress"))
         {
-            realTclCreateInterp = (void *(*)(void))(uintptr_t)*slots[i];
-            *slots[i] = (uint32_t)(uintptr_t)tclCreateInterp;
+            realGlGetProcAddress = (void *(*)(const char *))(uintptr_t)*slots[i];
+            *slots[i] = (uint32_t)(uintptr_t)glGetProcAddressCdecl;
         }
         else if (names[i][0] == 'g' && names[i][1] == 'l' && names[i][2] != 'u')
         {
             // The games call GL cdecl, the system opengl32 is stdcall: the
             // loader's pure-GL passthroughs (the __cdecl front onto glad,
-            // loaded once SDL_SetVideoMode has made a context) match, the
-            // raw entry points only when there is no adapter.
+            // loaded once SDL_SetVideoMode has made a context), else the
+            // system's entry point behind a cdecl thunk. Not the entry point
+            // itself: it popped its arguments off the game's stack (glViewport
+            // in its reshape: a garbage screen size, its stencil timing loop
+            // never ending); nor the name's load-time binding, the loader's
+            // Lindbergh wrapper (drawing into the loader's frame, which this
+            // game's own window never shows: a black screen).
             void *gl = GLHooks_RealGlProc(names[i]);
             if (!gl)
-                gl = glGetProcAddressRoxor(names[i]);
+                gl = GLHooks_CdeclThunk(glGetProcAddressRoxor(names[i]));
             if (gl)
                 *slots[i] = (uint32_t)(uintptr_t)gl;
         }
