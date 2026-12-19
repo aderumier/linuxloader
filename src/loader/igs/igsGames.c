@@ -809,6 +809,39 @@ static const IgsGame games[] = {
         .a36CatchUp = 1,
     },
     {
+        // SangoMario (2011): the E2100, never dumped: carved from the older
+        // filesystem in Westtrip MD018CN's free space. Its A36 board's
+        // firmware embedded in the executable (0x082a2020, decrypted to
+        // roms/; the asic36.bin beside it another game's).
+        .crc32 = SANGO_MARIO_IGS,
+        .fileCrc32 = 0x93fd12a5,
+        .rootPath = "/SangoMario",
+        .dataDirs = {NULL},
+        // its lost banks (the loading screen, the twelve wins' animations):
+        // the test mark, as the game cannot start without them
+        .lostFiles = {"action/Loading.rom", "action/Award", NULL},
+        .lostStandIn = "action/TestMark.rom",
+        .a36Rom = "SangoMario", // its embedded firmware
+        .a36RomOffset = 0x259020,
+        .a36RomFpgaMask = sangoMarioA36Mask,
+        .a36RomKey = sangoMarioA36Key,
+        // the upload (P2A_LoaderAdv_iLoadData's of a buffer)
+        .a36Loader = {0, 0, 0, 0x08246af0},
+        .a36Sdl = 1,
+        .a36Services = 0x0200f000,
+        .a36TimerClock = 65000000,
+        .a36CatchUp = 1,
+        // the assets' (the encrypted zero block, moved as the cipher's bits
+        // are: the game asks for encryption)
+        // (the same as the firmware's upload's)
+        // the six seats' control board (RS485, Ocean Party's frames), on
+        // USART0
+        .a36Stm32Usart = 1,
+        .a36FishBoard = 11,
+        .a36CipherMask = {0xca, 0x9d, 0x12, 0xa3, 0x6b, 0x53, 0xae, 0xd1,
+                          0x9a, 0xab, 0xba, 0xbf, 0xbd, 0x44, 0x78, 0x69},
+    },
+    {
         // Crazy Shoot (CrazyShoot, 2013): the E2100, a Unity 4.1 player run
         // from the dump's game/ (its ShootRope_Data also as
         // CrazyShoot_Data, the cabinet's link); its A36 board's firmware
