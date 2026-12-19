@@ -122,6 +122,7 @@ char *games[] = {"a.elf",
                  "OceanParty",     // IGS (Ocean Party)
                  "zombie",         // IGS (Demon Hunter)
                  "SWIN",           // IGS (Scratch)
+                 "SangoMario",     // IGS (SangoMario)
                  "child_linux",    // IGS (Hero of Robots)
                  "CrazyShoot",     // IGS (Crazy Shoot)
                  "mb",             // IGS (MuziBox)
