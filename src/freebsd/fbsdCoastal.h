@@ -4,6 +4,10 @@
 #include <stdint.h>
 #include <sys/types.h>
 
+// The "which" keyboard of the arrow keys the board itself pushes as SDL
+// events (the pads' buttons).
+#define FBSD_BOARD_KEY 0x4c
+
 // Coastal Amusements' serial I/O board (fbsdCoastal.c): its port opened (a
 // descriptor of its own; -2 for another path), its bytes written and read.
 int fbsdCoastalOpen(const char *path);

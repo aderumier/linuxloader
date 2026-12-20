@@ -27,6 +27,8 @@
 #include <linux/sockios.h>
 #include <glad/gl.h>
 #include "g7.h"
+#include "../../input/tcpInput.h"
+#include "../../input/tcpNames.h"
 #include "../../config/iniParser.h"
 #include "../../graphics/borderFrame.h"
 #include "../../graphics/frameScale.h"
@@ -162,7 +164,7 @@ static void loadConfig(void)
     g7Config.volume = iniInt("Sound", "VOLUME", 0);
     g7Log("config %s: %dx%d%s, border %s, %s input\n", path, g7Config.width, g7Config.height,
           g7Config.fullscreen ? " fullscreen" : "", g7Config.borderEnabled ? "on" : "off",
-          g7Config.inputMode == 2 ? "evdev" : "keyboard/mouse");
+          tcpInputEnabled() ? "the launcher's" : g7Config.inputMode == 2 ? "evdev" : "keyboard/mouse");
 }
 
 // ---------------------------------------------------------------------------
@@ -1252,8 +1254,12 @@ __attribute__((constructor)) static void init(void)
     g7Detour(game->hasp.write, haspWrite);
     if (game->parseArgs && game->videoSettings)
         *(void **)&parseArgsOrig = g7HookNear(game->parseArgs, game->parseArgsPrologue, parseArgs);
+    // TCP input: the launcher's sticks, no device read here; it quits too.
+    tcpNamesStart();
     if (game->install)
         game->install(game);
+    if (tcpInputEnabled())
+        return;
 
     pthread_t quitThread;
     if (pthread_create(&quitThread, NULL, quitWatch, NULL) == 0)

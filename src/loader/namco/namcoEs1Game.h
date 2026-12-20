@@ -95,6 +95,10 @@ typedef struct
     // brake button: DHR, Dead Heat, Maximum Heat 3D): the desktop keys' down
     // arrow presses it.
     int brakeSwitch;
+    // The PIN keypad (clInputDevicePinKey): board 1's player 1 switch word
+    // 2 (bits 31..16) in n2Jvio's receive buffer, which the game's 2-byte
+    // switch reads never fill: TCP input's kp0..kp9 written there.
+    uint32_t pinKeypad;
 
     // DHR and the X11/GLX ES1 games: the HASP_OLD dongle is a USB presence
     // check, verified by clHASP::Check and re-checked on a clHaspChecker

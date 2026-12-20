@@ -74,3 +74,8 @@ int frameScaleWindowToGame(float *x, float *y);
 void frameScaleSetBoxBorder(int on);
 int frameScaleBorderBox(int windowWidth, int *x, int *w);
 int frameScaleGunToGame(float *x, float *y);
+// While the frame is scaled (drawn offscreen, then into the window): the
+// picture's area in it (x from its left: a 4:3 game's box), 1; else 0.
+// What is drawn into the bound framebuffer before the present lands in
+// that frame.
+int frameScaleFrameSize(int *x, int *width, int *height);

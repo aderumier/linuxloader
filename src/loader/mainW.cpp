@@ -276,8 +276,66 @@ static void dpiAware()
         SetProcessDPIAware();
 }
 
+// A 64-bit game (Halo, Centipede, Nitro Trucks, Minecraft) is
+// linuxloader64.exe's, beside this one: run with the same arguments, its
+// exit code ours.
+static bool is64BitElf(const char *path)
+{
+    unsigned char ident[5] = {0};
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return false;
+    size_t n = fread(ident, 1, sizeof(ident), f);
+    fclose(f);
+    return n == sizeof(ident) && !memcmp(ident, "\177ELF\2", 5);
+}
+
+static void handOff64(int argc, char *argv[])
+{
+    const char *gameDir = ".", *name = NULL;
+    char exe[MAX_PATH], path[MAX_PATH * 2], *slash;
+
+    for (int i = 1; i < argc; i++)
+        if ((!strcmp(argv[i], "-g") || !strcmp(argv[i], "--gamepath")) && i + 1 < argc)
+            gameDir = argv[++i];
+        else if ((!strcmp(argv[i], "-c") || !strcmp(argv[i], "--config")) && i + 1 < argc)
+            i++;
+        else if (argv[i][0] != '-' && !name)
+            name = argv[i];
+    snprintf(path, sizeof(path), "%s\\%s", gameDir, name ? name : "game");
+    if (!is64BitElf(path))
+        return;
+    if (!GetModuleFileNameA(NULL, exe, sizeof(exe)) || !(slash = strrchr(exe, '\\')))
+        return;
+    snprintf(slash + 1, sizeof(exe) - (size_t)(slash + 1 - exe), "linuxloader64.exe");
+
+    // the command line as it came, after our own name
+    const char *rest = GetCommandLineA();
+    if (*rest == '"')
+    {
+        rest = strchr(rest + 1, '"');
+        rest = rest ? rest + 1 : "";
+    }
+    else
+        rest += strcspn(rest, " \t");
+    std::string line = std::string("\"") + exe + "\"" + rest;
+    STARTUPINFOA start = {};
+    PROCESS_INFORMATION process = {};
+    start.cb = sizeof(start);
+    if (!CreateProcessA(exe, &line[0], NULL, NULL, TRUE, 0, NULL, NULL, &start, &process))
+    {
+        fprintf(stderr, "Could not start %s, a 64-bit game needs it.\n", exe);
+        ExitProcess(EXIT_FAILURE);
+    }
+    DWORD code = EXIT_FAILURE;
+    WaitForSingleObject(process.hProcess, INFINITE);
+    GetExitCodeProcess(process.hProcess, &code);
+    ExitProcess(code);
+}
+
 int main(int argc, char *argv[], char *envp[])
 {
+    handOff64(argc, argv);
     // Before any window or screen query.
     dpiAware();
     // No log unless [System] DEBUG_MSGS is set.

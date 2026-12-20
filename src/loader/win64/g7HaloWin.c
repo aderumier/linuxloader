@@ -7,6 +7,8 @@
 #include <stdio.h>
 #include <string.h>
 #include "ll64.h"
+#include "../input/tcpInput.h"
+#include "../input/tcpNames.h"
 #include "../rawthrills/g7/g7.h"
 
 // The cabinets (see g7Halo.c): 4 and 8 seat two players, 3 and 9 four, the
@@ -85,7 +87,7 @@ static int switchCount;
 // A bind drives a slot from a key or mouse button (BIND_KEY, its virtual
 // key) or a pad's switch (BIND_PAD, player * PAD_SWITCHES + PAD_*).
 enum { BIND_KEY, BIND_PAD };
-enum { PAD_TRIGGER, PAD_RELOAD, PAD_ACTION, PAD_START, PAD_COIN, PAD_TEST, PAD_SERVICE, PAD_SWITCHES };
+enum { PAD_TRIGGER, PAD_RELOAD, PAD_ACTION, PAD_START, PAD_COIN, PAD_TEST, PAD_SERVICE, PAD_VOL_UP, PAD_VOL_DOWN, PAD_SWITCHES };
 static struct { int kind, code, slot; } binds[160];
 static int bindCount;
 static int mouseSlots[3] = {-1, -1, -1};
@@ -165,6 +167,11 @@ static void bindAll(void)
         bindLogical(BIND_PAD, code + PAD_COIN, SW_COIN(p / 2, p % 2));
         bindLogical(BIND_PAD, code + PAD_TEST, SW_CAB_DIAG(operatorCabinet()));
         bindLogical(BIND_PAD, code + PAD_SERVICE, SW_CAB_SERVICE(operatorCabinet()));
+        if (p == 0 && tcpInputEnabled())
+        {
+            bindLogical(BIND_PAD, code + PAD_VOL_UP, SW_CAB_VOL_UP(operatorCabinet()));
+            bindLogical(BIND_PAD, code + PAD_VOL_DOWN, SW_CAB_VOL_DOWN(operatorCabinet()));
+        }
     }
     lxLog("g7: halo: %d bindings over %d raw inputs (%d switches had no raw id)\n", bindCount, switchCount, unmapped);
 }
@@ -189,6 +196,27 @@ static float stickAxis(SHORT v)
     if (v < -dead)
         return (float)(v + dead) / (32768.f - dead);
     return 0.f;
+}
+
+// The launcher's sticks (tcpNames.h): each a gun, its aim a position.
+static void tcpPoll(void)
+{
+    static const char *const names[PAD_SWITCHES] = {"BUTTON_1", "BUTTON_2", "BUTTON_3", "BUTTON_START", "COIN",
+                                                    NULL, "BUTTON_SERVICE", "BUTTON_UP", "BUTTON_DOWN"};
+    for (int p = 0; p < G7_MAX_PADS; p++)
+    {
+        unsigned held = p == 0 && tcpNameHeld("TEST_BUTTON") ? 1u << PAD_TEST : 0;
+        for (int i = 0; i < PAD_SWITCHES; i++)
+        {
+            char name[40];
+            snprintf(name, sizeof(name), "PLAYER_%d_%s", p + 1, names[i] ? names[i] : "");
+            if (names[i] && tcpNameHeld(name))
+                held |= 1u << i;
+        }
+        padSwitches[p] = held;
+        aimX[p] = tcpNameAnalogue(p * 2);
+        aimY[p] = tcpNameAnalogue(p * 2 + 1);
+    }
 }
 
 static void padsPoll(float dt)
@@ -307,7 +335,7 @@ static SYSV int inputUpdate(int arg)
     static int debug = -1;
     static ULONGLONG last;
     ULONGLONG now = GetTickCount64();
-    int dt = last ? (int)(now - last) : 0, focused = lxGameFocused();
+    int dt = last ? (int)(now - last) : 0, focused = !tcpInputEnabled() && lxGameFocused();
 
     last = now;
     if (debug < 0)
@@ -318,8 +346,13 @@ static SYSV int inputUpdate(int arg)
     }
     for (int i = 0; i < switchCount; i++)
         switches[i].held = 0;
-    padsPoll((float)dt / 1000.f);
-    mousePoll(focused);
+    if (tcpInputEnabled())
+        tcpPoll();
+    else
+    {
+        padsPoll((float)dt / 1000.f);
+        mousePoll(focused);
+    }
     for (int i = 0; i < bindCount; i++)
     {
         int held = binds[i].kind == BIND_PAD

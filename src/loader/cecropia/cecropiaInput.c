@@ -29,6 +29,7 @@
 #include "../hardware/lindbergh/jvs.h"
 #include "../log/log.h"
 #include "../../minhook/include/MinHook.h"
+#include "../input/tcpInput.h"
 
 // Held all the way, the stick turns the knob across its range in this long.
 #define KNOB_SWEEP_MS 1000.0
@@ -68,7 +69,7 @@ static double knobTurn(void)
     double turn = stickTurn(desktopGamepadAxis(SDL_GAMEPAD_AXIS_LEFTX) / 32768.0);
     int left = desktopGamepadButton(SDL_GAMEPAD_BUTTON_DPAD_LEFT), right = desktopGamepadButton(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
 
-    if (getConfig()->inputMode == 2)
+    if (inputFromBoard())
     {
         JVSIO *io = getJVSIO();
         if (io->analogueMax > 0)
@@ -133,7 +134,7 @@ static void sendEvents(void)
     int back = desktopGamepadButton(SDL_GAMEPAD_BUTTON_BACK), coins = 0, coinPresses = back && !lastBack;
     void *controller;
 
-    if (getConfig()->inputMode == 2)
+    if (inputFromBoard())
     {
         JVSIO *io = getJVSIO();
         button |= !!(io->state.inputSwitch[PLAYER_1] & (BUTTON_START | BUTTON_1));
@@ -215,7 +216,7 @@ void cecropiaInputInstall(const CecropiaGame *g)
     *(void **)&controllerHandleEvent = (void *)(uintptr_t)g->controllerHandleEvent;
     // With evdev input the pads are evdev's: the SDL gamepad, read as well,
     // would give each press and turn twice.
-    if (getConfig()->inputMode != 2)
+    if (!inputFromBoard())
         desktopGamepadEnable();
     if (MH_CreateHook((void *)(uintptr_t)g->getActiveControlValue, (void *)getActiveControlValue,
                       (void **)&realGetActiveControlValue) != MH_OK)

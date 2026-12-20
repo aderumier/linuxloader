@@ -9,6 +9,7 @@
 #include <string.h>
 #include <SDL3/SDL.h>
 #include "ll64.h"
+#include "../input/tcpInput.h"
 #include "../config/iniParser.h"
 #include "../rawthrills/g7/g7.h"
 
@@ -412,10 +413,44 @@ static void rumbleUpdate(void)
     lastRun = now;
 }
 
+// The launcher's stick as a pad, its buttons where the launcher's gamepad
+// layout has them (as g7NitroTrucks.c's padFromTcp); the force goes to the
+// launcher, on its wheel or pad.
+static void tcpUpdate(void)
+{
+    static const struct { uint32_t bit; int button; } map[] = {
+        {TCP_B1, PB_X}, {TCP_B2, PB_Y}, {TCP_B3, PB_R1}, {TCP_B5, PB_A}, {TCP_B6, PB_B}, {TCP_START, PB_START},
+        {TCP_COIN, PB_SELECT}, {TCP_TEST, PB_R3}, {TCP_SERVICE, PB_L3}, {TCP_UP, PB_UP}, {TCP_DOWN, PB_DOWN},
+    };
+    static LONG sent;
+    uint32_t held = tcpInputButtons(0);
+    LONG force = forceLevel;
+    PadState p = {-1, -1, -1, 0, 0};
+
+    p.steer = axis01((Sint16)tcpInputAxis(0, TCP_LX), 0);
+    p.gas = tcpInputAxis(0, TCP_ACCEL) / 32767.f;
+    p.brake = tcpInputAxis(0, TCP_BRAKE) / 32767.f;
+    for (size_t i = 0; i < sizeof(map) / sizeof(map[0]); i++)
+        if (held & map[i].bit)
+            p.buttons |= 1u << map[i].button;
+    AcquireSRWLockExclusive(&stateLock);
+    padState = p;
+    ReleaseSRWLockExclusive(&stateLock);
+    // positive pulls to the left here, to the right for the launcher
+    if (force != sent)
+        tcpInputOutput(0, TCP_FFB_CONSTANT, (int)(-force * 10000 / 32767));
+    sent = force;
+}
+
 static DWORD WINAPI inputThread(void *arg)
 {
     ULONGLONG lastScan = 0;
     (void)arg;
+    while (tcpInputEnabled())
+    {
+        tcpUpdate();
+        Sleep(8);
+    }
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
     if (!SDL_Init(SDL_INIT_JOYSTICK | SDL_INIT_GAMEPAD | SDL_INIT_HAPTIC))
     {
@@ -557,7 +592,7 @@ static void ntFrame(int width, int height)
     static double traceAt;
     ULONGLONG now = GetTickCount64();
     uint32_t dt = last ? (uint32_t)(now - last) : 16;
-    int focused = lxGameFocused(), held[IN_COUNT] = {0};
+    int focused = !tcpInputEnabled() && lxGameFocused(), held[IN_COUNT] = {0};
     PadState w, p;
     (void)width, (void)height;
     last = now;

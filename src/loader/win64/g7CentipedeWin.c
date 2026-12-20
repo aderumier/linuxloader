@@ -5,6 +5,7 @@
 #include <xinput.h>
 #include <string.h>
 #include "ll64.h"
+#include "../input/tcpInput.h"
 #include "../rawthrills/g7/g7.h"
 
 #define INPUT_UPDATE 0x4fac90
@@ -56,8 +57,26 @@ static void holdRaw(int raw)
 static DWORD(WINAPI *xinputGetState)(DWORD, XINPUT_STATE *);
 static unsigned padHeld[G7_MAX_PADS];
 
+// The launcher's stick as a pad: any of its eight buttons the pad's (as
+// g7Pads.c).
+static unsigned tcpHeld(int player)
+{
+    uint32_t b = tcpInputButtons(player);
+    return (b & TCP_UP ? G7_PAD_UP : 0) | (b & TCP_DOWN ? G7_PAD_DOWN : 0) | (b & TCP_LEFT ? G7_PAD_LEFT : 0) |
+           (b & TCP_RIGHT ? G7_PAD_RIGHT : 0) |
+           (b & (TCP_B1 | TCP_B2 | TCP_B3 | TCP_B4 | TCP_B5 | TCP_B6 | TCP_B7 | TCP_B8) ? G7_PAD_BUTTON : 0) |
+           (b & TCP_START ? G7_PAD_START : 0) | (b & TCP_COIN ? G7_PAD_SELECT : 0) | (b & TCP_TEST ? G7_PAD_TEST : 0) |
+           (b & TCP_SERVICE ? G7_PAD_SERVICE : 0);
+}
+
 void g7PadsPoll(int players)
 {
+    if (tcpInputEnabled())
+    {
+        for (int p = 0; p < players && p < G7_MAX_PADS; p++)
+            padHeld[p] = tcpHeld(p);
+        return;
+    }
     static int loaded;
     if (!loaded++)
     {
@@ -115,7 +134,7 @@ static SYSV int inputUpdate(int arg)
     static ULONGLONG last;
     static int debug = -1;
     ULONGLONG now = GetTickCount64();
-    int dt = last ? (int)(now - last) : 0, focused = lxGameFocused();
+    int dt = last ? (int)(now - last) : 0, focused = !tcpInputEnabled() && lxGameFocused();
 
     last = now;
     if (debug < 0)

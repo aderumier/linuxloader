@@ -546,7 +546,61 @@ void _ZN2DB10PushResultEPN9dbcommand9DBCommandE(void *db, void *cmd)
 #include <pthread.h>
 #include <termios.h>
 #include <unistd.h>
-#include <SDL/SDL_keysym.h>
+// SDL 1.2's key and modifier numbers (SDL_keysym.h: fixed, its ABI), the
+// ones used here.
+enum
+{
+    KMOD_LALT = 0x0100,
+    KMOD_LCTRL = 0x0040,
+    KMOD_LSHIFT = 0x0001,
+    KMOD_RSHIFT = 0x0002,
+    SDLK_BACKQUOTE = 96,
+    SDLK_BACKSLASH = 92,
+    SDLK_BACKSPACE = 8,
+    SDLK_CAPSLOCK = 301,
+    SDLK_COMMA = 44,
+    SDLK_DELETE = 127,
+    SDLK_DOWN = 274,
+    SDLK_END = 279,
+    SDLK_EQUALS = 61,
+    SDLK_ESCAPE = 27,
+    SDLK_F1 = 282,
+    SDLK_F10 = 291,
+    SDLK_F11 = 292,
+    SDLK_F12 = 293,
+    SDLK_F2 = 283,
+    SDLK_F3 = 284,
+    SDLK_F4 = 285,
+    SDLK_F5 = 286,
+    SDLK_F6 = 287,
+    SDLK_F7 = 288,
+    SDLK_F8 = 289,
+    SDLK_HOME = 278,
+    SDLK_INSERT = 277,
+    SDLK_LALT = 308,
+    SDLK_LCTRL = 306,
+    SDLK_LEFT = 276,
+    SDLK_LEFTBRACKET = 91,
+    SDLK_LSHIFT = 304,
+    SDLK_MINUS = 45,
+    SDLK_PAGEDOWN = 281,
+    SDLK_PAGEUP = 280,
+    SDLK_PERIOD = 46,
+    SDLK_QUOTE = 39,
+    SDLK_RALT = 307,
+    SDLK_RCTRL = 305,
+    SDLK_RETURN = 13,
+    SDLK_RIGHT = 275,
+    SDLK_RIGHTBRACKET = 93,
+    SDLK_RSHIFT = 303,
+    SDLK_SEMICOLON = 59,
+    SDLK_SLASH = 47,
+    SDLK_SPACE = 32,
+    SDLK_TAB = 9,
+    SDLK_UP = 273,
+};
+#include "../../src/loader/input/tcpClient.h"
+#include "../../src/loader/input/tcpInput.h"
 
 static volatile int pcb_coin[2], pcb_test, pcb_service;
 
@@ -904,6 +958,84 @@ static int csneo_no_dsp(const char *path)
         return 0;
     errno = ENOENT;
     return 1;
+}
+
+// --- The engine's 32-bit stat (__xstat, __fxstat: GLIBC_2.0) fails with
+// EOVERFLOW on an inode past 32 bits, which a FUSE overlay hands out (the
+// launcher's fuse-overlayfs: "gfx.wad doesn't have WAD3 id"): the 64-bit
+// call, its inode folded into 32 bits.
+struct csneo_stat32 // i386 glibc's struct stat (_STAT_VER_LINUX 3)
+{
+    unsigned long long st_dev;
+    unsigned short pad1;
+    unsigned long st_ino;
+    unsigned int st_mode, st_nlink, st_uid, st_gid;
+    unsigned long long st_rdev;
+    unsigned short pad2;
+    long st_size, st_blksize, st_blocks;
+    long st_atime_, st_atime_nsec, st_mtime_, st_mtime_nsec, st_ctime_, st_ctime_nsec;
+    unsigned long unused4, unused5;
+};
+
+static int csneo_stat_fold(int r, const struct stat64 *s, void *out)
+{
+    struct csneo_stat32 *st = out;
+    if (r != 0)
+        return r;
+    if (s->st_size > 0x7fffffffLL)
+    {
+        errno = EOVERFLOW;
+        return -1;
+    }
+    memset(st, 0, sizeof(*st));
+    st->st_dev = s->st_dev;
+    st->st_ino = (unsigned long)(s->st_ino ^ (s->st_ino >> 32));
+    st->st_mode = s->st_mode;
+    st->st_nlink = s->st_nlink;
+    st->st_uid = s->st_uid;
+    st->st_gid = s->st_gid;
+    st->st_rdev = s->st_rdev;
+    st->st_size = (long)s->st_size;
+    st->st_blksize = s->st_blksize;
+    st->st_blocks = (long)s->st_blocks;
+    st->st_atime_ = s->st_atim.tv_sec;
+    st->st_atime_nsec = s->st_atim.tv_nsec;
+    st->st_mtime_ = s->st_mtim.tv_sec;
+    st->st_mtime_nsec = s->st_mtim.tv_nsec;
+    st->st_ctime_ = s->st_ctim.tv_sec;
+    st->st_ctime_nsec = s->st_ctim.tv_nsec;
+    return 0;
+}
+
+int __xstat(int ver, const char *path, void *out)
+{
+    struct stat64 s;
+    if (getenv("CSNEO_NO_STAT_FOLD"))
+    {
+        static int (*real)(int, const char *, void *);
+        if (!real)
+            real = (int (*)(int, const char *, void *))dlsym(RTLD_NEXT, "__xstat");
+        return real(ver, path, out);
+    }
+    if (getenv("CSNEO_TRACE_STAT"))
+        fprintf(stderr, "CSNeo: stat %s\n", path);
+    return csneo_stat_fold(stat64(path, &s), &s, out);
+}
+
+int __fxstat(int ver, int fd, void *out)
+{
+    struct stat64 s;
+    if (getenv("CSNEO_NO_STAT_FOLD"))
+    {
+        static int (*real)(int, int, void *);
+        if (!real)
+            real = (int (*)(int, int, void *))dlsym(RTLD_NEXT, "__fxstat");
+        return real(ver, fd, out);
+    }
+    int r = csneo_stat_fold(fstat64(fd, &s), &s, out);
+    if (getenv("CSNEO_TRACE_STAT"))
+        fprintf(stderr, "CSNeo: fstat %d -> %d size %lld\n", fd, r, (long long)s.st_size);
+    return r;
 }
 
 int open(const char *path, int flags, ...)
@@ -1420,8 +1552,241 @@ static void csneo_key_event(unsigned char *e)
 typedef int (*EventFilter)(const void *event);
 static EventFilter game_filter;
 
+// --- TCP input (the launcher's, src/loader/input/tcpClient.c): with
+// TCP_PORT set the keyboard and the mouse are the launcher's frames, the
+// real ones ignored. TCP_MAP names each virtual input's key (`up=Key_w`,
+// `b1=Key_Mouse1`: X keysym names, Mouse1..3 the buttons, WheelUp/Down);
+// coin, test, service and card are the cabinet's PCB and card reader. The
+// mouse rolls a counter on the pedal axes (input.mouse_wrap,
+// mouse_screen [32768, 32768]: two counts a pixel), the right stick turns
+// at CSNEO_STICK_SPEED pixels a second at full tilt (default 1500).
+// --- Axis C++ (the cabinet DB client) reads $AXISCPP_DEPLOY/etc/axiscpp.conf;
+// the dump's own names the cabinet's /app/mnt/contents2 paths, and without a
+// parser and transport its DB thread calls a NULL factory. Unset (a launcher
+// that does not write one): a configuration in /tmp naming the dump's
+// csneo2/lib ones, from csneo2/linux (the game's folder, the current one).
+__attribute__((constructor)) static void csneo_axis(void)
+{
+    char lib[4096], dir[256], path[4400];
+    if (getenv("AXISCPP_DEPLOY") || !realpath("../lib", lib))
+        return;
+    snprintf(dir, sizeof(dir), "/tmp/csneo-axis-%u", (unsigned)getuid());
+    static const char *const sub[] = {"", "/etc", "/lib"};
+    for (int i = 0; i < 3; i++)
+    {
+        snprintf(path, sizeof(path), "%s%s", dir, sub[i]);
+        mkdir(path, 0755);
+    }
+    static const char *const libs[] = {"libaxis_xercesc.so.0", "libaxis2_transport.so.0"};
+    for (int i = 0; i < 2; i++)
+    {
+        char target[4400];
+        snprintf(path, sizeof(path), "%s/lib/%s", dir, libs[i]);
+        snprintf(target, sizeof(target), "%s/%s", lib, libs[i]);
+        unlink(path);
+        if (symlink(target, path) != 0)
+            return;
+    }
+    snprintf(path, sizeof(path), "%s/etc/axiscpp.conf", dir);
+    FILE *f = fopen(path, "w");
+    if (!f)
+        return;
+    fprintf(f, "XMLParser:%s/lib/%s\nTransport_http:%s/lib/%s\n", dir, libs[0], dir, libs[1]);
+    fclose(f);
+    setenv("AXISCPP_DEPLOY", dir, 1);
+}
+
+#define TCP_EVENT 0x33 // an event made here (its `which`)
+static int csneo_tcp = -1;
+static unsigned char tcp_queue[64][32];
+static int tcp_head, tcp_tail;
+
+static int tcp_enabled(void)
+{
+    if (csneo_tcp < 0)
+    {
+        const char *port = getenv("TCP_PORT");
+        csneo_tcp = port && atoi(port) > 0;
+        if (csneo_tcp)
+            csneo_tcp = tcpClientStart(NULL, NULL) == 0;
+        fprintf(stderr, "CSNeo: TCP input %s\n", csneo_tcp ? "on" : "off");
+    }
+    return csneo_tcp;
+}
+
+// An X keysym name as SDL 1.2's key, or a mouse button (-1..-5); 0: none.
+static int tcp_key(const char *name)
+{
+    static const struct
+    {
+        const char *name;
+        int sym;
+    } keys[] = {{"space", SDLK_SPACE}, {"Return", SDLK_RETURN}, {"Tab", SDLK_TAB}, {"BackSpace", SDLK_BACKSPACE},
+                {"Escape", SDLK_ESCAPE}, {"Shift_L", SDLK_LSHIFT}, {"Shift_R", SDLK_RSHIFT},
+                {"Control_L", SDLK_LCTRL}, {"Control_R", SDLK_RCTRL}, {"Alt_L", SDLK_LALT}, {"Alt_R", SDLK_RALT},
+                {"Up", SDLK_UP}, {"Down", SDLK_DOWN}, {"Left", SDLK_LEFT}, {"Right", SDLK_RIGHT},
+                {"Insert", SDLK_INSERT}, {"Delete", SDLK_DELETE}, {"Home", SDLK_HOME}, {"End", SDLK_END},
+                {"Prior", SDLK_PAGEUP}, {"Next", SDLK_PAGEDOWN}, {"comma", SDLK_COMMA}, {"period", SDLK_PERIOD},
+                {"minus", SDLK_MINUS}, {"equal", SDLK_EQUALS}, {"grave", SDLK_BACKQUOTE},
+                {"Mouse1", -1}, {"Mouse2", -3}, {"Mouse3", -2}, {"WheelUp", -4}, {"WheelDown", -5}};
+    if (name[0] && !name[1])
+        return name[0] >= 'A' && name[0] <= 'Z' ? name[0] + 32 : (unsigned char)name[0];
+    if (name[0] == 'F' && atoi(name + 1) >= 1 && atoi(name + 1) <= 15)
+        return SDLK_F1 + atoi(name + 1) - 1;
+    for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++)
+        if (!strcmp(name, keys[i].name))
+            return keys[i].sym;
+    return 0;
+}
+
+// The cursor (the game's 1024x768 screen), where the clicks land.
+static int tcp_x = 512, tcp_y = 384;
+
+static void tcp_push(int type, int code, int mod)
+{
+    unsigned char *e = tcp_queue[tcp_head];
+    if ((tcp_head + 1) % 64 == tcp_tail)
+        return;
+    memset(e, 0, sizeof(tcp_queue[0]));
+    e[0] = type;
+    e[1] = TCP_EVENT;
+    if (type == SDL12_KEYDOWN || type == SDL12_KEYUP)
+    {
+        e[2] = type == SDL12_KEYDOWN;
+        *(int *)(e + 8) = code;
+        *(int *)(e + 12) = mod;
+        *(unsigned short *)(e + 16) = code < 128 ? code : 0;
+    }
+    else if (type == 4) // SDL_MOUSEMOTION: state, x, y, xrel, yrel (code: the motion)
+    {
+        int dx = (short)(code & 0xffff), dy = (short)(code >> 16);
+        tcp_x = tcp_x + dx < 0 ? 0 : tcp_x + dx > 1023 ? 1023 : tcp_x + dx;
+        tcp_y = tcp_y + dy < 0 ? 0 : tcp_y + dy > 767 ? 767 : tcp_y + dy;
+        e[2] = mod; // the buttons held
+        *(unsigned short *)(e + 4) = tcp_x;
+        *(unsigned short *)(e + 6) = tcp_y;
+        *(short *)(e + 8) = dx;
+        *(short *)(e + 10) = dy;
+    }
+    else // SDL_MOUSEBUTTONDOWN / UP: button, state, x, y (the cursor's)
+    {
+        e[2] = code;
+        e[3] = type == 5;
+        *(unsigned short *)(e + 4) = tcp_x;
+        *(unsigned short *)(e + 6) = tcp_y;
+    }
+    tcp_head = (tcp_head + 1) % 64;
+}
+
+// The launcher's latest frame, as events (queued) and the PCB's state.
+static void tcp_poll(void)
+{
+    static int held[32], heldCount;
+    static uint32_t lastButtons;
+    static int16_t lastAccel, lastBrake;
+    static int first = 1;
+    static struct timespec last;
+    const char *names[32];
+    int now[32], n = 0;
+
+    int count = tcpClientKeys(names, 32);
+    for (int i = 0; i < count; i++)
+    {
+        int k = tcp_key(names[i]);
+        if (k)
+            now[n++] = k;
+    }
+    int mod = 0;
+    for (int i = 0; i < n; i++)
+        mod |= now[i] == SDLK_LSHIFT ? KMOD_LSHIFT : now[i] == SDLK_RSHIFT ? KMOD_RSHIFT
+             : now[i] == SDLK_LCTRL ? KMOD_LCTRL : now[i] == SDLK_LALT ? KMOD_LALT : 0;
+    for (int i = 0; i < heldCount; i++)
+    {
+        int still = 0;
+        for (int j = 0; j < n; j++)
+            still |= now[j] == held[i];
+        if (!still)
+            held[i] < 0 ? tcp_push(6, -held[i], 0) : tcp_push(SDL12_KEYUP, held[i], mod);
+    }
+    for (int j = 0; j < n; j++)
+    {
+        int was = 0;
+        for (int i = 0; i < heldCount; i++)
+            was |= now[j] == held[i];
+        if (!was)
+            now[j] < 0 ? tcp_push(5, -now[j], 0) : tcp_push(SDL12_KEYDOWN, now[j], mod);
+    }
+    memcpy(held, now, sizeof(now[0]) * n);
+    heldCount = n;
+
+    uint32_t b1 = tcpInputButtons(0), b2 = tcpInputButtons(1);
+    uint32_t pressed = b1 & ~lastButtons;
+    if (pressed & TCP_COIN)
+    {
+        pcb_coin[0]++;
+        csneo_card_touch();
+    }
+    if (pressed & TCP_CARD)
+        csneo_card_touch();
+    static uint32_t last2;
+    if (b2 & ~last2 & TCP_COIN)
+    {
+        pcb_coin[1]++;
+        csneo_card_touch();
+    }
+    last2 = b2;
+    pcb_test = !!(b1 & TCP_TEST);
+    pcb_service = !!(b1 & TCP_SERVICE);
+    lastButtons = b1;
+
+    // the mouse: the counter's motion (wrapping), the right stick's rate, as
+    // SDL motion events (the menus' cursor, the mouse look: csneo_key_event)
+    static float speed, restX, restY;
+    if (!speed)
+    {
+        const char *v = getenv("CSNEO_STICK_SPEED");
+        speed = v && atof(v) > 0 ? atof(v) : 1500;
+    }
+    int16_t accel = tcpInputAxis(0, TCP_ACCEL), brake = tcpInputAxis(0, TCP_BRAKE);
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    if (!first)
+    {
+        int dx = (int16_t)(accel - lastAccel) / 2, dy = (int16_t)(brake - lastBrake) / 2;
+        float dt = (t.tv_sec - last.tv_sec) + (t.tv_nsec - last.tv_nsec) / 1e9f;
+        if (dt > 0.1f)
+            dt = 0.1f;
+        float sx = tcpInputAxis(0, TCP_RX) / 32768.f, sy = tcpInputAxis(0, TCP_RY) / 32768.f;
+        // past a deadzone, squared: slow and precise when tilted a little
+        sx = fabsf(sx) < 0.15f ? 0 : sx * fabsf(sx);
+        sy = fabsf(sy) < 0.15f ? 0 : sy * fabsf(sy);
+        restX += sx * speed * dt;
+        restY += sy * speed * dt;
+        dx += (int)restX;
+        dy += (int)restY;
+        restX -= (int)restX;
+        restY -= (int)restY;
+        if (dx || dy)
+        {
+            int buttons = 0;
+            for (int i = 0; i < heldCount; i++)
+                if (held[i] < 0 && held[i] >= -3)
+                    buttons |= 1 << (-held[i] - 1);
+            tcp_push(4, (dx & 0xffff) | (dy << 16), buttons);
+        }
+    }
+    first = 0;
+    last = t;
+    lastAccel = accel;
+    lastBrake = brake;
+}
+
 static int csneo_filter(const void *event)
 {
+    const unsigned char *e = event;
+    // TCP input: the real keyboard and mouse are not the game's
+    if (tcp_enabled() && e[0] >= SDL12_KEYDOWN && e[0] <= 6 && e[1] != TCP_EVENT && e[1] != 0x5a)
+        return 0;
     csneo_key_event((unsigned char *)event);
     return game_filter ? game_filter(event) : 1;
 }
@@ -1453,6 +1818,25 @@ int SDL_PollEvent(void *event)
         Dl_info info;
         if (dladdr(__builtin_return_address(0), &info) && info.dli_fname)
             csneo_engine = dlopen(info.dli_fname, RTLD_LAZY | RTLD_NOLOAD);
+    }
+    // TCP input: the launcher's events first, through the game's filter as
+    // SDL's own would go
+    if (tcp_enabled())
+    {
+        if (tcp_tail == tcp_head)
+            tcp_poll();
+        while (tcp_tail != tcp_head)
+        {
+            unsigned char e[32];
+            memcpy(e, tcp_queue[tcp_tail], sizeof(e));
+            tcp_tail = (tcp_tail + 1) % 64;
+            if (csneo_filter(e))
+            {
+                if (event)
+                    memcpy(event, e, 24);
+                return 1;
+            }
+        }
     }
     // Frame cap: czero/config.cfg (re-run at every map load) says fps_max
     // 1000. The cabinet's display sync held it at 60; uncapped here, frames
@@ -1526,10 +1910,18 @@ int SDL_PollEvent(void *event)
         }
         playcmd_next++;
     }
-    int r = real(event);
-    if (r && event)
-        csneo_key_event(event);
-    return r;
+    for (;;)
+    {
+        int r = real(event);
+        const unsigned char *e = event;
+        // TCP input: a real key or mouse event the filter did not see (none
+        // set yet) is dropped too
+        if (r && e && csneo_tcp > 0 && e[0] >= SDL12_KEYDOWN && e[0] <= 6 && e[1] != TCP_EVENT && e[1] != 0x5a)
+            continue;
+        if (r && event)
+            csneo_key_event(event);
+        return r;
+    }
 }
 
 // --- glXChooseFBConfig: relax the attribute matching for Mesa.

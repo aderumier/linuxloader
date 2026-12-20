@@ -45,6 +45,8 @@
 #include <unistd.h>
 #endif
 
+#include "../loader/input/tcpClient.h"
+#include "../loader/input/tcpInput.h"
 #include "fbsdCio.h"
 #include "fbsdLibc.h"
 
@@ -178,6 +180,20 @@ static void openPads(void)
     fprintf(stderr, "cio: %d gamepad(s) of %d joystick(s)\n", sdl2.count, sdl2.joysticks);
 }
 
+// TCP input: the launcher's stick, as a pad: X, A, R1, R2 (b1, b5, b3, b7)
+// and start fire left, Y, B, L1, L2 (b2, b6, b4, b8) fire right.
+static uint8_t launcherStick(int *stick, int *dpad, int *coin)
+{
+    uint32_t b = tcpInputButtons(0);
+
+    *stick = tcpInputAxis(0, TCP_LX);
+    *dpad = b & TCP_LEFT ? -1 : b & TCP_RIGHT ? 1 : 0;
+    *coin = (b & TCP_COIN) != 0;
+    return (b & (TCP_B1 | TCP_B5 | TCP_B3 | TCP_B7 | TCP_START) ? PORT_FIRE_LEFT : 0) |
+           (b & (TCP_B2 | TCP_B6 | TCP_B4 | TCP_B8) ? PORT_FIRE_RIGHT : 0) | (b & TCP_TEST ? PORT_MENU : 0) |
+           (b & TCP_SERVICE ? PORT_ATTENDANT : 0);
+}
+
 // The gamepads, all of them OR'ed: their switches (PORT_* bits) and the
 // stick pushed furthest (-32768..32767).
 static uint8_t gamepads(int *stick, int *dpad, int *coin)
@@ -185,6 +201,8 @@ static uint8_t gamepads(int *stick, int *dpad, int *coin)
     uint8_t state = 0;
     int lost = 0;
 
+    if (tcpInputEnabled())
+        return launcherStick(stick, dpad, coin);
     *stick = 0;
     *dpad = 0;
     *coin = 0;
@@ -275,6 +293,10 @@ static void pollInputs(void)
     keys = getKeyState(&count);
     if (!keys || count <= KEY_LCTRL)
         return;
+    // (the launcher's input: the keys come through its stick)
+    static uint8_t none[KEY_LCTRL + 1];
+    if (tcpInputEnabled())
+        keys = none;
     pressed = gamepads(&stick, &dpad, &padCoin);
     if (keys[KEY_RETURN] || keys[KEY_LCTRL] || keys[KEY_1])
         pressed |= PORT_FIRE_LEFT;
@@ -444,6 +466,7 @@ int fbsdCioOpen(const char *path)
         fclose(f);
     }
     trace = getenv("CIO_TRACE") != NULL;
+    tcpClientStart(NULL, NULL);
     return boardFd;
 }
 

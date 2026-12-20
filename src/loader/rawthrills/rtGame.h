@@ -544,6 +544,7 @@ void rtWlpInstall(const RtGame *game) __attribute__((weak));
 // The IR gun games' crosshairs (rtCrosshair.c), a frameDraw. Weak: the
 // launcher links the descriptors without it (NULL there, never called).
 void rtCrosshairFrameDraw(int x, int y, int width, int height) __attribute__((weak));
+void rtJammaCrosshairFrameDraw(int x, int y, int width, int height) __attribute__((weak));
 
 // Deal or No Deal's panel and dongle (rtDond.c), the same way.
 void *rtDondOverride(const char *name) __attribute__((weak));

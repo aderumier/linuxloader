@@ -4,6 +4,29 @@
 #include "jvs.h"
 #include "../../config/config.h"
 #include "output.h"
+#include "../../input/tcpOutputs.h"
+
+// The board's general purpose outputs (lamps, gun solenoids), to the
+// launcher's outputs (tcpOutputs.h): by byte, or one output (bit n: byte
+// n / 8, bit 7 - n % 8) set (1) or cleared (0).
+static unsigned char gpoState[32];
+
+static void setGpoByte(int index, unsigned char value)
+{
+    if (index < 0 || index >= (int)sizeof(gpoState))
+        return;
+    gpoState[index] = value;
+    tcpOutputGpo(index, value);
+}
+
+static void setGpoBit(int bit, int value)
+{
+    int index = bit / 8;
+    unsigned char mask = (unsigned char)(0x80 >> (bit % 8));
+    if (bit < 0 || index >= (int)sizeof(gpoState))
+        return;
+    setGpoByte(index, value ? gpoState[index] | mask : gpoState[index] & ~mask);
+}
 
 /* The in and out packets used to read and write to and from*/
 JVSPacket inputPacket, outputPacket;
@@ -492,6 +515,7 @@ JVSStatus processPacket(int *packetSize)
             {
                 // setGeneralPurposeOutputByte(i, inputPacket.data[index + 2 + i]);
                 processGPOpacket(inputPacket.data[index + 2 + i]);
+                setGpoByte(i, inputPacket.data[index + 2 + i]);
                 if (gpoHandler)
                     gpoHandler((unsigned char)i, inputPacket.data[index + 2 + i]);
             }
@@ -504,6 +528,7 @@ JVSStatus processPacket(int *packetSize)
         {
             ////printf("CMD_WRITE_GPO_BYTE\n");
             size = 3;
+            setGpoByte(inputPacket.data[index + 1], inputPacket.data[index + 2]);
             outputPacket.data[outputPacket.length++] = REPORT_SUCCESS;
         }
         break;
@@ -512,6 +537,7 @@ JVSStatus processPacket(int *packetSize)
         {
             ////printf("CMD_WRITE_GPO_BIT\n");
             size = 3;
+            setGpoBit(inputPacket.data[index + 1], inputPacket.data[index + 2]);
             outputPacket.data[outputPacket.length++] = REPORT_SUCCESS;
         }
         break;
