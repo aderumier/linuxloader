@@ -43,6 +43,7 @@
 #include "../namco/namcoN2.h"
 #endif
 #include "../common/gamePath.h"
+#include "../input/tcpInput.h"
 #include "../teamplay/teamplay.h"
 #ifndef PATH_MAX
 #define PATH_MAX 260
@@ -1764,6 +1765,11 @@ int __xstat64(int ver, const char *path, struct stat64 *stat_buf)
 
 int open(const char *pathname, int flags, ...)
 {
+    if (tcpInputBlocksPath(pathname))
+    {
+        errno = ENOENT;
+        return -1;
+    }
     va_list args;
     va_start(args, flags);
     int mode = va_arg(args, int);
@@ -1773,6 +1779,11 @@ int open(const char *pathname, int flags, ...)
 
 int open64(const char *pathname, int flags, ...)
 {
+    if (tcpInputBlocksPath(pathname))
+    {
+        errno = ENOENT;
+        return -1;
+    }
     va_list args;
     va_start(args, flags);
     int mode = va_arg(args, int);
@@ -1782,11 +1793,21 @@ int open64(const char *pathname, int flags, ...)
 
 FILE *fopen(const char *restrict pathname, const char *restrict mode)
 {
+    if (tcpInputBlocksPath(pathname))
+    {
+        errno = ENOENT;
+        return NULL;
+    }
     return sharedFopen(pathname, mode);
 }
 
 FILE *fopen64(const char *pathname, const char *mode)
 {
+    if (tcpInputBlocksPath(pathname))
+    {
+        errno = ENOENT;
+        return NULL;
+    }
     return sharedFopen64(pathname, mode);
 }
 
@@ -1795,11 +1816,45 @@ int fclose(FILE *stream)
     return sharedFclose(stream);
 }
 
+// glibc's fortified opens (a library built with _FORTIFY_SOURCE): the input
+// devices refused with TCP input, as open's.
+int __open_2(const char *pathname, int flags)
+{
+    static int (*real)(const char *, int);
+    if (tcpInputBlocksPath(pathname))
+    {
+        errno = ENOENT;
+        return -1;
+    }
+    if (!real)
+        *(void **)&real = dlsym(RTLD_NEXT, "__open_2");
+    return real(pathname, flags);
+}
+
+int __open64_2(const char *pathname, int flags)
+{
+    static int (*real)(const char *, int);
+    if (tcpInputBlocksPath(pathname))
+    {
+        errno = ENOENT;
+        return -1;
+    }
+    if (!real)
+        *(void **)&real = dlsym(RTLD_NEXT, "__open64_2");
+    return real(pathname, flags);
+}
+
 static int (*_openat)(int dirfd, const char *pathname, int flags, mode_t mode) = NULL;
 int openat(int dirfd, const char *pathname, int flags, ...)
 {
     mode_t mode = 0;
     va_list ap;
+    if (tcpInputBlocksPath(pathname))
+    {
+        errno = ENOENT;
+        return -1;
+    }
+
     if (flags & O_CREAT)
     {
         va_start(ap, flags);

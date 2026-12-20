@@ -43,6 +43,7 @@
 #include "../config/config.h"
 #include "../hardware/lindbergh/jvs.h"
 #include "../patching/flowControl.h"
+#include "../input/tcpInput.h"
 
 static uint32_t *payload;
 static int trace;
@@ -174,7 +175,7 @@ static uint32_t sequence(int *coins, int *shot, double *shotX, double *shotY)
 
 static JVSIO *inputState(void)
 {
-    return getConfig()->inputMode == 2 ? getJVSIO() : desktopInputState();
+    return inputFromBoard() ? getJVSIO() : desktopInputState();
 }
 
 // The keys: KEY1 the right mouse button, z, the arrows up and down or the
@@ -186,7 +187,7 @@ static uint32_t keys(JVSIO *io)
     uint32_t word = 0;
 
     if (player & (BUTTON_2 | BUTTON_UP | BUTTON_DOWN) ||
-        (getConfig()->inputMode != 2 && desktopGamepadButton(SDL_GAMEPAD_BUTTON_EAST)))
+        (!inputFromBoard() && desktopGamepadButton(SDL_GAMEPAD_BUTTON_EAST)))
         word |= KEY_1;
     if (player & (BUTTON_3 | BUTTON_RIGHT))
         word |= KEY_2;
@@ -281,7 +282,7 @@ static int balls(JVSIO *io, uint8_t *cells, int debugShot, double debugX, double
     {
         int trigger = !!(io->state.inputSwitch[players[g]] & BUTTON_1);
         double x, y;
-        if (g == 0 && getConfig()->inputMode != 2 && desktopGamepadButton(SDL_GAMEPAD_BUTTON_SOUTH))
+        if (g == 0 && !inputFromBoard() && desktopGamepadButton(SDL_GAMEPAD_BUTTON_SOUTH))
             trigger = 1;
         if (trigger && !held[g] && gunPosition(io, g, &x, &y) &&
             screenToCell(x * *(int *)(uintptr_t)GAME_WIDTH, y * *(int *)(uintptr_t)GAME_HEIGHT, &cellX[g], &cellY[g]))
@@ -540,7 +541,7 @@ void igsGgbInstall(const IgsGame *game, const char *gameDir)
     snprintf(storePath, sizeof(storePath), "%s/var/ggb-board.bin", gameDir);
     snprintf(crosshairDir, sizeof(crosshairDir), "%s", gameDir);
     storesLoad();
-    if (getConfig()->inputMode != 2)
+    if (!inputFromBoard())
         desktopGamepadEnable();
     payload = (uint32_t *)(uintptr_t)game->ggbBoard[3];
     detourFunction(game->ggbBoard[0], (void *)ggbCardOpen);

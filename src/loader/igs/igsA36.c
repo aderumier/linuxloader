@@ -73,6 +73,7 @@
 #include "../log/log.h"
 #include "../patching/flowControl.h"
 #include "../../minhook/include/MinHook.h"
+#include "../input/tcpInput.h"
 
 // (the loader logs errors only in the game's process)
 #define say(...) (printf("IGS A36: " __VA_ARGS__), putchar('\n'), fflush(stdout))
@@ -2288,7 +2289,7 @@ void igsA36Install(const IgsGame *game, const char *gameDir)
     gameKeys = game->a36CipherKeys;
     gameKeyCount = game->a36CipherKeyCount;
     chunkCount = game->a36CipherChunks;
-    if (stm32Usart && getConfig()->inputMode != 2)
+    if (stm32Usart && !inputFromBoard())
     {
         desktopGamepadEnable();
         if (fishBoard == 1 || (fishBoard >= 5 && fishBoard < 9))
@@ -2301,7 +2302,7 @@ void igsA36Install(const IgsGame *game, const char *gameDir)
         else if (fishBoard == 3 || fishBoard == 4 || fishBoard == 11)
             desktopGamepadEnableTwoPlayers(); // the two drums' players, Ocean Party's and SangoMario's seats
     }
-    if (plxBoard && getConfig()->inputMode != 2)
+    if (plxBoard && !inputFromBoard())
     {
         desktopGamepadEnable();
         desktopGamepadEnableTwoPlayers();

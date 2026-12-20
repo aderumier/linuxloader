@@ -28,6 +28,7 @@
 #endif
 
 #include "desktopInput.h"
+#include "../input/tcpInput.h"
 #ifdef _WIN32
 #include "../input/wheelSetup.h"
 #endif
@@ -150,11 +151,21 @@ void desktopPointerMiddle(int bit)
 
 unsigned int desktopPointerButtons(void)
 {
+    float x, y;
+    unsigned int pressed;
+    // TCP input: player 1's b1, b2, b3
+    if (tcpInputEnabled())
+        return tcpInputPointer(&x, &y, &pressed) ? pressed : 0;
     return pointerButtons;
 }
 
+static int focusWindowSize(int *width, int *height);
+
 int desktopPointerWindowSize(int *width, int *height)
 {
+    // TCP input: the pointer is not read, the window is measured
+    if (tcpInputEnabled())
+        return focusWindowSize(width, height);
     *width = pointerWindowWidth;
     *height = pointerWindowHeight;
     return pointerWindowWidth > 1 && pointerWindowHeight > 1;
@@ -180,6 +191,9 @@ void desktopKeyboardExtraKeys(const unsigned long *keysyms, int count)
 
 unsigned int desktopKeyboardExtra(void)
 {
+    // TCP input: the game's keys of TCP_MAP's ExtraN actions
+    if (tcpInputEnabled())
+        return tcpInputExtraKeys();
     desktopInputState();
     return extraHeld;
 }
@@ -211,6 +225,9 @@ static DWORD WINAPI quitWatch(LPVOID arg)
 
 void desktopStartQuitWatch(void)
 {
+    // TCP input: the launcher ends the game
+    if (tcpInputEnabled())
+        return;
     CreateThread(NULL, 0, quitWatch, NULL, 0, NULL);
 }
 
@@ -587,6 +604,20 @@ static int rawGunsState(JVSIO *io, HWND window, int w, int h)
     return 1;
 }
 
+// The game's window's client area, when it has the foreground.
+static int focusWindowSize(int *width, int *height)
+{
+    HWND window = GetForegroundWindow();
+    DWORD pid;
+    RECT rect;
+    *width = *height = 0;
+    if (!window || GetWindowThreadProcessId(window, &pid) == 0 || pid != GetCurrentProcessId() || !GetClientRect(window, &rect))
+        return 0;
+    *width = rect.right - rect.left;
+    *height = rect.bottom - rect.top;
+    return *width > 1 && *height > 1;
+}
+
 static void desktopPointer(JVSIO *io)
 {
     HWND window;
@@ -669,6 +700,9 @@ static int loadGamepadSdl(void)
 
 JVSIO *desktopInputState(void)
 {
+    // TCP input: the launcher's sticks, no key, mouse or pad read
+    if (tcpInputEnabled())
+        return tcpInputDesktopState();
     static JVSIO io;
     static int coinHeld[2];
     static DWORD lastTick;
@@ -911,9 +945,38 @@ static void *quitWatch(void *arg)
 
 void desktopStartQuitWatch(void)
 {
+    // TCP input: the launcher ends the game
+    if (tcpInputEnabled())
+        return;
     pthread_t thread;
     if (pthread_create(&thread, NULL, quitWatch, NULL) == 0)
         pthread_detach(thread);
+}
+
+// The focused window's size (the game's, it has the focus).
+static int focusWindowSize(int *width, int *height)
+{
+    static int (*getInputFocus)(void *, unsigned long *, int *);
+    static int (*getWindowAttributes)(void *, unsigned long, int *);
+    unsigned long window;
+    int revert, attributes[64];
+
+    *width = *height = 0;
+    if (!openKeyboard())
+        return 0;
+    if (!getInputFocus)
+    {
+        getInputFocus = dlsym(RTLD_NEXT, "XGetInputFocus");
+        getWindowAttributes = dlsym(RTLD_NEXT, "XGetWindowAttributes");
+    }
+    if (!getInputFocus || !getWindowAttributes)
+        return 0;
+    getInputFocus(keyDisplay, &window, &revert);
+    if (window <= 1 || !getWindowAttributes(keyDisplay, window, attributes))
+        return 0;
+    *width = attributes[2];
+    *height = attributes[3];
+    return *width > 1 && *height > 1;
 }
 
 static void desktopPointer(JVSIO *io)
@@ -989,6 +1052,9 @@ static int loadGamepadSdl(void)
 
 JVSIO *desktopInputState(void)
 {
+    // TCP input: the launcher's sticks, no key, mouse or pad read
+    if (tcpInputEnabled())
+        return tcpInputDesktopState();
     static JVSIO io;
     static int mapped;
     static unsigned char keycodes[DESKTOP_KEYS];
@@ -1043,7 +1109,8 @@ static SDL_Gamepad *gamepads[4];
 
 void desktopGamepadEnable(void)
 {
-    if (gamepadEnabled)
+    // TCP input: the pads are the launcher's sticks (tcpInputGamepad*), SDL's never opened
+    if (gamepadEnabled || tcpInputEnabled())
         return;
     if (!loadGamepadSdl() || !sdl.InitSubSystem(SDL_INIT_GAMEPAD))
     {
@@ -1096,6 +1163,8 @@ static SDL_Gamepad *currentGamepad(int player)
 
 int desktopGamepadAxis(int axis)
 {
+    if (tcpInputEnabled())
+        return tcpInputGamepadAxis(0, axis);
     SDL_Gamepad *pad = currentGamepad(0);
     return pad ? sdl.GetGamepadAxis(pad, (SDL_GamepadAxis)axis) : 0;
 }
@@ -1103,12 +1172,16 @@ int desktopGamepadAxis(int axis)
 
 int desktopPlayerGamepadAxis(int player, int axis)
 {
+    if (tcpInputEnabled())
+        return tcpInputGamepadAxis(player, axis);
     SDL_Gamepad *pad = currentGamepad(player);
     return pad ? sdl.GetGamepadAxis(pad, (SDL_GamepadAxis)axis) : 0;
 }
 
 int desktopPlayerGamepadButton(int player, int button)
 {
+    if (tcpInputEnabled())
+        return tcpInputGamepadButton(player, button);
     SDL_Gamepad *pad = currentGamepad(player);
     return pad ? sdl.GetGamepadButton(pad, (SDL_GamepadButton)button) : 0;
 }
@@ -1154,6 +1227,8 @@ static SDL_Joystick *currentWheel(void)
 
 int desktopWheelAxes(int *steer, int *gas, int *brake)
 {
+    if (tcpInputEnabled())
+        return tcpInputWheel(steer, gas, brake);
     SDL_Joystick *wheel = currentWheel();
 
     if (!wheel)
@@ -1178,6 +1253,8 @@ static int wheelButton(SDL_GamepadButton button)
 #else
 int desktopWheelAxes(int *steer, int *gas, int *brake)
 {
+    if (tcpInputEnabled())
+        return tcpInputWheel(steer, gas, brake);
     (void)steer;
     (void)gas;
     (void)brake;
@@ -1193,6 +1270,8 @@ static int wheelButton(SDL_GamepadButton button)
 
 int desktopGamepadButton(int button)
 {
+    if (tcpInputEnabled())
+        return tcpInputGamepadButton(0, button);
     SDL_Gamepad *pad = currentGamepad(0);
     return (pad && sdl.GetGamepadButton(pad, (SDL_GamepadButton)button)) || wheelButton((SDL_GamepadButton)button);
 }
@@ -1247,6 +1326,11 @@ static JVSIO *finishInputState(JVSIO *io, int coin[2], int coinHeld[2])
 
 JVSIO *desktopKeyboardState(void)
 {
+    // TCP input: the keys beside the JVS state (evdev's) are none, the
+    // launcher's sticks are that state already
+    static JVSIO none;
+    if (tcpInputEnabled())
+        return &none;
     desktopInputState();
     return &keyboardOnly;
 }

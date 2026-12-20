@@ -34,6 +34,7 @@
 #include "../resources/icon.h"
 #include "../log/log.h"
 #include "sdlCalls.h"
+#include "../input/tcpInput.h"
 #ifdef _WIN32
 #include "x11Bridge.h"
 #endif
@@ -517,6 +518,11 @@ void pollEvents()
     trackballApplyCapture(g_SdlWindow);
     while (SDL_PollEvent(&event))
     {
+        // TCP input: the window's keys, mouse, pads, touches and pens are
+        // not the game's (the launcher's sticks are), nor the hotkeys'
+        if (tcpInputEnabled() && ((event.type >= SDL_EVENT_KEY_DOWN && event.type < SDL_EVENT_CLIPBOARD_UPDATE) ||
+                                  (event.type >= SDL_EVENT_PEN_PROXIMITY_IN && event.type <= SDL_EVENT_PEN_AXIS)))
+            continue;
 #ifdef __linux__
         if (event.type == SDL_WIIMOTION_EVENT)
             processSdlEvent(&event);

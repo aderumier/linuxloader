@@ -51,7 +51,7 @@ if [ "$MODE" = "display" ]; then
   [ -f "$cg/libCgGL.so" ] || unzip -q -o "$repo_dir/libs/linux_x86/Cg-3.1.zip" -d "$cg" || exit 1
   shim=$repo_dir/libs/csneo32/libcsneo_display.so
   if [ ! -f "$shim" ] || [ "$repo_dir/libs/linux_x86/csneo_display.c" -nt "$shim" ] || [ "$repo_dir/libs/linux_x86/csneo_server.c" -nt "$shim" ]; then
-    gcc -m32 -shared -fPIC -O1 -o "$shim" "$repo_dir/libs/linux_x86/csneo_display.c" -ldl -lGL -lX11 -lm -lpthread || exit 1
+    gcc -m32 -shared -fPIC -O1 -I "$repo_dir/src/loader" -o "$shim" "$repo_dir/libs/linux_x86/csneo_display.c" "$repo_dir/src/loader/input/tcpClient.c" "$repo_dir/src/loader/input/tcpInputMode.c" -ldl -lGL -lX11 -lm -lpthread || exit 1
   fi
   # A real GLU too: the engine builds its TGA mipmaps with gluBuild2DMipmaps,
   # and csneo2/lib/libGLU.so.1 may be the no-op stub (docs/csneo.md).
