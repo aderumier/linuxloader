@@ -37,6 +37,7 @@
 #include <string.h>
 #include <time.h>
 #include "g7.h"
+#include "../../input/tcpInput.h"
 
 // ---------------------------------------------------------------------------
 // The X display: the keyboard, with a connection of our own.
@@ -173,7 +174,8 @@ static int inputUpdate(int arg)
         debug = g7GameEnv("INPUT_DEBUG", 0) != 0;
         g7Log("centipede: input update hooked\n");
     }
-    if (openX(&switchX) && !bound)
+    // (TCP input: the launcher's sticks, g7Pads.c, and no key)
+    if (!tcpInputEnabled() && openX(&switchX) && !bound)
     {
         for (size_t i = 0; i < INPUTS; i++)
             switches[i].keycode = inputs[i].keysym ? x.keysymToKeycode(switchX.display, inputs[i].keysym) : 0;

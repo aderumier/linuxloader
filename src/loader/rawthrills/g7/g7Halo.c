@@ -16,6 +16,8 @@
 #include "g7.h"
 #include "../../config/iniParser.h"
 #include "../../graphics/frameScale.h"
+#include "../../input/tcpInput.h"
+#include "../../input/tcpNames.h"
 
 // Halo's four cabinets, as the dumps name them:
 //   3 = Super Deluxe    "SUPER DELUXE TETHERED"  4 players, data/prod/conf
@@ -169,8 +171,9 @@ static const struct { unsigned int mask; int sw; } pointerMap[] = {
 static struct { int id; int held, wasHeld; uint32_t heldFor; } switches[64];
 static int switchCount;
 // A bind drives a slot from a key (BIND_KEY, X keycode) or from an evdev
-// source (BIND_EVDEV, index into evSources).
-enum { BIND_KEY, BIND_EVDEV };
+// source (BIND_EVDEV, index into evSources), or the launcher's input
+// (BIND_TCP, index into tcpInputs).
+enum { BIND_KEY, BIND_EVDEV, BIND_TCP };
 static struct { int kind, code, slot; } binds[256];
 static int bindCount;
 static int pointerSlots[4];
@@ -554,18 +557,43 @@ static void bindEvdev(void)
                     evDevices[evSources[evAim[gun][0]].device].path);
 }
 
+// TCP input: the launcher's sticks, by the same names (tcpNames.h); player
+// 1's up and down the volume, the test menu's moves.
+static const char *const tcpInputs[] = {
+#define TCP_PLAYER(n) "PLAYER_" n "_BUTTON_1", "PLAYER_" n "_BUTTON_2", "PLAYER_" n "_BUTTON_3", \
+                      "PLAYER_" n "_BUTTON_START", "PLAYER_" n "_COIN", "PLAYER_" n "_BUTTON_SERVICE"
+    TCP_PLAYER("1"), TCP_PLAYER("2"), TCP_PLAYER("3"), TCP_PLAYER("4"),
+    "TEST_BUTTON", "PLAYER_1_BUTTON_UP", "PLAYER_1_BUTTON_DOWN",
+};
+
+static void bindTcp(void)
+{
+    int bound = 0;
+    for (size_t i = 0; i < sizeof(tcpInputs) / sizeof(tcpInputs[0]); i++)
+    {
+        int sw = !strcmp(tcpInputs[i], "PLAYER_1_BUTTON_UP")     ? SW_CAB_VOL_UP(operatorCabinet())
+                 : !strcmp(tcpInputs[i], "PLAYER_1_BUTTON_DOWN") ? SW_CAB_VOL_DOWN(operatorCabinet())
+                                                                 : evArcadeInput(tcpInputs[i], -1);
+        if (sw > 0 && bindLogical(BIND_TCP, (int)i, sw))
+            bound++;
+    }
+    fprintf(stderr, "g7_rt: halo: the launcher's input: %d inputs\n", bound);
+}
+
 // Gun aim.  Once per frame and gun the game asks the irt layer for the gun
 // position through 0xdd6c60 (gun, &x, &y), expecting normalized screen
 // coordinates: 0..1 between the axis bounds it reads from its own objects,
 // (-1, -1) for offscreen.  The pipeline that feeds it (cmgr serial link to
 // the gun boards, LED pose solve at 0xdd8350, live array at 0x1e94680) never
-// runs without the hardware, so the loader answers from evdev or the X
-// pointer instead: the whole calibration transform downstream is bypassed.
+// runs without the hardware, so the loader answers from evdev, the X
+// pointer or the launcher's sticks (TCP input) instead: the whole calibration transform downstream is bypassed.
 // The game's Y axis points up; HALO_INVERT_X/Y override the directions.
 static float gunAimX = -1.f, gunAimY = -1.f;   // pointer, normalized, -1 = unknown/offscreen
 
 static int evAims(int gun)
 {
+    if (tcpInputEnabled())
+        return gun >= 0 && tcpNameAnalogue(gun * 2) >= 0.f && tcpNameAnalogue(gun * 2 + 1) >= 0.f;
     return gun >= 0 && gun < 4 && evAim[gun][0] >= 0 && evAim[gun][1] >= 0;
 }
 
@@ -592,7 +620,9 @@ static void gunGetPos(int gun, float *x, float *y)
     if (evAims(gun))
     {
         // A light gun pointed off the screen reports the edge of its range.
-        float ex = evAxis(evAim[gun][0]), ey = evAxis(evAim[gun][1]);
+        int tcp = tcpInputEnabled();
+        float ex = tcp ? tcpNameAnalogue(gun * 2) : evAxis(evAim[gun][0]),
+              ey = tcp ? tcpNameAnalogue(gun * 2 + 1) : evAxis(evAim[gun][1]);
         if (ex > 0.f && ex < 1.f && ey > 0.f && ey < 1.f && windowToGame(&ex, &ey))
         {
             *x = ex;
@@ -625,10 +655,12 @@ static int inputUpdate(int arg)
     {
         debug = getenv("HALO_INPUT_DEBUG") != NULL;
         fprintf(stderr, "g7_rt: halo: input update hooked, loader live\n");
-        if (g7Config.inputMode == 2)
+        if (tcpInputEnabled())
+            bindTcp();
+        else if (g7Config.inputMode == 2)
             bindEvdev();
     }
-    if (!xdpy)
+    if (!xdpy && !tcpInputEnabled())
         openX();
     clock_gettime(CLOCK_MONOTONIC, &now);
     dt = last.tv_sec ? (int)((now.tv_sec - last.tv_sec) * 1000 + (now.tv_nsec - last.tv_nsec) / 1000000) : 0;
@@ -642,6 +674,7 @@ static int inputUpdate(int arg)
         queryKeymap(xdpy, km);
     for (int i = 0; i < bindCount; i++)
         if (binds[i].kind == BIND_EVDEV ? evHeld(binds[i].code)
+            : binds[i].kind == BIND_TCP ? tcpNameHeld(tcpInputs[binds[i].code])
                                         : xdpy && (km[binds[i].code / 8] & (1 << (binds[i].code % 8))))
             switches[binds[i].slot].held = 1;
     // The pointer is player 1's gun (station 0 buttons) unless evdev aims it.
@@ -701,14 +734,17 @@ static int inputUpdate(int arg)
                     rec[1] ? "pressed" : "released");
         switches[i].wasHeld = held;
     }
-    if (debug && evSourceCount)
+    if (debug && (evSourceCount || tcpInputEnabled()))
     {
         static int frames;
         if (frames++ % 120 == 0)
             for (int gun = 0; gun < 4; gun++)
                 if (evAims(gun))
-                    fprintf(stderr, "g7_rt: halo: evdev gun %d at %.3f,%.3f\n", gun,
-                            evAxis(evAim[gun][0]), evAxis(evAim[gun][1]));
+                {
+                    float x = -1.f, y = -1.f;
+                    gunGetPos(gun, &x, &y);
+                    fprintf(stderr, "g7_rt: halo: gun %d at %.3f,%.3f\n", gun, x, y);
+                }
     }
     // Only now let the game run its update: it clears the logical records,
     // then propagates these raw ones into them.

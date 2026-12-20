@@ -61,10 +61,10 @@ linuxloader\
   run-gb.bat        games\Ghostbusters Arcade\
   run-sbb.bat       games\SpongeBob SquarePants Bikini Bottom Bowling\
   run-t4.bat        games\Terminator Salvation\
-  run-nerf.bat      games\Nerf Arcade\ (with nerf\Nerf.exe, nerfwin.dll)
+  run-nerf.bat      games\Nerf Arcade\
   run-mgp.bat       games\MotoGP\
   run-ab.bat        games\Angry Birds Arcade\
-  run-sb3.bat       games\Super Bikes 3\ (with sb3\fnfmega.exe, sb3win.dll)
+  run-sb3.bat       games\Super Bikes 3\
   examples\linuxloader.ini
 ```
 
@@ -311,14 +311,12 @@ a pad: A, LB/RB, Start, B). Esc or Alt+F4 quits the game.
 
 A Unity game: its Linux dump runs on Unity's own Windows player of the same
 version (2021.3.23f1), from the same folder, which still runs on Linux. The
-folder needs, beside the Linux files:
-
-- `mcoc2.exe` and `mcocwin.dll`, from this release's `mcoc` folder;
-- `UnityPlayer.dll` and `MonoBleedingEdge\`, Unity's Windows player, and
-  `mcoc2_Data\Managed_win32\`, the Windows builds of Mono's libraries the game
-  ships. They are Unity's, not in this release: `tools/mcoc-add-windows.sh`
-  (on Linux) downloads them from Unity and adds them, with the two files
-  above, to a game folder.
+folder needs, beside the Linux files, `UnityPlayer.dll` and
+`MonoBleedingEdge\`, Unity's Windows player, and `mcoc2_Data\Managed_win32\`,
+the Windows builds of Mono's libraries the game ships. They are Unity's, not in
+this release: `tools/mcoc-add-windows.sh` (on Linux) downloads them from Unity
+and adds them to a game folder. The game's launcher is this release's `mcoc`
+folder: keep it beside `linuxloader.exe`, nothing to copy.
 
 `run-mcoc.bat` uses `linuxloader.ini` (`[Display]` `WIDTH`, `HEIGHT`,
 `FULLSCREEN`); the log is `mcocwin.log` in the game's folder, Unity's in
@@ -336,8 +334,8 @@ card binder. Esc or Alt+F4 quits.
 
 Its dump has Unity's 32-bit Windows player (2018.4.3f1) with a JConfig/BepInEx
 setup; the loader runs it with its own launcher and the cabinet's plugins
-instead. Copy this release's `sb3\fnfmega.exe` and `sb3\sb3win.dll` into the
-game's folder, over its `fnfmega.exe` (keep a copy if you want JConfig back);
+instead: this release's `sb3` folder, kept beside `linuxloader.exe`. Nothing
+to copy into the game's folder, its own `fnfmega.exe` is not used and
 `winhttp.dll` (BepInEx) can stay, it is turned off.
 
 `run-sb3.bat` uses `linuxloader.ini` (`[Display]` `WIDTH`, `HEIGHT`,
@@ -362,13 +360,12 @@ B is No Deal, and Y is Double Deal. D-pad up/down controls volume.
 
 ## Nerf Arcade
 
-Copy this release's `nerf\Nerf.exe` and `nerf\nerfwin.dll` into the game
-folder, replacing its launcher. Keep the dump's Unity 2018.2.21f1 Windows
-`UnityPlayer.dll`, `MonoBleedingEdge\`, and `Nerf_Data\`. Start with
-`run-nerf.bat`: `linuxloader.exe` sees the launcher in the game folder and
-starts it with the same settings file (Marvel's `mcoc2.exe` and Super Bikes
-3's `fnfmega.exe` start the same way). Its log is `nerfwin.log` in the game
-folder.
+Keep the dump's Unity 2018.2.21f1 Windows `UnityPlayer.dll`,
+`MonoBleedingEdge\`, and `Nerf_Data\`. Start with `run-nerf.bat`:
+`linuxloader.exe` runs the launcher of this release's `nerf` folder, kept
+beside it, on the game folder with the same settings file (Marvel's `mcoc` and
+Super Bikes 3's `sb3` start the same way; without them, copies in the game
+folder are used). Its log is `nerfwin.log` in the game folder.
 
 The mouse aims player 1; left fires and right presses the shoulder button.
 Two light guns (`[Input] ENABLE_RAW_GUNS`, on by default) aim and fire for

@@ -14,6 +14,7 @@
 //   G7_PAD_BUTTON              A, B, X or Y (a joystick's first buttons)
 //   G7_PAD_START, G7_PAD_SELECT
 //   G7_PAD_TEST, G7_PAD_SERVICE  R3, L3: the operator's buttons
+// With TCP input, a player's pad is the launcher's stick, no device read.
 #define _GNU_SOURCE
 #include <dirent.h>
 #include <errno.h>
@@ -28,6 +29,7 @@
 #include <unistd.h>
 #include "g7.h"
 #include "../../config/iniParser.h"
+#include "../../input/tcpInput.h"
 
 #define BITS_PER_LONG (8 * sizeof(unsigned long))
 #define TEST_BIT(bit, array) ((array[(bit) / BITS_PER_LONG] >> ((bit) % BITS_PER_LONG)) & 1)
@@ -284,8 +286,21 @@ static void readPad(int p)
     }
 }
 
+// The launcher's stick as a pad: any of its eight buttons the pad's.
+static unsigned int tcpHeld(int player)
+{
+    uint32_t b = tcpInputButtons(player);
+    return (b & TCP_UP ? G7_PAD_UP : 0) | (b & TCP_DOWN ? G7_PAD_DOWN : 0) | (b & TCP_LEFT ? G7_PAD_LEFT : 0) |
+           (b & TCP_RIGHT ? G7_PAD_RIGHT : 0) |
+           (b & (TCP_B1 | TCP_B2 | TCP_B3 | TCP_B4 | TCP_B5 | TCP_B6 | TCP_B7 | TCP_B8) ? G7_PAD_BUTTON : 0) |
+           (b & TCP_START ? G7_PAD_START : 0) | (b & TCP_COIN ? G7_PAD_SELECT : 0) | (b & TCP_TEST ? G7_PAD_TEST : 0) |
+           (b & TCP_SERVICE ? G7_PAD_SERVICE : 0);
+}
+
 unsigned int g7PadHeld(int player)
 {
+    if (tcpInputEnabled())
+        return tcpHeld(player);
     return player >= 0 && player < padCount ? pads[player].held | pads[player].stick | pads[player].hat : 0;
 }
 
@@ -294,6 +309,8 @@ void g7PadsPoll(int players)
     static struct timespec lastScan;
     struct timespec now;
 
+    if (tcpInputEnabled())
+        return;
     if (fromEvdev < 0)
     {
         fromEvdev = readEvdev() > 0;

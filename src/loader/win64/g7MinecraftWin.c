@@ -15,6 +15,7 @@
 #include <string.h>
 #include <glad/gl.h>
 #include "ll64.h"
+#include "../input/tcpInput.h"
 #include "../rawthrills/g7/g7.h"
 #include "../rawthrills/g7/g7McdBinder.h"
 
@@ -688,6 +689,67 @@ static void padButton(Pad *p, int pin, int down)
         p->startDuring = 1;
 }
 
+// The launcher's four sticks as the pads (as g7Minecraft.c's readTcpPads):
+// buttons 1, 2, 3 (or 4) the station's three, 5 and 6 the first two again,
+// 7 and 8 the binder's tabs, the card input the binder.
+static void readTcpPads(void)
+{
+    static const struct { uint32_t bits; int pin; } map[] = {
+        {TCP_B1 | TCP_B5, PIN_SOUTH}, {TCP_B2 | TCP_B6, PIN_EAST}, {TCP_B3 | TCP_B4, PIN_WEST},
+        {TCP_START, PIN_START}, {TCP_COIN, PIN_SELECT}, {TCP_B8, PIN_TL}, {TCP_B7, PIN_TR},
+    };
+    static uint32_t was[MCD_STATIONS];
+    int service = 0, test = 0;
+
+    for (int s = 0; s < MCD_STATIONS; s++)
+    {
+        Pad *p = &pads[s];
+        uint32_t held = tcpInputButtons(s);
+        int x = stick((SHORT)tcpInputAxis(s, TCP_LX)), y = stick((SHORT)tcpInputAxis(s, TCP_LY)), dirs;
+
+        p->connected = 1;
+        service |= (held & TCP_SERVICE) != 0;
+        test |= (held & TCP_TEST) != 0;
+        for (size_t i = 0; i < LX_COUNT(map); i++)
+        {
+            int down = (held & map[i].bits) != 0;
+            if (down == ((was[s] & map[i].bits) != 0))
+                continue;
+            p->buttons = (p->buttons & ~(1u << map[i].pin)) | ((unsigned)down << map[i].pin);
+            if (inputDebug)
+                g7Log("pad %d button %d %s\n", s + 1, map[i].pin, down ? "down" : "up");
+            padButton(p, map[i].pin, down);
+        }
+        if (held & ~was[s] & TCP_CARD)
+        {
+            if (mcdBinderIsOpen())
+                mcdBinderClose();
+            else
+                mcdBinderOpen(s);
+        }
+        was[s] = held;
+        if (held & TCP_LEFT) x = -32767;
+        if (held & TCP_RIGHT) x = 32767;
+        if (held & TCP_UP) y = -32767;
+        if (held & TCP_DOWN) y = 32767;
+        p->axis[0] = x;
+        p->axis[1] = y;
+        dirs = (y < -16000) << MCD_IN_UP | (y > 16000) << MCD_IN_DOWN | (x < -16000) << MCD_IN_LEFT |
+               (x > 16000) << MCD_IN_RIGHT;
+        for (int d = MCD_IN_UP; d <= MCD_IN_RIGHT; d++)
+            if ((dirs ^ p->dirs) & (1 << d) && mcdBinderIsOpen())
+                mcdBinderButton(d, (dirs >> d) & 1, 1);
+        p->dirs = dirs;
+        // a coin, one for two stations
+        keyState[stationKeys[s].coin] = (held & TCP_COIN) != 0;
+        keyBlocked[stationKeys[s].coin] &= keyState[stationKeys[s].coin];
+    }
+    keyState[VK_F1] = (unsigned char)service;
+    keyState[VK_F2] = (unsigned char)test;
+    keyBlocked[VK_F1] &= keyState[VK_F1];
+    keyBlocked[VK_F2] &= keyState[VK_F2];
+}
+
 static void readPads(void)
 {
     static int loaded;
@@ -764,7 +826,9 @@ static DWORD WINAPI poller(void *arg)
     g7Log("card binder: F3..F6 open it for P1..P4, Select+Start on a pad\n");
     for (;;)
     {
-        if (!noInput)
+        if (tcpInputEnabled())
+            readTcpPads();
+        else if (!noInput)
         {
             readKeyboard();
             readPads();

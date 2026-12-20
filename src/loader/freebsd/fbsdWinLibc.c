@@ -39,6 +39,7 @@
 #include "../common/winClock.h"
 #include "../config/config.h"
 #include "../elfLoader/glHooks.hpp"
+#include "../input/tcpInput.h"
 #include "../log/log.h"
 #include "../redirections/filesystemShared.h"
 
@@ -611,7 +612,10 @@ SHIM static int fbsdPollEvent(uint8_t *event)
     for (;;)
     {
         got = pollEvent(event);
-        if (!got || !event || (event[0] != 2 && event[0] != 3) || !fbsdCioIsOpen())
+        if (!got || !event || (event[0] != 2 && event[0] != 3))
+            return got;
+        // the launcher's input (tcpInput.h): no key but the board's own
+        if (!fbsdCioIsOpen() && (!tcpInputEnabled() || event[1] == FBSD_BOARD_KEY))
             return got;
     }
 }
@@ -942,7 +946,7 @@ SHIM static void fbsdSwap(void)
     if (pumpEvents && getKeyState)
     {
         pumpEvents();
-        if (getKeyState(NULL)[27 /* SDLK_ESCAPE */])
+        if (!tcpInputEnabled() && getKeyState(NULL)[27 /* SDLK_ESCAPE */])
             ExitProcess(0);
     }
     if (rotate && (!strcmp(rotate, "ccw") || !strcmp(rotate, "cw")))

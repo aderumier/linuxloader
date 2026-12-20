@@ -124,8 +124,8 @@ int main(int argc, char **argv)
             config = argv[++i];
         else if (!strcmp(argv[i], "-g") && i + 1 < argc)
             gameDir = argv[++i];
-        else if (argv[i][0] != '-')
-            gameDir = argv[i];
+        else if (argv[i][0] != '-' && !gameDir)
+            gameDir = argv[i]; // (after -g: the executable's name, found here)
     }
     GetModuleFileNameA(NULL, lxExeDir, sizeof(lxExeDir));
     if ((slash = strrchr(lxExeDir, '\\')))

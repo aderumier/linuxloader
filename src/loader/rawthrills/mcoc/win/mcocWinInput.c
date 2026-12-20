@@ -11,12 +11,16 @@
 // generator maps them (_PAD_MCOC): the d-pad or the left stick, west light,
 // north medium, east heavy, south special, Start, Back a coin; pad 1's
 // shoulders the volume.
+//
+// TCP input: the launcher's sticks instead of both.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
 #include <SDL3/SDL.h>
 #include "../mcoc.h"
+#include "../../../input/tcpInput.h"
+#include "../../../input/tcpNames.h"
 
 int mcocWinFocused(void);
 
@@ -105,6 +109,23 @@ static void pad(int p, UnityInput *in)
 #undef B
 }
 
+// The launcher's sticks (TCP input).
+static DWORD WINAPI tcpThread(void *arg)
+{
+    (void)arg;
+    for (;;)
+    {
+        UnityInput in;
+        memset(&in, 0, sizeof(in));
+        unityTcpState(&in);
+        AcquireSRWLockExclusive(&lock);
+        state = in;
+        ReleaseSRWLockExclusive(&lock);
+        Sleep(8);
+    }
+    return 0;
+}
+
 static DWORD WINAPI inputThread(void *arg)
 {
     int pads;
@@ -144,6 +165,13 @@ void unityInputInit(void)
         return;
     for (int a = 0; a < 4; a++)
         state.analog[a] = -1.f;
+    if (tcpInputEnabled())
+    {
+        tcpNamesStart();
+        unityLog("input: the launcher's\n");
+        CloseHandle(CreateThread(NULL, 0, tcpThread, NULL, 0, NULL));
+        return;
+    }
     unityLog("input: the keyboard (MAME's layout) and gamepads 1 and 2\n");
     CloseHandle(CreateThread(NULL, 0, inputThread, NULL, 0, NULL));
 }

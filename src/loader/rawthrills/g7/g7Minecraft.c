@@ -30,6 +30,7 @@
 #include <time.h>
 #include <unistd.h>
 #include "g7.h"
+#include "../../input/tcpInput.h"
 #include "g7McdBinder.h"
 
 
@@ -1121,8 +1122,66 @@ static void padButton(Pad *p, int code, int down)
         p->startDuring = 1;
 }
 
+// TCP input: the launcher's four sticks as the pads, player n's the n-th;
+// buttons 1, 2, 3 (or 4) the station's three, 5 and 6 the first two again (a
+// gamepad's A and B in the launcher's layout), 7 and 8 the binder's tabs. The
+// card input opens and closes the binder (in the launcher Select+Start quits).
+static void readTcpPads(void)
+{
+    static const struct
+    {
+        uint32_t bits;
+        int code;
+    } map[] = {
+        {TCP_B1 | TCP_B5, BTN_SOUTH},  {TCP_B2 | TCP_B6, BTN_EAST},  {TCP_B3 | TCP_B4, BTN_WEST},
+        {TCP_B8, BTN_TL},              {TCP_B7, BTN_TR},             {TCP_START, BTN_START},
+        {TCP_COIN, BTN_SELECT},        {TCP_UP, BTN_DPAD_UP},        {TCP_DOWN, BTN_DPAD_DOWN},
+        {TCP_LEFT, BTN_DPAD_LEFT},     {TCP_RIGHT, BTN_DPAD_RIGHT},
+    };
+    static uint32_t was[MCD_STATIONS];
+    int service = 0, test = 0;
+
+    padCount = MCD_STATIONS;
+    for (int s = 0; s < MCD_STATIONS; s++)
+    {
+        Pad *p = &pads[s];
+        uint32_t held = tcpInputButtons(s), changed = held ^ was[s];
+
+        service |= (held & TCP_SERVICE) != 0;
+        test |= (held & TCP_TEST) != 0;
+        for (int a = 0; a < 2; a++)
+        {
+            p->absMin[a ? ABS_Y : ABS_X] = -32768;
+            p->absMax[a ? ABS_Y : ABS_X] = 32767;
+            p->abs[a ? ABS_Y : ABS_X] = tcpInputAxis(s, a ? TCP_LY : TCP_LX);
+        }
+        padUpdateDirs(p);
+        for (size_t i = 0; i < sizeof map / sizeof map[0]; i++)
+            if (((held & map[i].bits) != 0) != ((was[s] & map[i].bits) != 0))
+                padButton(p, map[i].code, (held & map[i].bits) != 0);
+        if (changed & held & TCP_CARD)
+        {
+            if (mcdBinderIsOpen())
+                mcdBinderClose();
+            else
+                mcdBinderOpen(s);
+        }
+        was[s] = held;
+    }
+    keyState[KEY_F1] = (unsigned char)service;
+    keyState[KEY_F2] = (unsigned char)test;
+    // a coin, one for two stations
+    for (int s = 0; s < MCD_STATIONS; s++)
+        keyState[stationKeys[s].coin] = (was[s] & TCP_COIN) != 0;
+}
+
 static void readPads(void)
 {
+    if (tcpInputEnabled())
+    {
+        readTcpPads();
+        return;
+    }
     for (int i = 0; i < padCount; i++)
     {
         Pad *p = &pads[i];
@@ -1204,6 +1263,9 @@ static void *poller(void *arg)
                 }
         }
         readPads();
+        // (no key events to let the coins go with TCP input)
+        for (int s = 0; s < MCD_STATIONS && tcpInputEnabled(); s++)
+            keyBlocked[stationKeys[s].coin] &= keyState[stationKeys[s].coin];
         if (++padScanTick >= 2000000 / 6000)
         {
             padScanTick = 0;
@@ -1491,10 +1553,11 @@ void g7MinecraftInstall(const G7Game *game)
     if (getenv("MCD_AUTOSCAN") && !mcdBinderHand(0, hand, MCD_HAND_MAX))
         mcdBinderSetHand(0, "a30E0000,a0000000,a10f0000,a20r0000,a40Q0000");
     // MCD_NO_INPUT=1: no keyboard or pad read (test runs beside a desktop)
-    noInput = getenv("MCD_NO_INPUT") != NULL;
+    // (nor with TCP input: the launcher's sticks)
+    noInput = getenv("MCD_NO_INPUT") != NULL || tcpInputEnabled();
     if (!noInput)
         openKeyboards();
-    if (!kbdCount)
+    if (!kbdCount && !tcpInputEnabled())
         g7Log("minecraft: no evdev keyboard found (need read on /dev/input/event*); no keyboard input\n");
     installJoysticks();
     installCabinet();

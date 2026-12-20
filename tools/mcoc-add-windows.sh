@@ -5,7 +5,6 @@
 # UnityPlayer.so, mcoc2_Data) run on Windows too, from the same folder (see
 # src/loader/rawthrills/mcoc/win/mcocWin.c):
 #
-#   mcoc2.exe, mcocwin.dll        ours (build-win64)
 #   UnityPlayer.dll,
 #   MonoBleedingEdge\             Unity 2021.3.23f1's Windows player (Mono,
 #                                 x86-64), from Unity's download server
@@ -13,7 +12,8 @@
 #                                 the game ships (Linux's are in Managed), from
 #                                 the Linux editor's Mono
 #
-# Nothing of the Linux player's is changed. Unity's files are fetched from
+# The game's launcher (mcoc2.exe, mcocwin.dll) stays beside linuxloader.exe, in
+# its mcoc folder. Nothing of the Linux player's is changed. Unity's files are fetched from
 # download.unity3d.com (about 3 GB the first time: the Windows player support
 # package and the editor, streamed; only what is needed is kept in the cache).
 # Needs curl, 7z, bsdtar, xz, md5sum.
@@ -21,17 +21,12 @@ set -euo pipefail
 
 GAME=${1:?usage: mcoc-add-windows.sh <game folder> [cache folder]}
 CACHE=${2:-${XDG_CACHE_HOME:-$HOME/.cache}/linuxloader-mcoc-unity}
-HERE=$(cd "$(dirname "$0")/.." && pwd)
-BUILD=${BUILD:-$HERE/build-win64}
 UNITY=https://download.unity3d.com/download_unity/213b516bf396
 PKG=MacEditorTargetInstaller/UnitySetup-Windows-Mono-Support-for-Editor-2021.3.23f1.pkg
 PKG_MD5=08e03ae4bab0d55ce29f00c038f62063
 EDITOR=LinuxEditorInstaller/Unity.tar.xz
 
 [ -d "$GAME/mcoc2_Data/Managed" ] || { echo "$GAME: no mcoc2_Data/Managed" >&2; exit 1; }
-for f in mcoc2.exe mcocwin.dll; do
-    [ -f "$BUILD/$f" ] || { echo "$BUILD/$f missing: build the win64 tree first" >&2; exit 1; }
-done
 mkdir -p "$CACHE"
 
 # Unity's Windows player (the release build, 64-bit Mono).
@@ -83,5 +78,4 @@ echo "Managed_win32: $n of Mono's libraries in their Windows build"
 cp "$PLAYER/UnityPlayer.dll" "$GAME/"
 mkdir -p "$GAME/MonoBleedingEdge"
 cp -r "$PLAYER/MonoBleedingEdge/." "$GAME/MonoBleedingEdge/"
-cp "$BUILD/mcoc2.exe" "$BUILD/mcocwin.dll" "$GAME/"
-echo "done: $GAME runs on Windows with mcoc2.exe (and still on Linux as before)"
+echo "done: $GAME runs on Windows with linuxloader.exe (and still on Linux as before)"

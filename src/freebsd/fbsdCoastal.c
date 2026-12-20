@@ -37,6 +37,8 @@
 #include <unistd.h>
 #endif
 
+#include "../loader/input/tcpClient.h"
+#include "../loader/input/tcpInput.h"
 #include "fbsdCoastal.h"
 
 #define NV_SIZE 0x8000
@@ -187,11 +189,27 @@ static void openPads(void)
     fprintf(stderr, "coastal: %d gamepad(s) of %d joystick(s)\n", sdl2.count, sdl2.joysticks);
 }
 
+// TCP input: the launcher's stick, as a pad: its left stick or directions
+// the trackball, b1 (X) up, b5 (A) down, coin (Back) a coin and down, test
+// (R3) the menu.
+static int launcherStick(void)
+{
+    uint32_t b = tcpInputButtons(0);
+
+    sdl2.loaded = 1;
+    sdl2.stickX = b & TCP_LEFT ? -32767 : b & TCP_RIGHT ? 32767 : tcpInputAxis(0, TCP_LX);
+    sdl2.stickY = b & TCP_UP ? -32767 : b & TCP_DOWN ? 32767 : tcpInputAxis(0, TCP_LY);
+    return (b & TCP_B1 ? PADS_UP : 0) | (b & (TCP_B5 | TCP_COIN) ? PADS_DOWN : 0) | (b & TCP_START ? PADS_START : 0) |
+           (b & TCP_TEST ? PADS_MENU : 0) | (b & TCP_COIN ? PADS_COIN : 0);
+}
+
 // The gamepads' state, PADS_* bits.
 static int gamepads(void)
 {
     int state = 0, lost = 0;
 
+    if (tcpInputEnabled())
+        return launcherStick();
     if (!sdl2.loaded)
     {
         void *lib = dlopen("libSDL2-2.0.so.0", RTLD_NOW | RTLD_NOLOAD);
@@ -283,6 +301,7 @@ static void padKeys(int pads)
             // keysym (scancode, sym at 8, mod, unicode)
             uint8_t key[64] = {0};
             int sym = keys[bit];
+            key[1] = FBSD_BOARD_KEY;
             key[0] = pads & (1 << bit) ? 2 /* SDL_KEYDOWN */ : 3 /* SDL_KEYUP */;
             key[2] = pads & (1 << bit) ? 1 /* SDL_PRESSED */ : 0;
             memcpy(key + 8, &sym, sizeof(sym));
@@ -353,6 +372,10 @@ static void pollInputs(void)
     keys = getKeyState(&count);
     if (!keys || count <= KEY_F2)
         return;
+    // (the launcher's input: the keys come through its stick)
+    static uint8_t none[KEY_F2 + 1];
+    if (tcpInputEnabled())
+        keys = none;
     if (keys[KEY_LEFT] || keys[KEY_A])
         now |= 1;
     if (keys[KEY_RIGHT] || keys[KEY_D])
@@ -503,6 +526,7 @@ int fbsdCoastalOpen(const char *path)
         fclose(f);
     }
     trace = getenv("COASTAL_TRACE") != NULL;
+    tcpClientStart(NULL, NULL);
     return boardFd;
 }
 
