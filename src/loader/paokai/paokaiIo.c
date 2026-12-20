@@ -37,6 +37,7 @@
 #include "../input/trackball.h"
 #include "../log/log.h"
 #include "../patching/flowControl.h"
+#include "../input/tcpInput.h"
 
 #define P0_COIN_B 0x01
 #define P0_SETUP 0x20
@@ -60,7 +61,7 @@ static uint8_t ports[3];
 
 static JVSIO *inputState(void)
 {
-    return getConfig()->inputMode == 2 ? getJVSIO() : desktopInputState();
+    return inputFromBoard() ? getJVSIO() : desktopInputState();
 }
 
 // A coin slot's pulses: the coins counted and not yet given, the reads left
@@ -230,7 +231,7 @@ void paokaiIoInstall(const PaokaiGame *g)
     trackballRequestCapture();
 #else
     pthread_t thread;
-    if (getConfig()->inputMode != 2 && pthread_create(&thread, NULL, desktopMouse, NULL) == 0)
+    if (!inputFromBoard() && pthread_create(&thread, NULL, desktopMouse, NULL) == 0)
         pthread_detach(thread);
 #endif
 }

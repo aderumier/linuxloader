@@ -24,6 +24,7 @@
 #include "../input/evdevInput.h"
 #include "../hardware/lindbergh/jvs.h"
 #include "../log/log.h"
+#include "../input/tcpInput.h"
 
 // ---------------------------------------------------------------------------
 // RIO board: stub its USB transport so the game sees a connected, silent board.
@@ -478,7 +479,7 @@ static int irGunAbsoluteAxis(int gun, int y)
     return strstr(mapping, ":ABS:") || strstr(mapping, ":ABS_NEG:");
 #else
     static const char *const axes[] = {"ANALOGUE_1", "ANALOGUE_2", "ANALOGUE_3", "ANALOGUE_4"};
-    return !ioFromDesktop && getConfig()->inputMode == 2 && evdevAxisController(&controllers, axes[gun * 2 + y]);
+    return !ioFromDesktop && inputAxisMapped(axes[gun * 2 + y]);
 #endif
 }
 
@@ -660,7 +661,7 @@ static void installEvdevInput(const RtGame *game)
         return;
     }
     rtDetour(ioLoopSymbol, ioLoopHook);
-    evdevInput = getConfig()->inputMode == 2;
+    evdevInput = inputFromBoard();
     ioFromDesktop = !evdevInput;
 #ifdef _WIN32
     gunsFromIo = evdevInput || getConfig()->enableRawGuns;
@@ -726,7 +727,7 @@ static int padStickState(const RtIoInput *in)
 
 static int rioSwState(int sw)
 {
-    int evdev = getConfig()->inputMode == 2;
+    int evdev = inputFromBoard();
     JVSIO *io = evdev ? getJVSIO() : desktopInputState();
     int held = 0;
 
@@ -800,7 +801,7 @@ static int rioAdcVal(int adc)
 {
     static int value[RIO_ADCS], lastInput[RIO_ADCS], seen[RIO_ADCS], direction[RIO_ADCS];
     static uint64_t lastTime[RIO_ADCS], heldSince[RIO_ADCS];
-    int evdev = getConfig()->inputMode == 2;
+    int evdev = inputFromBoard();
     JVSIO *io = evdev ? getJVSIO() : desktopInputState();
     uint64_t now = nowMs();
 
@@ -875,7 +876,7 @@ static int rioAdcVal(int adc)
 
 static JVSIO *inputIo(void)
 {
-    return getConfig()->inputMode == 2 ? getJVSIO() : desktopInputState();
+    return inputFromBoard() ? getJVSIO() : desktopInputState();
 }
 
 static int umcConnected(void)
@@ -933,12 +934,12 @@ static void installRioInput(const RtGame *game)
     // the keys (the d-pad on the arrows), its stick on the slot. With evdev
     // input the pad is mapped like the other devices.
     for (const RtIoInput *in = game->rioAnalogs; in && in->type != RT_IO_END; in++)
-        if (in->type == RT_IO_PAD_AXIS && getConfig()->inputMode != 2)
+        if (in->type == RT_IO_PAD_AXIS && !inputFromBoard())
             desktopGamepadEnable();
 #ifdef _WIN32
     // Windows has no evdev: the desktop keys' games get the first gamepad
     // too (desktopInput.c's map, the left stick as the d-pad: rioSwState).
-    if (game->rioDesktopKeys && getConfig()->inputMode != 2)
+    if (game->rioDesktopKeys && !inputFromBoard())
         desktopGamepadEnable();
 #endif
     if (!game->rioEventSymbol || !game->ioLoopSymbol)
@@ -959,14 +960,14 @@ static int feedsIoSlots(const RtGame *game)
     if (game->ioGamepad || (getConfig()->enableRawGuns && game->evdevMaps))
         return 1;
 #endif
-    return getConfig()->inputMode == 2 || game->ioDesktop;
+    return inputFromBoard() || game->ioDesktop;
 }
 
 void rtInstallInput(const RtGame *game)
 {
     if (game->rioSwitches)
     {
-        if (getConfig()->inputMode == 2 || game->rioDesktopKeys)
+        if (inputFromBoard() || game->rioDesktopKeys)
             installRioInput(game);
         if (game->umcReadSymbol)
             installUmc(game);

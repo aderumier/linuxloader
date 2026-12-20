@@ -247,6 +247,25 @@ static void storage(GLuint renderbuffer, GLint samples, GLenum format)
 
 // The offscreen framebuffer, as multisampled as the window's; the game's
 // bindings of framebuffer 0 move over to it.
+static GLint frameSamples;
+
+// The game now draws at the window's size (it followed the window into its
+// full size after the scaling began, Big Buck Hunter Pro's game mode): the
+// offscreen frame grows with it, else its top would be cut.
+static void resizeFrame(int width, int height)
+{
+    GLint renderbuffer;
+    glad_glGetIntegerv(GL_RENDERBUFFER_BINDING, &renderbuffer);
+    renderWidth = width;
+    renderHeight = height;
+    storage(renderbuffers[0], frameSamples, GL_RGBA8);
+    storage(renderbuffers[1], frameSamples, GL_DEPTH24_STENCIL8);
+    if (resolveFramebuffer)
+        storage(renderbuffers[2], 0, GL_RGBA8);
+    glad_glBindRenderbuffer(GL_RENDERBUFFER, (GLuint)renderbuffer);
+    printf("Frame scaling: the frame follows the game to %dx%d\n", width, height);
+}
+
 static int activate(void)
 {
     GLint draw, read, renderbuffer, samples = 0, scissor = glad_glIsEnabled(GL_SCISSOR_TEST);
@@ -262,6 +281,7 @@ static int activate(void)
     glad_glGetIntegerv(GL_SAMPLES, &samples);
     glad_glDisable(GL_SCISSOR_TEST);
 
+    frameSamples = samples;
     glad_glGenRenderbuffers(3, renderbuffers);
     storage(renderbuffers[0], samples, GL_RGBA8);
     storage(renderbuffers[1], samples, GL_DEPTH24_STENCIL8);
@@ -432,6 +452,10 @@ int frameScalePresent(int areaX, int areaY, int windowWidth, int windowHeight, i
         return 0;
     }
 
+    if (!quarterTurns && cropWidth <= 0 && viewportWidth == windowWidth && viewportHeight == windowHeight &&
+        (renderWidth != windowWidth || renderHeight != windowHeight))
+        resizeFrame(windowWidth, windowHeight);
+
     GLint draw, read, scissorBox[4];
     GLboolean scissor = glad_glIsEnabled(GL_SCISSOR_TEST), colorMask[4];
     GLfloat clear[4];
@@ -526,6 +550,10 @@ int frameScaleWindowToGame(float *x, float *y)
     // dest is from the bottom left, x and y from the top left.
     px = (*x * dest.windowWidth - dest.x) / dest.w;
     py = (*y * dest.windowHeight - (dest.windowHeight - dest.y - dest.h)) / dest.h;
+    // A 4:3 game's picture in the middle of its frame (frameScaleSetAspect):
+    // that box's point.
+    if (boxWidth > 0.f)
+        px = (px - boxLeft) / boxWidth;
     *x = px;
     *y = py;
     return px >= 0.f && px <= 1.f && py >= 0.f && py <= 1.f;
@@ -542,6 +570,22 @@ int frameScaleBorderBox(int windowWidth, int *x, int *w)
         return 0;
     *x = (int)(boxLeft * windowWidth + 0.5f);
     *w = (int)(boxWidth * windowWidth + 0.5f);
+    return 1;
+}
+
+int frameScaleFrameSize(int *x, int *width, int *height)
+{
+    if (!active || renderWidth <= 0 || renderHeight <= 0)
+        return 0;
+    *x = 0;
+    *width = renderWidth;
+    *height = renderHeight;
+    // the 4:3 picture's box in it
+    if (boxWidth > 0.f)
+    {
+        *x = (int)(boxLeft * renderWidth + 0.5f);
+        *width = (int)(boxWidth * renderWidth + 0.5f);
+    }
     return 1;
 }
 

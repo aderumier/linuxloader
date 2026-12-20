@@ -41,6 +41,7 @@
 #include "../config/config.h"
 #include "../hardware/lindbergh/jvs.h"
 #include "../log/log.h"
+#include "../input/tcpInput.h"
 
 #define LPT_DATA 0x378
 #define LPT_STATUS 0x379
@@ -154,7 +155,7 @@ static int stickDeflection(JVSIO *io, float *sx, float *sy)
     static int evdevMoved, first[2] = {-1, -1};
     EmulatorConfig *config = getConfig();
 
-    if (config->inputMode != 2)
+    if (!inputFromBoard())
     {
         desktopGamepadEnable();
         *sx = desktopGamepadAxis(SDL_GAMEPAD_AXIS_LEFTX) / 32768.f;
@@ -219,7 +220,7 @@ static uint32_t padButtons(void)
 #endif
     uint32_t held = 0;
 
-    if (getConfig()->inputMode == 2)
+    if (inputFromBoard())
         return 0;
     for (size_t i = 0; i < sizeof(map) / sizeof(map[0]); i++)
         if (desktopGamepadButton(map[i].button))
