@@ -13,7 +13,10 @@
 //   starts, F2 test (held a moment, the test menu), F1 service, Page Up/Down
 //   the volume (Nerf's keys; each game has its own).
 //
-// Either way Esc quits, while the game's window has the keyboard; in
+// - TCP input: the launcher's sticks, under [EVDEV]'s names (tcpNames.h);
+//   no device nor key is read, and the launcher quits.
+//
+// Otherwise Esc quits, while the game's window has the keyboard; in
 // INPUT_MODE 2 so does [EVDEV] EXIT_GAME, read as the 32-bit loader reads it
 // (evdevInput.c): a comma-separated list of sources or "+" combinations.
 //
@@ -37,6 +40,8 @@
 #include <sys/ioctl.h>
 #include <unistd.h>
 #include "unity.h"
+#include "../../input/tcpInput.h"
+#include "../../input/tcpNames.h"
 
 #define MAX_DEVICES 16
 #define MAX_SOURCES 4
@@ -494,11 +499,11 @@ static void desktopState(UnityInput *in, const char keys[32])
 
 static void *inputThread(void *arg)
 {
-    int haveX = xLoad();
+    int tcp = tcpInputEnabled(), haveX = !tcp && xLoad();
     unsigned char escape = haveX ? x.keysymToKeycode(x.display, 0xff1b) : 0;
     int exitArmed = 0; // EXIT_GAME let go once: not held from before the start
     (void)arg;
-    if (!haveX)
+    if (!haveX && !tcp)
         unityLog("no X display: no desktop input, Esc does not quit\n");
     for (;;)
     {
@@ -516,7 +521,12 @@ static void *inputThread(void *arg)
         memset(&in, 0, sizeof(in));
         for (int a = 0; a < 4; a++)
             in.analog[a] = -1.f;
-        if (evdevMode)
+        if (tcp)
+        {
+            unityTcpState(&in);
+            usleep(POLL_MS * 1000);
+        }
+        else if (evdevMode)
         {
             for (int i = 0; i < deviceCount; i++)
                 if (devices[i].fd >= 0)
@@ -563,12 +573,13 @@ void unityInputInit(void)
     pthread_t thread;
     if (started++)
         return;
-    evdevMode = unityIniInt("Input", "INPUT_MODE", 1) == 2;
+    tcpNamesStart();
+    evdevMode = !tcpInputEnabled() && unityIniInt("Input", "INPUT_MODE", 1) == 2;
     for (int a = 0; a < 4; a++)
         state.analog[a] = -1.f;
     if (evdevMode)
         evdevConfig();
-    unityLog("input: %s\n", evdevMode ? "evdev" : "desktop mouse and keyboard");
+    unityLog("input: %s\n", tcpInputEnabled() ? "the launcher's" : evdevMode ? "evdev" : "desktop mouse and keyboard");
     if (pthread_create(&thread, NULL, inputThread, NULL) == 0)
         pthread_detach(thread);
 }

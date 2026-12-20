@@ -157,6 +157,9 @@ void unityInputInit(void);
 void unityInputSample(UnityInput *in);
 const char *unityAnalogDevice(int a);
 int unityKeysymDown(const char keys[32], unsigned long keysym);
+// The launcher's sticks (TCP input, unityTcp.c) as an [EVDEV] sample: the
+// game's switches and analogues, its .evdevState.
+void unityTcpState(UnityInput *in);
 
 // Mono's embedding API, as the player loaded it (unityMono.c), for the
 // games' modules: the game's assembly (Assembly-CSharp), a method of one of

@@ -39,6 +39,9 @@
 #include "../mcoc.h"
 #include "../mcocBinder.h"
 #include "../../../config/iniParser.h"
+#include "../../../input/tcpInput.h"
+#define UNITY_WIN_DIR_IMPL
+#include "../../unity/win/unityWinDir.h"
 
 extern const UnityGame mcocGame;
 const UnityGame *unityGame = &mcocGame;
@@ -924,15 +927,13 @@ typedef int(WINAPI *UnityMainFn)(HINSTANCE, HINSTANCE, LPWSTR, int);
 __declspec(dllexport) int mcocWinMain(HINSTANCE instance, const wchar_t *args, int show)
 {
     wchar_t unityArgs[4096], extra[512];
-    char iniPath[MAX_PATH] = "", logPath[MAX_PATH], *slash;
+    char iniPath[MAX_PATH] = "", logPath[MAX_PATH];
     const wchar_t *rest = args ? args : L"";
     HMODULE player;
     UnityMainFn unityMain;
     int w, h, fs, popup;
 
-    GetModuleFileNameA(NULL, gameDir, sizeof(gameDir));
-    if ((slash = strrchr(gameDir, '\\')))
-        *slash = 0;
+    unityWinGameDir(gameDir, sizeof(gameDir));
     GetModuleFileNameA(GetModuleHandleA("mcocwin.dll"), selfPath, sizeof(selfPath));
     SetCurrentDirectoryA(gameDir);
     snprintf(dataDir, sizeof(dataDir), "%s\\mcoc2_Data", gameDir);
@@ -971,13 +972,15 @@ __declspec(dllexport) int mcocWinMain(HINSTANCE instance, const wchar_t *args, i
                     MB_ICONERROR);
         return 1;
     }
+    unityWinHookModuleName();
     mcocLanguagePref();
     hookSwap();
     hookPaths();
     hookNetwork();
     hookProcesses();
     MH_EnableHook(MH_ALL_HOOKS);
-    CloseHandle(CreateThread(NULL, 0, quitWatch, NULL, 0, NULL));
+    if (!tcpInputEnabled()) // the launcher quits
+        CloseHandle(CreateThread(NULL, 0, quitWatch, NULL, 0, NULL));
 
     // Unity's command line: OpenGL Core (the dump has only its shaders) at
     // [Display]'s size (mcocPlugins.c holds the game to it afterwards).
@@ -997,7 +1000,7 @@ __declspec(dllexport) int mcocWinMain(HINSTANCE instance, const wchar_t *args, i
              w, h, fs, popup ? L" -popupwindow" : L"", gameDir);
     swprintf(unityArgs, sizeof(unityArgs) / sizeof(unityArgs[0]), L"%ls %ls", extra, rest);
 
-    if (!(player = LoadLibraryA("UnityPlayer.dll")) ||
+    if (!(player = unityWinLoadPlayer()) ||
         !(unityMain = (UnityMainFn)(void *)GetProcAddress(player, "UnityMain")))
     {
         unityLog("cannot load UnityPlayer.dll (error %lu)\n", GetLastError());

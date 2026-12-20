@@ -19,6 +19,9 @@
 #include "MinHook.h"
 #include "../unity.h"
 #include "../../../config/iniParser.h"
+#include "../../../input/tcpInput.h"
+#define UNITY_WIN_DIR_IMPL
+#include "unityWinDir.h"
 #ifdef UNITY_WIN_NERF
 #include <glad/gl.h>
 #include "../../../graphics/borderFrame.h"
@@ -627,15 +630,13 @@ typedef int(WINAPI *UnityMainFn)(HINSTANCE, HINSTANCE, LPWSTR, int);
 EXPORT int WIN_ENTRY(HINSTANCE instance, const wchar_t *args, int show)
 {
     wchar_t unityArgs[4096], extra[512];
-    char iniPath[MAX_PATH] = "", logPath[MAX_PATH], *slash;
+    char iniPath[MAX_PATH] = "", logPath[MAX_PATH];
     const wchar_t *rest = args ? args : L"";
     HMODULE player;
     UnityMainFn unityMain;
     int w, h, fs;
 
-    GetModuleFileNameA(NULL, gameDir, sizeof(gameDir));
-    if ((slash = strrchr(gameDir, '\\')))
-        *slash = 0;
+    unityWinGameDir(gameDir, sizeof(gameDir));
     GetModuleFileNameA(GetModuleHandleA(WIN_PLUGIN), selfPath, sizeof(selfPath));
     SetCurrentDirectoryA(gameDir);
 
@@ -690,6 +691,7 @@ EXPORT int WIN_ENTRY(HINSTANCE instance, const wchar_t *args, int show)
 #ifndef UNITY_WIN_NERF
     hookFmod();
 #endif
+    unityWinHookModuleName();
     hookLocale();
     hookPaths();
     hookProcesses();
@@ -697,7 +699,8 @@ EXPORT int WIN_ENTRY(HINSTANCE instance, const wchar_t *args, int show)
     hookBorder();
 #endif
     MH_EnableHook(MH_ALL_HOOKS);
-    CloseHandle(CreateThread(NULL, 0, quitWatch, NULL, 0, NULL));
+    if (!tcpInputEnabled()) // the launcher quits
+        CloseHandle(CreateThread(NULL, 0, quitWatch, NULL, 0, NULL));
 
     // Unity's command line: OpenGL Core at [Display]'s size.
     w = unityIniInt("Display", "WIDTH", 0);
@@ -719,7 +722,7 @@ EXPORT int WIN_ENTRY(HINSTANCE instance, const wchar_t *args, int show)
              w, h, fs, gameDir);
     swprintf(unityArgs, sizeof(unityArgs) / sizeof(unityArgs[0]), L"%ls %ls", extra, rest);
 
-    if (!(player = LoadLibraryA("UnityPlayer.dll")) ||
+    if (!(player = unityWinLoadPlayer()) ||
         !(unityMain = (UnityMainFn)(void *)GetProcAddress(player, "UnityMain")))
     {
         unityLog("cannot load UnityPlayer.dll (error %lu)\n", GetLastError());

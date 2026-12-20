@@ -26,11 +26,11 @@ echo writable> "%GAME%\mcoc-debug-write.txt" 2>> "%LOG%"
 if exist "%GAME%\mcoc-debug-write.txt" (echo game folder: writable >> "%LOG%" & del /f /q "%GAME%\mcoc-debug-write.txt") else (echo game folder: NOT WRITABLE >> "%LOG%")
 if exist "%GAME%\mcocwin.log" echo mcocwin.log could not be deleted >> "%LOG%"
 echo --- run >> "%LOG%"
-rem mcoc2.exe directly (linuxloader.exe before v3.7.1 does not start it): its
-rem log, mcocwin.dll's, goes to mcocwin.log in the game folder.
-if not exist "%GAME%\mcoc2.exe" echo mcoc2.exe is missing in the game folder >> "%LOG%"
-if not exist "%GAME%\mcocwin.dll" echo mcocwin.dll is missing in the game folder >> "%LOG%"
-"%GAME%\mcoc2.exe" -c "%INI%" >> "%LOG%" 2>&1
+rem linuxloader.exe starts mcoc\mcoc2.exe, beside it: its log, mcocwin.dll's,
+rem goes to mcocwin.log in the game folder.
+if not exist "%~dp0mcoc\mcoc2.exe" echo mcoc\mcoc2.exe is missing beside linuxloader.exe >> "%LOG%"
+if not exist "%~dp0mcoc\mcocwin.dll" echo mcoc\mcocwin.dll is missing beside linuxloader.exe >> "%LOG%"
+"%~dp0linuxloader.exe" -c "%INI%" -g "%GAME%" >> "%LOG%" 2>&1
 echo exit=%errorlevel% >> "%LOG%"
 copy /y "%GAME%\mcocwin.log" "%OUT%\" >nul 2>&1
 copy /y "%GAME%\rt_data\unity.log" "%OUT%\" >nul 2>&1

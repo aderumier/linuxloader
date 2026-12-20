@@ -12,12 +12,16 @@
 //     Y (music), the shoulders the volume.
 // A wheel's or a pad's analog sample takes the place of the keyboard ride
 // (UnityGame.evdevState then sees it, as Linux's [EVDEV] mode).
+//
+// TCP input: the launcher's stick instead of them all.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <string.h>
 #include <SDL3/SDL.h>
 #include "../sb3.h"
 #include "../../../input/wheelSetup.h"
+#include "../../../input/tcpInput.h"
+#include "../../../input/tcpNames.h"
 
 int unityWinFocused(void);
 
@@ -188,6 +192,23 @@ static int deviceState(UnityInput *in)
 
 // ---------------------------------------------------------------------------
 
+// The launcher's stick (TCP input).
+static DWORD WINAPI tcpThread(void *arg)
+{
+    (void)arg;
+    for (;;)
+    {
+        UnityInput in;
+        memset(&in, 0, sizeof(in));
+        unityTcpState(&in);
+        AcquireSRWLockExclusive(&lock);
+        state = in;
+        ReleaseSRWLockExclusive(&lock);
+        Sleep(UNITY_POLL_MS);
+    }
+    return 0;
+}
+
 static DWORD WINAPI inputThread(void *arg)
 {
     int sdl;
@@ -235,6 +256,13 @@ void unityInputInit(void)
         return;
     for (int a = 0; a < 4; a++)
         state.analog[a] = -1.f;
+    if (tcpInputEnabled())
+    {
+        tcpNamesStart();
+        unityLog("input: the launcher's\n");
+        CloseHandle(CreateThread(NULL, 0, tcpThread, NULL, 0, NULL));
+        return;
+    }
     wheelMap(); // while the current directory is the game's
     unityLog("input: the keyboard, a wheel or gamepad 1\n");
     CloseHandle(CreateThread(NULL, 0, inputThread, NULL, 0, NULL));

@@ -41,6 +41,7 @@
 #include <unistd.h>
 #include "g7.h"
 #include "../../input/evdevFfb.h"
+#include "../../input/tcpInput.h"
 
 #define RAW_SWITCH 0x6300b0
 #define RAW_AXIS 0x630690
@@ -225,10 +226,48 @@ static void padOpen(const struct timespec *now)
     closedir(d);
 }
 
+// TCP input: the launcher's stick as that pad, its buttons where the
+// launcher's gamepad layout has them (b1 b2 b3 = X Y R1, b5 b6 = A B), the
+// stick and the pedals the axes.
+static int tcpPad;
+static void padFromTcp(void)
+{
+    static const struct
+    {
+        uint32_t bit;
+        int code;
+    } map[] = {
+        {TCP_B1, BTN_WEST},    {TCP_B2, BTN_NORTH},    {TCP_B3, BTN_TR},      {TCP_B5, BTN_SOUTH},
+        {TCP_B6, BTN_EAST},    {TCP_START, BTN_START}, {TCP_COIN, BTN_SELECT}, {TCP_TEST, BTN_THUMBR},
+        {TCP_SERVICE, BTN_THUMBL}, {TCP_UP, BTN_DPAD_UP}, {TCP_DOWN, BTN_DPAD_DOWN},
+    };
+    static const int axes[][2] = {{TCP_LX, ABS_X}, {TCP_ACCEL, ABS_GAS}, {TCP_BRAKE, ABS_BRAKE}};
+    uint32_t held = tcpInputButtons(0);
+
+    tcpPad = 1;
+    memset(pad.keys, 0, sizeof(pad.keys));
+    for (size_t i = 0; i < sizeof(map) / sizeof(map[0]); i++)
+        if (held & map[i].bit)
+            pad.keys[map[i].code / (8 * sizeof(long))] |= 1ul << (map[i].code % (8 * sizeof(long)));
+    for (size_t i = 0; i < sizeof(axes) / sizeof(axes[0]); i++)
+    {
+        struct input_absinfo *a = &pad.abs[axes[i][1]];
+        a->minimum = axes[i][0] == TCP_LX ? -32768 : 0;
+        a->maximum = 32767;
+        a->value = tcpInputAxis(0, axes[i][0]);
+        pad.has[axes[i][1]] = 1;
+    }
+}
+
 static void padPoll(const struct timespec *now)
 {
     struct input_event ev[64];
     ssize_t got;
+    if (tcpInputEnabled())
+    {
+        padFromTcp();
+        return;
+    }
     if (pad.fd < 0)
         padOpen(now);
     if (pad.fd < 0)
@@ -257,14 +296,14 @@ static void padPoll(const struct timespec *now)
 static float padAxis(int code)
 {
     const struct input_absinfo *a = &pad.abs[code];
-    if (pad.fd < 0 || !pad.has[code])
+    if ((pad.fd < 0 && !tcpPad) || !pad.has[code])
         return -1.f;
     return (float)(a->value - a->minimum) / (float)(a->maximum - a->minimum);
 }
 
 static int padKey(int code)
 {
-    return pad.fd >= 0 && BIT(pad.keys, code);
+    return (pad.fd >= 0 || tcpPad) && BIT(pad.keys, code);
 }
 
 // A trigger 0..1: the first of the axes the pad has.
@@ -412,7 +451,7 @@ static void ntFrame(void *display, unsigned long drawable, int width, int height
     dt = last.tv_sec ? (uint32_t)((now.tv_sec - last.tv_sec) * 1000 + (now.tv_nsec - last.tv_nsec) / 1000000) : 16;
     last = now;
 
-    if (openX())
+    if (!tcpInputEnabled() && openX())
         x.queryKeymap(x.display, keymap);
     for (size_t i = 0; i < KEYS; i++)
     {

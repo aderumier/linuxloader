@@ -1,5 +1,6 @@
 // Nerf's RIO1 on Windows: mouse for P1, plus the first two SDL gamepads,
-// or two light guns through Raw Input ([Input] ENABLE_RAW_GUNS).
+// or two light guns through Raw Input ([Input] ENABLE_RAW_GUNS); TCP input:
+// the launcher's guns instead of them all.
 // Sample on the game's RIO thread so Mono's calibration stays on its thread.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -8,6 +9,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include "../../unity/unity.h"
+#include "../../../input/tcpInput.h"
+#include "../../../input/tcpNames.h"
 
 int unityWinFocused(void);
 static SDL_Gamepad *pads[2];
@@ -239,6 +242,12 @@ const char *unityAnalogDevice(int a) { (void)a; return NULL; }
 
 void unityInputInit(void)
 {
+    if (tcpInputEnabled())
+    {
+        tcpNamesStart();
+        unityLog("input: the launcher's\n");
+        return;
+    }
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
     sdlReady = SDL_InitSubSystem(SDL_INIT_GAMEPAD);
     rawGunsStart();
@@ -246,8 +255,23 @@ void unityInputInit(void)
              sdlReady ? "" : " (SDL unavailable)");
 }
 
+// Each player's fire is their Start too: a player starts or joins with
+// the gun (or the mouse, or the pad) alone.
+static void fireStarts(UnityInput *in)
+{
+    in->switches[RIO_START1_SW] |= in->switches[RIO_GEAR3_SW];
+    in->switches[RIO_START2_SW] |= in->switches[RIO_DASH_SW];
+}
+
 void unityInputSample(UnityInput *in)
 {
+    if (tcpInputEnabled())
+    {
+        memset(in, 0, sizeof(*in));
+        unityTcpState(in);
+        fireStarts(in);
+        return;
+    }
     DWORD now = GetTickCount();
     float dt = lastMs ? (now - lastMs) / 1000.f : 0.f;
     if (dt > .1f) dt = .1f;
@@ -316,8 +340,5 @@ void unityInputSample(UnityInput *in)
             in->analog[p * 2 + a] = aim[p][a];
         }
     }
-    // Each player's fire is their Start too: a player starts or joins with
-    // the gun (or the mouse, or the pad) alone.
-    in->switches[RIO_START1_SW] |= in->switches[RIO_GEAR3_SW];
-    in->switches[RIO_START2_SW] |= in->switches[RIO_DASH_SW];
+    fireStarts(in);
 }

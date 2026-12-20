@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "ll64.h"
+#include "../input/tcpNames.h"
 #include "../rawthrills/g7/g7.h"
 
 static const G7Game *game;
@@ -582,6 +583,7 @@ void lxG7Setup(LxModule *exe)
         extern int lxCamEnabled;
         lxCamEnabled = game->webcam;
     }
+    tcpNamesStart(); // the launcher's input (TCP_PORT set)
     if (game->install)
         game->install(game);
 }
