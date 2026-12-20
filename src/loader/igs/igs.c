@@ -31,6 +31,7 @@
 
 #include "igsBinder.h"
 #include "igs.h"
+#include "igsOnline.h"
 #include "../graphics/fpsLimiter.h"
 #include "../common/hostNic.h"
 #include "../common/importHook.h"
@@ -1358,9 +1359,11 @@ static void frameScaleInstall(void)
 
 // The cabinet's commands (Speed Driver: its sound card's mixer set with
 // umix, the clock written to the RTC with hwclock): none on the host.
-// MuziBox's and We Dancing Online 2's online service (IGS's servers, gone): its connections out
-// of the machine refused at once, not left to time out (seconds each, in
-// its loading and attract). The local ones go through.
+// The online services (IGS's servers, gone): MuziBox's connections out of
+// the machine refused at once, not left to time out (seconds each, in its
+// loading and attract); We Dancing Online 2's and Percussion Master 3's sent
+// to the loader's servers (igsOnline.h; IGS_ONLINE=0: refused too). The
+// local ones go through.
 #ifdef _WIN32
 typedef int socklen_t;
 #ifndef ECONNREFUSED
@@ -1374,10 +1377,60 @@ __attribute__((force_align_arg_pointer)) static int gameConnect(int fd, const st
     if (address && address->sa_family == AF_INET &&
         (ntohl(((const struct sockaddr_in *)address)->sin_addr.s_addr) >> 24) != 127)
     {
+        if (igsOnlineActive())
+        {
+            // its servers: the loader's (igsOnline.h), the same port
+            struct sockaddr_in local = *(const struct sockaddr_in *)address;
+            local.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+            return realConnect(fd, (const struct sockaddr *)&local, sizeof(local));
+        }
         errno = ECONNREFUSED;
         return -1;
     }
     return realConnect(fd, address, length);
+}
+
+static void hookConnect(void)
+{
+    if (!realConnect)
+        *(void **)&realConnect = hookExecutableImport("connect", (void *)gameConnect);
+}
+
+// The online games' server names (Percussion Master 3's pm3.igs-game.com):
+// the loader's server, 127.0.0.1. (The game's hostent, i386 Linux's.)
+typedef struct
+{
+    char *name;
+    char **aliases;
+    int addressType, length;
+    char **addresses;
+} GameHostent;
+
+// (getaddrinfo, We Dancing Online 2's libcurl: the game's own with the
+// loopback address, its result the game's library's to free)
+static int (*realGetaddrinfo)(const char *, const char *, const void *, void **);
+
+__attribute__((force_align_arg_pointer)) static int gameGetaddrinfo(const char *node, const char *service,
+                                                                    const void *hints, void **result)
+{
+    return realGetaddrinfo(node ? "127.0.0.1" : NULL, service, hints, result);
+}
+
+__attribute__((force_align_arg_pointer)) static GameHostent *gameGethostbyname(const char *name)
+{
+    static char localName[64];
+    static uint32_t loopback;
+    static char *addresses[2], *aliases[1];
+    static GameHostent host;
+    snprintf(localName, sizeof(localName), "%s", name ? name : "");
+    loopback = htonl(INADDR_LOOPBACK);
+    addresses[0] = (char *)&loopback;
+    host.name = localName;
+    host.aliases = aliases;
+    host.addressType = AF_INET;
+    host.length = 4;
+    host.addresses = addresses;
+    return &host;
 }
 
 // Rock Fever 5 opens some of its files as ../linux/main/... (its cabinet's
@@ -1696,6 +1749,20 @@ int igsInit(void)
         snprintf(path, sizeof(path), "%s/..%s", gameDir, *dir);
         mkdir(path, 0755);
     }
+    // its online service, answered in the loader (igsOnline.h)
+    igsOnlineInstall(current, gameDir);
+    if (igsOnlineActive())
+    {
+        hookConnect();
+#ifdef _WIN32
+        if (executableImports("gethostbyname"))
+#endif
+            hookExecutableImport("gethostbyname", (void *)gameGethostbyname);
+#ifdef _WIN32
+        if (executableImports("getaddrinfo"))
+#endif
+            *(void **)&realGetaddrinfo = hookExecutableImport("getaddrinfo", (void *)gameGetaddrinfo);
+    }
     if (current->ogreConfig)
         ogreConfigPrepare();
 #ifdef _WIN32
@@ -1770,7 +1837,7 @@ int igsInit(void)
             hookExecutableImport("mkdir", (void *)gameMkdir);
         frameScaleInstall();
         if (current->a36Offline)
-            *(void **)&realConnect = hookExecutableImport("connect", (void *)gameConnect);
+            hookConnect();
         if (current->haspApi[IGS_HASP_LOGIN] || current->soundLoad || current->haspFile)
             igsHaspInstall(current); // (the dongle's API, the sound loader's fix)
         if (current->returnZero)
@@ -1850,8 +1917,9 @@ int igsInit(void)
             log_error("IGS: no SDL_SetVideoMode or SDL_GL_SwapBuffers import");
         hookExecutableImport("mkdir", (void *)gameMkdir);
         hookExecutableImport("system", (void *)gameSystem);
-        // (its online service: refused at once, not timed out in loading)
-        *(void **)&realConnect = hookExecutableImport("connect", (void *)gameConnect);
+        // (its online service: refused at once, not timed out in loading,
+        // or the loader's: igsOnline.h)
+        hookConnect();
         frameScaleInstall();
         igsWedoInstall(current, gameDir);
         return 0;
