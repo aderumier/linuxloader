@@ -62,3 +62,12 @@ int main(int argc, char *argv[])
     return sysCmd;
 }
 #endif
+
+// The JVS board code built in here has no TCP client: its outputs go
+// nowhere (the game's loader sends them, input/tcpOutputs.c).
+#include "input/tcpOutputs.h"
+void tcpOutputGpo(int index, uint8_t byte)
+{
+    (void)index;
+    (void)byte;
+}

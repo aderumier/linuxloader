@@ -20,6 +20,11 @@ struct JVSIO *desktopKeyboardState(void);
 unsigned int desktopPointerButtons(void);
 // The size of the focused window the pointer was last read over: 0 if none.
 int desktopPointerWindowSize(int *width, int *height);
+#ifdef _WIN32
+// A screen point (0..1) to the game window's (0..1 of its client area):
+// a TCP light gun's aim, which is the screen's.
+int desktopScreenToWindow(float *x, float *y);
+#endif
 // The switch the middle button gives in desktopInputState() (BUTTON_3 unless
 // a game chooses another, on PLAYER_1).
 void desktopPointerMiddle(int bit);
