@@ -59,6 +59,7 @@
 #include "../graphics/glutBridge.h"
 #include "../hardware/lindbergh/jvs.h"
 #include "../log/log.h"
+#include "../input/tcpInput.h"
 
 #define TT_GUNS 2
 #define TT_GUN_WIDTH 640
@@ -279,7 +280,7 @@ static void pollBoard(void)
 {
     static char lastSwitches[SW_COUNT + 1];
     static int lastX[TT_GUNS] = {-1, -1}, lastY[TT_GUNS] = {-1, -1}, lastFire[TT_GUNS];
-    int evdev = getConfig()->inputMode == 2;
+    int evdev = inputFromBoard();
     JVSIO *io = evdev ? getJVSIO() : desktopInputState();
     JVSIO *desktop = desktopKeyboardState();
     char switches[SW_COUNT + 1], text[TT_REPORT_SIZE];
@@ -527,7 +528,7 @@ static void setCursor(int cursor)
 #endif
         installReshape();
     }
-    if (cursor == GLUT_CURSOR_NONE && getConfig()->inputMode != 2 && !getConfig()->enableCrosshairs)
+    if (cursor == GLUT_CURSOR_NONE && !inputFromBoard() && !getConfig()->enableCrosshairs)
         cursor = GLUT_CURSOR_CROSSHAIR;
     if (real)
         real(cursor);

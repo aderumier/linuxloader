@@ -25,6 +25,7 @@
 #include "../input/evdevInput.h"
 #include "../hardware/lindbergh/jvs.h"
 #include "../log/log.h"
+#include "../input/tcpInput.h"
 
 #define RECORD_SIZE 0x24
 
@@ -86,7 +87,7 @@ static int sampleInput(void)
     static uint32_t lastMs;
     static float carry;
     static int lastX = -1;
-    JVSIO *io = getConfig()->inputMode == 2 ? getJVSIO() : desktopInputState();
+    JVSIO *io = inputFromBoard() ? getJVSIO() : desktopInputState();
 
     uint32_t nowMs = rtNowMs();
     float dt = lastMs ? (nowMs - lastMs) / 1000.0f : 0;
@@ -99,10 +100,25 @@ static int sampleInput(void)
     carry += dir * SPINNER_KEY_SPEED * dt;
 
     float stick = 0.f;
+    // TCP input: the launcher's stick (lx, a pad's left stick) spins as fast
+    // as it is pushed, and the mouse (the pointer on rx, wrapping at the
+    // screen's edges) by its moves; the arrows are the left / right switches.
+    if (tcpInputEnabled())
+    {
+        static int16_t lastRx;
+        static int rxKnown;
+        int16_t lx = (int16_t)tcpInputAxis(0, TCP_LX), rx = (int16_t)tcpInputAxis(0, TCP_RX);
+        stick = lx / (lx < 0 ? 32768.f : 32767.f);
+        if (rxKnown)
+            carry += (int16_t)(rx - lastRx) * SPINNER_MOUSE_SCALE;
+        lastRx = rx;
+        rxKnown = 1;
+    }
+    else
 #ifdef _WIN32
     // The spinner reads desktopInputState directly, so the RIO switch
     // mapping cannot supply its analog movement. Keep the mouse on ADC1.
-    if (getConfig()->inputMode != 2)
+    if (!inputFromBoard())
     {
         int axis = desktopGamepadAxis(SDL_GAMEPAD_AXIS_LEFTX);
         stick = axis / (axis < 0 ? 32768.f : 32767.f);
@@ -122,7 +138,7 @@ static int sampleInput(void)
     }
 
     int x = io->state.analogueChannel[ANALOGUE_1];
-    if (x > 0 && lastX > 0)
+    if (x > 0 && lastX > 0 && !tcpInputEnabled())
         carry += (x - lastX) * SPINNER_MOUSE_SCALE;
     lastX = x;
 
@@ -177,7 +193,7 @@ void rtWofInstall(const RtGame *game)
     if (rtDetour("DongleMemRead", dongleMemRead) != 0)
         log_warn("Raw Thrills: cannot hook Wheel of Fortune's dongle memory read");
 #ifdef __linux__
-    stickMapped = getConfig()->inputMode == 2 && evdevAxisController(&controllers, "ANALOGUE_3");
+    stickMapped = inputAxisMapped("ANALOGUE_3");
 #endif
     rioSampleInputOrig = rtTrampoline("RIO_SampleInput", 6);
     if (rtDetour("RIO_SampleInput", sampleInput) != 0 || rtDetour("SpinnerOpen", spinnerOpen) != 0 ||

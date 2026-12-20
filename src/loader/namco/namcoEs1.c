@@ -48,6 +48,7 @@
 #include "../common/importHook.h"
 #include "../common/webcam.h"
 #include "../graphics/frameScale.h"
+#include "../input/tcpInput.h"
 
 // The Linux constants the (Linux-built) game passes to ioctl().
 #define JVS_FIONREAD 0x541b
@@ -598,6 +599,24 @@ static void keyboardOverPad(JVSIO *io, int savedSwitches[3], int savedAnalog[3])
         keyboardAnalogFrom(g, io, keys->state.inputSwitch[PLAYER_1], 1);
 }
 
+// The PIN keypad (clInputDevicePinKey: the card's PIN): a 3x4 matrix, a
+// key's column (1 4 7 *: 0x800, 2 5 8 0: 0x400, 3 6 9 #: 0x200) with its row
+// (0x8000 down to 0x1000) in one word. The game scans the columns through
+// its outputs and takes a column and a row seen together: the key held is
+// reported whichever column is scanned (one key: two would light a third).
+static unsigned int pinKeypadBits(void)
+{
+    static const unsigned short key[10] = {
+        0x400 | 0x1000, 0x800 | 0x8000, 0x400 | 0x8000, 0x200 | 0x8000, 0x800 | 0x4000,
+        0x400 | 0x4000, 0x200 | 0x4000, 0x800 | 0x2000, 0x400 | 0x2000, 0x200 | 0x2000,
+    };
+    uint32_t held = tcpInputEnabled() ? tcpInputButtons(0) : 0;
+    for (int d = 0; d < 10; d++)
+        if (held & TCP_KP0 << d)
+            return key[d];
+    return 0;
+}
+
 static void jvsPacket(const unsigned char *packet, size_t size, int command)
 {
     int replySize = 0;
@@ -605,7 +624,7 @@ static void jvsPacket(const unsigned char *packet, size_t size, int command)
     traceBytes("<-", packet, size);
     if (size > JVS_MAX_PACKET_SIZE)
         return;
-    int evdev = getConfig()->inputMode == 2, savedSwitches[3], savedAnalog[3];
+    int evdev = inputFromBoard(), savedSwitches[3], savedAnalog[3];
     JVSIO *io = getJVSIO();
     if (!evdev)
         desktopInput();
@@ -624,6 +643,8 @@ static void jvsPacket(const unsigned char *packet, size_t size, int command)
     pthread_mutex_unlock(&jvsMutex);
     memcpy(inputBuffer, packet, size);
     JVSStatus status = processPacket(&replySize);
+    if (game && game->pinKeypad)
+        *(volatile uint16_t *)(uintptr_t)game->pinKeypad = (uint16_t)pinKeypadBits();
     pthread_mutex_lock(&jvsMutex);
     uncalibrate(saved, sent);
     unlatchTest(testPressed);
@@ -1993,12 +2014,12 @@ int namcoEs1Init(void)
         log_error("Namco: the game does not import SDL_SetVideoMode");
         return -1;
     }
-    if (getConfig()->inputMode == 2 || g->desktopGamepad)
+    if (inputFromBoard() || g->desktopGamepad)
     {
         hookExecutableImport("SDL_NumJoysticks", (void *)noJoysticks);
         hookExecutableImport("SDL_JoystickOpen", (void *)noJoystickOpen);
     }
-    if (getConfig()->inputMode != 2 && g->desktopGamepad)
+    if (!inputFromBoard() && g->desktopGamepad)
         desktopGamepadEnable();
     if (g->soundEmulation)
         realDlsym = hookExecutableImport("dlsym", (void *)gameDlsym);
