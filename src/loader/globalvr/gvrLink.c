@@ -53,6 +53,7 @@
 #include "../common/desktopInput.h"
 #include "../config/config.h"
 #include "../hardware/lindbergh/jvs.h"
+#include "../input/tcpInput.h"
 
 #define LINK_WIDTH 640
 #define LINK_HEIGHT 480
@@ -172,7 +173,7 @@ static void serve(int fd)
     static const int players[LINK_PLAYERS] = {PLAYER_1, PLAYER_2};
     char sent[LINK_PLAYERS][64] = {{0}}, in[1024];
     int inLength = 0, lastCoins[2] = {0}, coinsSeen = 0, lastTest = 0, ticks = 0;
-    int desktop = getConfig()->inputMode != 2;
+    int desktop = !inputFromBoard();
 
     for (;;)
     {

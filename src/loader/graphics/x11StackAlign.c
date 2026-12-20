@@ -164,12 +164,14 @@ REALIGN void _XEatData(Display *a0, long unsigned int a1)
         real(a0, a1);
 }
 
+// (TCP input: through input/tcpInputFilter.c, the X server's input taken out)
+int tcpFilterXEventsQueued(Display *display, int mode);
+int tcpFilterXPeekEvent(Display *display, XEvent *event);
+Bool tcpFilterXQueryPointer(Display *, Window, Window *, Window *, int *, int *, int *, int *, unsigned int *);
+
 REALIGN int XEventsQueued(Display *a0, int a1)
 {
-    static int (*real)(Display *, int) = NULL;
-    if (real == NULL)
-        real = resolveNext("XEventsQueued");
-    return real ? real(a0, a1) : 0;
+    return tcpFilterXEventsQueued(a0, a1);
 }
 
 REALIGN XExtDisplayInfo *XextAddDisplay(XExtensionInfo *a0, Display *a1, const char *a2, XExtensionHooks *a3, int a4, XPointer a5)
@@ -353,18 +355,12 @@ REALIGN int XParseColor(Display *a0, Colormap a1, const char *a2, XColor *a3)
 
 REALIGN int XPeekEvent(Display *a0, XEvent *a1)
 {
-    static int (*real)(Display *, XEvent *) = NULL;
-    if (real == NULL)
-        real = resolveNext("XPeekEvent");
-    return real ? real(a0, a1) : 0;
+    return tcpFilterXPeekEvent(a0, a1);
 }
 
 REALIGN int XQueryPointer(Display *a0, Window a1, Window *a2, Window *a3, int *a4, int *a5, int *a6, int *a7, unsigned int *a8)
 {
-    static int (*real)(Display *, Window, Window *, Window *, int *, int *, int *, int *, unsigned int *) = NULL;
-    if (real == NULL)
-        real = resolveNext("XQueryPointer");
-    return real ? real(a0, a1, a2, a3, a4, a5, a6, a7, a8) : 0;
+    return tcpFilterXQueryPointer(a0, a1, a2, a3, a4, a5, a6, a7, a8);
 }
 
 REALIGN int _XRead(Display *a0, char *a1, long int a2)

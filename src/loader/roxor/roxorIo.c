@@ -20,6 +20,7 @@
 #include "../hardware/lindbergh/jvs.h"
 #include "../log/log.h"
 #include "../patching/flowControl.h"
+#include "../input/tcpInput.h"
 
 // A coin's switch held, then released, for this many board updates (10 ms).
 #define COIN_PULSE 8
@@ -45,7 +46,7 @@ static unsigned int switches(void)
 {
     static unsigned int coinBits[2], start, left, right, operatorMenu;
     static int bitsKnown;
-    JVSIO *io = getConfig()->inputMode == 2 ? getJVSIO() : desktopInputState();
+    JVSIO *io = inputFromBoard() ? getJVSIO() : desktopInputState();
     unsigned int player = io->state.inputSwitch[PLAYER_1], word = 0;
 
     if (!bitsKnown)

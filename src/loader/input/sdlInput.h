@@ -242,6 +242,11 @@ void getLogicalActionString(const ControlBinding *binding, char *out_str, size_t
 bool needsPlayer(LogicalAction action, const char *name);
 int listSdlControllers(void);
 void addActionToDirtyList(JVSPlayer player, LogicalAction action);
+// TCP input (tcpInput.c): an action by its controls.ini name
+// (LA_INVALID if none), the mappings without the devices, a touch.
+LogicalAction actionByName(const char *name);
+int initSdlInputMappings(void);
+void sdlInputTouch(int down, float x, float y);
 
 #ifdef __cplusplus
 }
