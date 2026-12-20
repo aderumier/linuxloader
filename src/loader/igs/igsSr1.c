@@ -19,6 +19,7 @@
 #include "../config/config.h"
 #include "../log/log.h"
 #include "../patching/flowControl.h"
+#include "../input/tcpInput.h"
 
 #define EXT_SIZE 0x1000000
 #define SHARED_SIZE 0x20000
@@ -422,6 +423,6 @@ void igsSr1Install(const IgsGame *game, const char *dir)
     detourFunction(0x0847c340, plxRead);
     detourFunction(0x082da580, doorbell);
     detourFunction(0x082da590, commandRead);
-    if (getConfig()->inputMode != 2)
+    if (!inputFromBoard())
         desktopGamepadEnable();
 }

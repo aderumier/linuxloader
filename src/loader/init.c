@@ -38,6 +38,7 @@
 
 #if defined(__linux__)
 #include "input/evdevInput.h"
+#include "input/tcpInput.h"
 #endif
 
 uint32_t gId = 0;
@@ -313,6 +314,13 @@ void initMain(char *configPath, char *controlsPath)
                 if (controllers.controller[i].inUse)
                     printf("  CONTROLLER:  %s\n", controllers.controller[i].name);
         }
+        // TCP input: the launcher's sticks (the I/O hooks read them as the
+        // desktop keys)
+        if (tcpInputEnabled())
+        {
+            initJVS();
+            tcpInputStart(0);
+        }
         if (rtInit() != 0)
             exit(1);
         printf("\n");
@@ -328,6 +336,7 @@ void initMain(char *configPath, char *controlsPath)
         printf("  GAME:        %s\n", getGameName());
         printf("  GAME ID:     %s\n", getGameId());
         initJVS();
+        tcpInputStart(0);
         if (getConfig()->inputMode == 2)
         {
             if (initEvdevControllers(&controllers) != 0)
@@ -350,6 +359,7 @@ void initMain(char *configPath, char *controlsPath)
         printf("  GAME:        %s\n", getGameName());
         printf("  GAME ID:     %s\n", getGameId());
         initJVS();
+        tcpInputStart(0);
         if (getConfig()->inputMode == 2)
         {
             if (initEvdevControllers(&controllers) != 0)
@@ -373,6 +383,7 @@ void initMain(char *configPath, char *controlsPath)
         printf("  GAME:        %s\n", getGameName());
         printf("  GAME ID:     %s\n", getGameId());
         initJVS();
+        tcpInputStart(0);
         if (getConfig()->inputMode == 2)
         {
             if (initEvdevControllers(&controllers) != 0)
@@ -397,6 +408,7 @@ void initMain(char *configPath, char *controlsPath)
         printf("  GAME:        %s\n", getGameName());
         printf("  GAME ID:     %s\n", getGameId());
         initJVS();
+        tcpInputStart(0);
         if (getConfig()->inputMode == 2)
         {
             if (initEvdevControllers(&controllers) != 0)
@@ -427,6 +439,7 @@ void initMain(char *configPath, char *controlsPath)
         printf("  GAME:        %s\n", getGameName());
         printf("  GAME ID:     %s\n", getGameId());
         initJVS();
+        tcpInputStart(0);
         if (getConfig()->inputMode == 2)
         {
             if (initEvdevControllers(&controllers) != 0)
@@ -454,6 +467,7 @@ void initMain(char *configPath, char *controlsPath)
         printf("  GAME:        %s\n", getGameName());
         printf("  GAME ID:     %s\n", getGameId());
         initJVS();
+        tcpInputStart(0);
         if (getConfig()->inputMode == 2)
         {
             if (initEvdevControllers(&controllers) != 0)
@@ -481,6 +495,7 @@ void initMain(char *configPath, char *controlsPath)
         printf("  GAME:        %s\n", getGameName());
         printf("  GAME ID:     %s\n", getGameId());
         initJVS();
+        tcpInputStart(0);
         if (getConfig()->inputMode == 2)
         {
             if (initEvdevControllers(&controllers) != 0)
@@ -509,6 +524,7 @@ void initMain(char *configPath, char *controlsPath)
         printf("  GAME:        %s\n", getGameName());
         printf("  GAME ID:     %s\n", getGameId());
         initJVS();
+        tcpInputStart(0);
         if (getConfig()->inputMode == 2)
         {
             if (initEvdevControllers(&controllers) != 0)
@@ -537,6 +553,7 @@ void initMain(char *configPath, char *controlsPath)
         printf("  GAME:        %s\n", getGameName());
         printf("  GAME ID:     %s\n", getGameId());
         initJVS();
+        tcpInputStart(0);
         if (getConfig()->inputMode == 2)
         {
             if (initEvdevControllers(&controllers) != 0)
@@ -644,9 +661,10 @@ void initMain(char *configPath, char *controlsPath)
     }
     log_info("Card reader initialized");
 
-    if (initSdlInput(controlsPath) != 0)
+    // TCP input: the launcher's sticks on the JVS board, no device opened
+    if (tcpInputEnabled() ? tcpInputStart(1) != 0 : initSdlInput(controlsPath) != 0)
         exit(1);
-    log_info("SDL input initialized");
+    log_info("%s input initialized", tcpInputEnabled() ? "TCP" : "SDL");
 
 #if defined(__linux__)
     if (initEvdevControllers(&controllers) != 0)
