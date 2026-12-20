@@ -5,6 +5,7 @@
 #include "igsGame.h"
 #include "../config/config.h"
 #include "igsA36Keys.h"
+#include "igsOnline.h"
 
 // Speed Driver 4's cipher masks, one for each 64 KiB of a file (from the
 // scripts; local_rank.lua.enc, the largest, has 16).
@@ -78,6 +79,19 @@ static const uint8_t pm3ChartKeys[10][2][16] = {
      {0xab, 0xdc, 0x8a, 0x67, 0xcc, 0x0a, 0x5d, 0xe4, 0x8d, 0xc4, 0x65, 0xd2, 0x77, 0xd2, 0xdb, 0xca}},
     {{0x60, 0x60, 0x3e, 0x59, 0x81, 0x94, 0x75, 0xd3, 0xc0, 0x0d, 0x7e, 0x92, 0x76, 0x99, 0x47, 0xce},
      {0x23, 0x9c, 0x12, 0xcb, 0xe7, 0xee, 0x34, 0x13, 0xe4, 0x4c, 0x4e, 0x23, 0x6b, 0xf3, 0x34, 0x86}},
+};
+
+// We Dancing Online 2's Lua 5.1 and SQLite, linked in (igsOnline.h's WEDO_*)
+static const uint32_t wedoOnlineApi[] = {
+    0x084ce6c0, 0x084cffb4, 0x084ce5ed, 0x084c2034, 0x084c1aa2, 0x084c1b54, 0x084c15aa, 0x084c164b,
+    0x084c16c7, 0x084c1186, 0x084c13bc, 0x084c9503, 0x084c09b0, 0x084aab00, 0x08489a90, 0x0848a050,
+    0x08489fc0, 0x084892a0, 0x084bf400,
+};
+
+// Percussion Master 3's sample boards and tickers (igsOnline.h's PM3_*)
+static const uint32_t pm3OnlineApi[] = {
+    0x0953ff50, 0x0953ff80, 0x0953fcec, 0x0953fd50, 0x0953fdac, 0x0953fe18,
+    0x0953fe84, 0x0953ff14, 0x0953ff28, 0x0953ff3c, 0x09529640,
 };
 
 static const IgsGame games[] = {
@@ -475,6 +489,9 @@ static const IgsGame games[] = {
         // payload, main_iPrintf, main_iSystemExit, procect_pvRc4malloc,
         // m_pcDatatemp
         .wedoBoard = {0x0807b8e0, 0x0807b790, 0x0807b7d0, 0x0877f548, 0x08056dc0, 0x08056dd0, 0x0807d440, 0x0877f3e8},
+        // its online service (210.5.22.168:10000), answered in the loader
+        .online = IGS_ONLINE_WEDO,
+        .onlineApi = wedoOnlineApi,
     },
     {
         // Go Go Ball 2 DX (GoGoBall2-E2000-v1-e63, 2008): balls thrown at
@@ -942,6 +959,9 @@ static const IgsGame games[] = {
         // ../rewrite, its firmware in game/roms.
         .crc32 = PERCUSSION_MASTER_3_IGS,
         .fileCrc32 = 0x841880de,
+        // its online service (pm3.igs-game.com, rewrite/netGame.cfg), answered in the loader
+        .online = IGS_ONLINE_PM3,
+        .onlineApi = pm3OnlineApi,
         .frameWidth = 1280,
         .frameHeight = 720,
         .a36Rom = "pm3", // its embedded firmware
