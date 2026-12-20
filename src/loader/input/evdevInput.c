@@ -17,6 +17,7 @@
 #include <signal.h>
 
 #include "evdevInput.h"
+#include "tcpInput.h"
 #include "evdevFfb.h"
 #include "../config/config.h"
 #include "../graphics/crossHair.h"
@@ -1859,8 +1860,9 @@ ControllerStatus startControllerThreads(Controllers *controllers)
 #endif
 ControllerStatus initEvdevControllers(Controllers *controllers)
 {
-    // Don't start EVDEV if SDL mode is enabled
-    if (getConfig()->inputMode == 1)
+    // Don't start EVDEV if SDL mode is enabled, nor with TCP input (the
+    // launcher's: no device opened)
+    if (getConfig()->inputMode == 1 || tcpInputEnabled())
     {
         return CONTROLLER_STATUS_SUCCESS;
     }
@@ -1892,6 +1894,10 @@ extern Controllers controllers;
 int evdevFfbOpen(const char *who)
 {
     char path[32];
+
+    // TCP input: the launcher plays the effects (evdevFfb.c)
+    if (tcpInputEnabled())
+        return 1;
 
     Controller *steering = getConfig()->inputMode == 2 ? evdevAxisController(&controllers, "ANALOGUE_1") : NULL;
     if (steering)

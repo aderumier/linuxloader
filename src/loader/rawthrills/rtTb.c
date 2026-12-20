@@ -36,6 +36,7 @@
 #include "../input/evdevInput.h"
 #include "../hardware/lindbergh/jvs.h"
 #include "../log/log.h"
+#include "../input/tcpInput.h"
 
 #define TB_AXIS_MAX 4095
 #define TB_AXIS_MID (TB_AXIS_MAX / 2)
@@ -162,7 +163,7 @@ static void loaderCalibration(void)
 
 static int sampleInput(void)
 {
-    int evdev = getConfig()->inputMode == 2;
+    int evdev = inputFromBoard();
     JVSIO *io = evdev ? getJVSIO() : desktopInputState();
     uint32_t held = io->state.inputSwitch[PLAYER_1];
 
@@ -226,8 +227,8 @@ void rtTbInstall(const RtGame *game)
 #endif
     (void)game;
 #ifdef __linux__
-    moveMapped = getConfig()->inputMode == 2 && evdevAxisController(&controllers, "ANALOGUE_1");
-    tiltMapped = getConfig()->inputMode == 2 && evdevAxisController(&controllers, "ANALOGUE_3");
+    moveMapped = inputAxisMapped("ANALOGUE_1");
+    tiltMapped = inputAxisMapped("ANALOGUE_3");
 #endif
     desktopGamepadEnable();
     desktopPointerMiddle(BUTTON_START);

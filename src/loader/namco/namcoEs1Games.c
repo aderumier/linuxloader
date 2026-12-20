@@ -184,6 +184,7 @@ static const NamcoEs1Game games[] = {
         .jammaForce = 0x0808bf5d,     // movzbl 0x8(%esp),%eax
         .steerDeviceForce = {0x08267ac5, 0x08269cdc}, // movzbl 0x1(%edx),%ecx; 0x1(%ecx),%eax
         .brakeSwitch = BUTTON_3,      // STR_BRAKE_DIGITAL: P1 button 3
+        .pinKeypad = 0x0902bfa4,      // n2Jvio rx 0x0902bba0, board 1 (+0x360), P1 word 2 (+0xa4)
         .lanSessionStart = 0x080fecf0, // clLanBasicSessionControler::start()
         .camIsError = 0x08087370,     // clCameraDeviceManager::IsError()
         .camIsDevice = 0x080869d0,    // clCameraDeviceManager::IsDevice()
@@ -202,6 +203,7 @@ static const NamcoEs1Game games[] = {
         // DHR's X11/GLX window instead of SDL, and still the linked HASP HL
         // and Intel's compiler.
         .crc32 = MAXIMUMHEAT3D_ES1,
+        .pinKeypad = 0x09170ca4,      // n2Jvio rx 0x091708e0, board 1 (+0x360), P1 word 2 (+0xa4)
         .fileCrc32 = 0x6e2be119,
         .jvsDevice = "/dev/ttyS2",
         .kickbackDevice = "/dev/ttyS1",

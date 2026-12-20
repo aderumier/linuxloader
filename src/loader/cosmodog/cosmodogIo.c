@@ -34,6 +34,7 @@
 #include "../input/trackball.h"
 #include "../log/log.h"
 #include "../patching/flowControl.h"
+#include "../input/tcpInput.h"
 #include <SDL3/SDL_gamepad.h>
 
 #define MSG_VERSION 0
@@ -84,7 +85,7 @@ static void answer(const uint8_t *message, int length)
 
 static JVSIO *inputState(void)
 {
-    return getConfig()->inputMode == 2 ? getJVSIO() : desktopInputState();
+    return inputFromBoard() ? getJVSIO() : desktopInputState();
 }
 
 // Start 1 / Start, replay Space / A, scoresheet z / X, jukebox x / Y, the
@@ -289,7 +290,7 @@ void cosmodogIoInstall(const CosmodogGame *g)
     *(void **)&gameSha1 = (void *)(uintptr_t)g->sha1;
     *(void **)&convertHash = (void *)(uintptr_t)g->convertHash;
     // With evdev input the pads are evdev's (read twice otherwise).
-    if (getConfig()->inputMode != 2)
+    if (!inputFromBoard())
         desktopGamepadEnable();
     // The mouse is the trackball: captured (unbounded, its pointer hidden).
     trackballRequestCapture();

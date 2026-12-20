@@ -50,6 +50,7 @@
 #include "../log/log.h"
 #include "../patching/flowControl.h"
 #include "../../minhook/include/MinHook.h"
+#include "../input/tcpInput.h"
 #include <SDL3/SDL_gamepad.h>
 #ifdef _WIN32
 #include "igsWin.h"
@@ -311,7 +312,7 @@ static const int stageAfter[] = {
 
 static JVSIO *inputState(void)
 {
-    return getConfig()->inputMode == 2 ? getJVSIO() : desktopInputState();
+    return inputFromBoard() ? getJVSIO() : desktopInputState();
 }
 
 // The cabinet's switches: the left and right buttons (button 1 and 2: the
@@ -352,7 +353,7 @@ static uint32_t helm(void)
     unsigned int player = io->state.inputSwitch[PLAYER_1];
     double turn = desktopGamepadAxis(SDL_GAMEPAD_AXIS_LEFTX) / 32768.0;
 
-    if (getConfig()->inputMode == 2 && io->analogueMax > 0)
+    if (inputFromBoard() && io->analogueMax > 0)
         turn += io->state.analogueChannel[ANALOGUE_1] * 2.0 / io->analogueMax - 1;
     if (turn > -HELM_DEADZONE && turn < HELM_DEADZONE)
         turn = 0;
@@ -726,7 +727,7 @@ void igsIoInstall(const IgsGame *g)
 
     // With evdev input the pads are evdev's: the SDL gamepad, read as well,
     // would give each press and turn twice.
-    if (getConfig()->inputMode != 2)
+    if (!inputFromBoard())
         desktopGamepadEnable();
     detourFunction(g->plxDeviceFind, plxDeviceFind);
     detourFunction(g->plxDeviceOpen, plxDeviceOpen);
