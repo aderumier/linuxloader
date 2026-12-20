@@ -13,6 +13,7 @@
 #include "../hardware/lindbergh/jvs.h"
 #include "../input/evdevFfb.h"
 #include "../patching/flowControl.h"
+#include "../input/tcpInput.h"
 
 typedef struct
 {
@@ -86,7 +87,7 @@ static double clamp(double value, double low, double high)
 
 __attribute__((force_align_arg_pointer)) static int readInputs(Sd3Inputs *out)
 {
-    int evdev = getConfig()->inputMode == 2;
+    int evdev = inputFromBoard();
     JVSIO *io = evdev ? getJVSIO() : desktopKeyboardState();
     unsigned int player = io->state.inputSwitch[PLAYER_1];
     double turn = desktopGamepadAxis(SDL_GAMEPAD_AXIS_LEFTX) / 32768.0;

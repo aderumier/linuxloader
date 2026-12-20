@@ -32,6 +32,7 @@
 #include <windows.h>
 #endif
 #include <stdio.h>
+#include <math.h>
 #include <string.h>
 
 #include <SDL3/SDL_gamepad.h>
@@ -44,6 +45,7 @@
 #include "../hardware/lindbergh/jvs.h"
 #include "../input/trackball.h"
 #include "../log/log.h"
+#include "../input/tcpInput.h"
 
 #define MAX_BOARD_SWITCHES 32
 #define MAX_GUNS 2
@@ -572,6 +574,29 @@ static void updateTrackball(void)
     trackballTake(&dx, &dy);
     dx += (int)stickCounts(SDL_GAMEPAD_AXIS_LEFTX, &rest[0]);
     dy += (int)stickCounts(SDL_GAMEPAD_AXIS_LEFTY, &rest[1]);
+    // TCP input: the mouse is the launcher's pointer on player 1's rx / ry
+    // (the profile's gun table, the position wrapping at the screen's edges):
+    // its moves, a count per pixel of its 1920x1080 screen
+    if (tcpInputEnabled())
+    {
+        static int16_t lastX, lastY;
+        static int known;
+        static double mouseRest[2];
+        int16_t x = (int16_t)tcpInputAxis(0, TCP_RX), y = (int16_t)tcpInputAxis(0, TCP_RY);
+        if (known)
+        {
+            mouseRest[0] += (int16_t)(x - lastX) * 1920.0 / 65536.0;
+            mouseRest[1] += (int16_t)(y - lastY) * 1080.0 / 65536.0;
+            int mx = (int)mouseRest[0], my = (int)mouseRest[1];
+            mouseRest[0] -= mx;
+            mouseRest[1] -= my;
+            dx += mx;
+            dy += my;
+        }
+        lastX = x;
+        lastY = y;
+        known = 1;
+    }
     boardSwitches[jammaGame->jammaTrackballX] += (uint32_t)dx;
     boardSwitches[jammaGame->jammaTrackballY] += (uint32_t)dy;
 }
@@ -599,6 +624,11 @@ int rtJammaPosition(JVSIO *io, int xChannel, int yChannel, float *x, float *y)
         *y = py;
         return 1;
     }
+#endif
+#ifdef _WIN32
+    // A TCP gun aims at the screen: the window's point first.
+    if (io != &desktop && !desktopScreenToWindow(&px, &py))
+        return 0;
 #endif
     // The desktop pointer aims at the window; the evdev guns at the light
     // gun border, around the picture when the frame scaling puts it there.
@@ -670,7 +700,10 @@ static void updateGun(int g, JVSIO *io)
                 gunPositionSize(&width, &height);
             pos.x = (int)(x * width);
             pos.y = (int)(y * height);
-            if (gunCalibration[g].mode == GUN_CALIBRATED_MODE)
+            // The game's saved calibration, for the guns that need one: not
+            // the desktop's (the mouse, Raw Input guns) nor the launcher's
+            // (TCP input), whose aim is already the screen's point.
+            if (gunCalibration[g].mode == GUN_CALIBRATED_MODE && io != &desktop && !tcpInputEnabled())
             {
                 pos.x = (int)(gunCalibration[g].scale[0] * pos.x + gunCalibration[g].offset[0]);
                 pos.y = (int)(gunCalibration[g].scale[1] * pos.y + gunCalibration[g].offset[1]);
@@ -703,6 +736,22 @@ static void updateGun(int g, JVSIO *io)
     else if (!fire && gunHeld[g])
         gunRelease(gun);
     gunHeld[g] = fire;
+}
+
+// A JAMMA gun's aim as the game takes it (0..1 of the picture, from its
+// top left), for its crosshair: 0 off the screen.
+int rtJammaGunOnScreen(int gun, float *x, float *y)
+{
+    // Not before the gun leaves the middle: a player without one rests there.
+    static int moved[MAX_GUNS];
+    if (!jammaGame || gun < 0 || gun >= jammaGame->jammaGunCount || gun >= MAX_GUNS || !aimValid[gun])
+        return 0;
+    moved[gun] |= fabs(aimX[gun] - 0.5) > 0.01 || fabs(aimY[gun] - 0.5) > 0.01;
+    if (!moved[gun])
+        return 0;
+    *x = (float)aimX[gun];
+    *y = (float)aimY[gun];
+    return 1;
 }
 
 // The IR gun manager's count of a gun's trigger pulls.
@@ -825,7 +874,7 @@ void rtInstallJamma(const RtGame *game)
     if (!game->jammaPollSymbol)
         return;
     jammaGame = game;
-    evdevInput = getConfig()->inputMode == 2;
+    evdevInput = inputFromBoard();
     if (game->jammaTrackballX)
         desktopGamepadEnable();
 #ifdef _WIN32

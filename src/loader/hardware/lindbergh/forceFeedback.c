@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "forceFeedback.h"
+#include "../../input/tcpInput.h"
 #include "../../input/sdlInput.h"
 #include "../../log/log.h"
 
@@ -83,6 +84,12 @@ void sdlFfbInit(void)
 
 void sdlFfbRumble(float left, float right, int duration_ms)
 {
+    // TCP input: a vibration on the launcher's side, stopped after its time
+    if (tcpInputEnabled())
+    {
+        tcpInputRumble(left > right ? left : right, duration_ms);
+        return;
+    }
     if (!sdlJoysticks.haptics[0])
         return;
     SDL_HapticEffect effect;
