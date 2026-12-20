@@ -44,6 +44,9 @@
 #include "../common/importHook.h"
 #include "../patching/flowControl.h"
 
+// (the game's directory is the working one)
+#define WEDO_REGISTRATION "online/wedo/registration"
+
 static uint32_t *payload;
 static int trace;
 
@@ -169,6 +172,40 @@ __attribute__((force_align_arg_pointer)) static void wedoCardWrite(unsigned long
         payload[11] = systemStatus;
         if (trace)
             printf("IGS WEDO: system status %u\n", systemStatus);
+    }
+    else if (payload[0] == 0x12)
+    {
+        // the network registration (igs036_iNetRegCommunication 0x0807e540:
+        // word 1 the operation, 1 read, 2 written; word 3 its length, 0x50):
+        // u32 store id (0: none, the game registers), keycpu[16], keymac[6],
+        // u16 net version, u16 program version. Kept beside the loader's
+        // server's files (igsOnline.h): a new server, a new registration.
+        size_t n = payload[3] < 0x80 ? payload[3] : 0x80;
+        if (payload[1] == 1)
+        {
+            FILE *f = fopen(WEDO_REGISTRATION, "rb");
+            memset(data, 0, n);
+            if (f)
+            {
+                if (fread(data, 1, n, f) != n)
+                    memset(data, 0, n);
+                fclose(f);
+            }
+        }
+        else if (payload[1] == 2)
+        {
+            mkdir("online", 0755);
+            mkdir("online/wedo", 0755);
+            FILE *f = fopen(WEDO_REGISTRATION, "wb");
+            if (f)
+            {
+                fwrite(data, 1, n, f);
+                fclose(f);
+            }
+        }
+        if (trace)
+            printf("IGS WEDO: registration %s, store %u\n", payload[1] == 1 ? "read" : "written",
+                   data[0] | data[1] << 8 | data[2] << 16 | (uint32_t)data[3] << 24);
     }
     else if (payload[0] == 1)
     {
