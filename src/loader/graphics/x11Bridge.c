@@ -2046,26 +2046,26 @@ static bool sendsMapEvents(void)
     return mapEventsSent < MAP_EVENT_COUNT;
 }
 
+// (TCP input: the X server's input taken out, input/tcpInputFilter.c)
+int tcpFilterXPending(Display *display);
+int tcpFilterXNextEvent(Display *display, XEvent *event);
+int tcpFilterXIfEvent(Display *display, XEvent *event, Bool (*predicate)(Display *, XEvent *, XPointer), XPointer arg);
+
 int XPending(Display *display)
 {
     if (ownXWindow())
-    {
-        int (*_XPending)(Display *) = dlsym(RTLD_NEXT, "XPending");
-        return _XPending(display);
-    }
+        return tcpFilterXPending(display);
     return sendsMapEvents() ? MAP_EVENT_COUNT - mapEventsSent : 0;
 }
 
 int XNextEvent(Display *display, XEvent *event)
 {
-    int (*_XNextEvent)(Display *, XEvent *) = dlsym(RTLD_NEXT, "XNextEvent");
-
     if (!ownXWindow() && sendsMapEvents())
     {
         mapEvent(display, mapEventTypes[mapEventsSent++], event);
         return 0;
     }
-    return _XNextEvent(display, event);
+    return tcpFilterXNextEvent(display, event);
 }
 
 // Games waiting for an event of their window after mapping it (Puck Off:
@@ -2074,9 +2074,6 @@ int XNextEvent(Display *display, XEvent *event)
 // a window just mapped would: the first one their predicate takes.
 int XIfEvent(Display *display, XEvent *event, Bool (*predicate)(Display *, XEvent *, XPointer), XPointer arg)
 {
-    int (*_XIfEvent)(Display *, XEvent *, Bool (*)(Display *, XEvent *, XPointer), XPointer) =
-        dlsym(RTLD_NEXT, "XIfEvent");
-
     if (!ownXWindow())
     {
         for (int i = 0; i < MAP_EVENT_COUNT; i++)
@@ -2087,7 +2084,7 @@ int XIfEvent(Display *display, XEvent *event, Bool (*predicate)(Display *, XEven
         }
         log_warn("XIfEvent: the game waits for an event the loader's window does not send");
     }
-    return _XIfEvent(display, event, predicate, arg);
+    return tcpFilterXIfEvent(display, event, predicate, arg);
 }
 
 int XGrabPointer(Display *display, Window grab_window, Bool owner_events, unsigned int event_mask, int pointer_mode, int keyboard_mode,

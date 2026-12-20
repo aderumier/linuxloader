@@ -55,6 +55,7 @@
 #include "../hardware/lindbergh/jvs.h"
 #include "../log/log.h"
 #include "../mainShared.h"
+#include "../input/tcpInput.h"
 
 // The driver's ioctls the game uses.
 #define IOB_GET_OVERFLOW 0x8004d101
@@ -105,7 +106,7 @@ static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 
 static JVSIO *inputState(void)
 {
-    return getConfig()->inputMode == 2 ? getJVSIO() : desktopInputState();
+    return inputFromBoard() ? getJVSIO() : desktopInputState();
 }
 
 // The version blocks the driver and the board answer (34 bytes): a name, a

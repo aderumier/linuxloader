@@ -1,3 +1,14 @@
+// TCP input (tcpInput.c): the effects go to the launcher, which plays them
+// on the players' devices; none is opened here. (Weak on Linux: the 64-bit
+// loader's library has no TCP input yet.)
+#include "tcpInput.h"
+#ifdef __linux__
+int tcpInputEnabled(void) __attribute__((weak));
+#define TCP_FFB (tcpInputEnabled && tcpInputEnabled())
+#else
+#define TCP_FFB tcpInputEnabled()
+#endif
+
 #ifdef __linux__
 // Force feedback on one evdev device (see evdevFfb.h).
 
@@ -105,12 +116,16 @@ static int ffbOpenPath(const char *path)
 
 int evdevFfbOpenPath(const char *who, const char *path)
 {
+    if (TCP_FFB)
+        return 1;
     ffbWho = who;
     return ffbFd >= 0 || ffbOpenPath(path);
 }
 
 int evdevFfbWheel(void)
 {
+    if (TCP_FFB)
+        return 1;
     return ffbFd >= 0 && ffbConstant;
 }
 
@@ -140,6 +155,12 @@ static float clamp(float v, float lo, float hi)
 
 void evdevFfbConstant(float force)
 {
+    if (TCP_FFB)
+    {
+        // positive pulls to the left here, to the right for the launcher
+        tcpInputOutput(0, TCP_FFB_CONSTANT, (int)(-force * 10000));
+        return;
+    }
     if (ffbFd < 0)
         return;
     int level = (int)lrintf(clamp(force, -1.0f, 1.0f) * 0x7fff);
@@ -173,6 +194,11 @@ static void condition(Effect *e, int level)
 
 void evdevFfbSpring(float strength)
 {
+    if (TCP_FFB)
+    {
+        tcpInputOutput(0, TCP_FFB_SPRING, (int)(strength * 10000));
+        return;
+    }
     if (ffbFd < 0 || !ffbConstant)
         return;
     int level = (int)lrintf(clamp(strength, 0.0f, 1.0f) * 0x7fff);
@@ -187,6 +213,11 @@ void evdevFfbSpring(float strength)
 
 void evdevFfbDamper(float strength)
 {
+    if (TCP_FFB)
+    {
+        tcpInputOutput(0, TCP_FFB_DAMPER, (int)(strength * 10000));
+        return;
+    }
     if (ffbFd < 0 || !(ffbHasDamper || ffbHasFriction))
         return;
     int level = (int)lrintf(clamp(strength, 0.0f, 1.0f) * 0x7fff);
@@ -197,6 +228,11 @@ void evdevFfbDamper(float strength)
 // A vibration: a sine on a wheel that has one, a pad's strong rumble motor.
 void evdevFfbVibration(float strength)
 {
+    if (TCP_FFB)
+    {
+        tcpInputOutput(0, TCP_FFB_VIBRATION, (int)(strength * 10000));
+        return;
+    }
     // A wheel without a sine may not rumble either (a failed upload closes it).
     if (ffbFd < 0 || (ffbConstant && !ffbHasSine))
         return;
@@ -243,6 +279,8 @@ static Uint64 lastUpdate, lastRun;
 
 int evdevFfbOpen(const char *who)
 {
+    if (TCP_FFB)
+        return 1;
     int count = 0;
     SDL_JoystickID *ids;
 
@@ -278,12 +316,16 @@ int evdevFfbOpen(const char *who)
 
 int evdevFfbOpenPath(const char *who, const char *path)
 {
+    if (TCP_FFB)
+        return 1;
     (void)path;
     return evdevFfbOpen(who);
 }
 
 int evdevFfbWheel(void)
 {
+    if (TCP_FFB)
+        return 1;
     return haptic != NULL;
 }
 
@@ -339,6 +381,12 @@ static void rumble(float force)
 
 void evdevFfbConstant(float force)
 {
+    if (TCP_FFB)
+    {
+        // positive pulls to the left here, to the right for the launcher
+        tcpInputOutput(0, TCP_FFB_CONSTANT, (int)(-force * 10000));
+        return;
+    }
     Uint64 now;
     int level;
 
@@ -389,11 +437,21 @@ void evdevFfbConstant(float force)
 
 void evdevFfbSpring(float strength)
 {
+    if (TCP_FFB)
+    {
+        tcpInputOutput(0, TCP_FFB_SPRING, (int)(strength * 10000));
+        return;
+    }
     (void)strength;
 }
 
 void evdevFfbDamper(float strength)
 {
+    if (TCP_FFB)
+    {
+        tcpInputOutput(0, TCP_FFB_DAMPER, (int)(strength * 10000));
+        return;
+    }
     (void)strength;
 }
 
@@ -401,6 +459,11 @@ void evdevFfbDamper(float strength)
 // caller's 0; a wheel has no sine here.
 void evdevFfbVibration(float strength)
 {
+    if (TCP_FFB)
+    {
+        tcpInputOutput(0, TCP_FFB_VIBRATION, (int)(strength * 10000));
+        return;
+    }
     SDL_Gamepad *pad;
     int level;
 

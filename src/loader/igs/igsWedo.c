@@ -43,6 +43,7 @@
 #include "../hardware/lindbergh/jvs.h"
 #include "../common/importHook.h"
 #include "../patching/flowControl.h"
+#include "../input/tcpInput.h"
 
 static uint32_t *payload;
 static int trace;
@@ -69,7 +70,7 @@ static uint32_t wedoSwitches(int *coins)
     static const unsigned long keypad[] = {0xffb3, 0xffb6, 0xffb9, 0xffaf, 0xffb2, 0xffb5, 0xffb8, 0xffb0,
                                            0xffb1, 0xffb4, 0xffb7, 0xffaa, 0x20};
     static int keysSet, lastCoins = -1;
-    int jvs = getConfig()->inputMode == 2;
+    int jvs = inputFromBoard();
     JVSIO *io = jvs ? getJVSIO() : desktopKeyboardState();
     uint32_t bits = 0;
 
@@ -78,7 +79,7 @@ static uint32_t wedoSwitches(int *coins)
         desktopKeyboardExtraKeys(keypad, sizeof(keypad) / sizeof(keypad[0]));
         keysSet = 1;
     }
-    unsigned extra = jvs ? 0 : desktopKeyboardExtra();
+    unsigned extra = jvs && !tcpInputEnabled() ? 0 : desktopKeyboardExtra();
     for (int i = 0; i < 12; i++)
         if (extra & (1u << i))
             bits |= 1u << (7 + i);

@@ -3,6 +3,7 @@
 #include <SDL3/SDL.h>
 
 #include "trackball.h"
+#include "tcpInput.h"
 
 static int motionX, motionY;
 static unsigned int buttons;
@@ -42,6 +43,9 @@ void trackballRequestCapture(void)
 
 void trackballApplyCapture(void *sdlWindow)
 {
+    // TCP input: the mouse is not the game's, never captured
+    if (tcpInputEnabled())
+        return;
     if (!sdlWindow || captureApplied || !__atomic_load_n(&captureRequested, __ATOMIC_RELAXED))
         return;
     captureApplied = SDL_SetWindowRelativeMouseMode((SDL_Window *)sdlWindow, true);

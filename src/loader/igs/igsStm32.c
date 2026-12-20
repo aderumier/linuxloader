@@ -13,6 +13,7 @@
 #include "../config/config.h"
 #include "../hardware/lindbergh/jvs.h"
 #include "../log/log.h"
+#include "../input/tcpInput.h"
 
 void igsStm32Init(IgsStm32 *s, const char *name, int trace)
 {
@@ -622,7 +623,7 @@ static void vibraphoneSample(IgsStm32 *s)
                                    SDL_GAMEPAD_BUTTON_WEST,          SDL_GAMEPAD_BUTTON_SOUTH,
                                    SDL_GAMEPAD_BUTTON_EAST};
     static int keysSet, barHeld[7], lastCoins = -1, coins;
-    int jvs = getConfig()->inputMode == 2;
+    int jvs = inputFromBoard();
     JVSIO *io = jvs ? getJVSIO() : desktopKeyboardState();
     uint32_t bits = 0;
 
@@ -631,7 +632,7 @@ static void vibraphoneSample(IgsStm32 *s)
         desktopKeyboardExtraKeys(keys, sizeof(keys) / sizeof(keys[0]));
         keysSet = 1;
     }
-    unsigned bars = jvs ? 0 : desktopKeyboardExtra() & 0x7f, player = io->state.inputSwitch[PLAYER_1];
+    unsigned bars = jvs && !tcpInputEnabled() ? 0 : desktopKeyboardExtra() & 0x7f, player = io->state.inputSwitch[PLAYER_1];
     for (int i = 0; i < 7; i++)
         if (desktopPlayerGamepadButton(0, padBars[i]))
             bars |= 1u << i;
@@ -808,7 +809,7 @@ static void fishSample(IgsStm32 *s)
 {
     static const unsigned long keys[] = {0x6a, 0x6c, 0x6b, 0x68, 0x37, 0xffb4, 0xffb6, 0xffb5, 0xffb0, 0x38};
     static int keysSet;
-    int jvs = getConfig()->inputMode == 2;
+    int jvs = inputFromBoard();
     JVSIO *io = jvs ? getJVSIO() : desktopKeyboardState();
     struct timespec ts;
     double now;
@@ -818,7 +819,7 @@ static void fishSample(IgsStm32 *s)
         desktopKeyboardExtraKeys(keys, sizeof(keys) / sizeof(keys[0]));
         keysSet = 1;
     }
-    unsigned extra = jvs ? 0 : desktopKeyboardExtra();
+    unsigned extra = jvs && !tcpInputEnabled() ? 0 : desktopKeyboardExtra();
     clock_gettime(CLOCK_MONOTONIC, &ts);
     now = ts.tv_sec + ts.tv_nsec / 1e9;
     memset(s->inputs, 0, sizeof(s->inputs));
@@ -912,7 +913,7 @@ static void muziboxSample(IgsStm32 *s)
 {
     static const unsigned long keys[] = {'a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', ';', 0xff0d /* Return */};
     static int keysSet;
-    JVSIO *io = getConfig()->inputMode == 2 ? getJVSIO() : desktopKeyboardState();
+    JVSIO *io = inputFromBoard() ? getJVSIO() : desktopKeyboardState();
     unsigned player = io->state.inputSwitch[PLAYER_1], system = io->state.inputSwitch[SYSTEM], piano = 0;
     struct timespec ts;
     double now;
@@ -928,7 +929,7 @@ static void muziboxSample(IgsStm32 *s)
     // the JVS buttons 1..10 (evdev's PLAYER_1_BUTTON_n) the keys too
     static const unsigned jvsPiano[10] = {BUTTON_1, BUTTON_2, BUTTON_3, BUTTON_4, BUTTON_5,
                                           BUTTON_6, BUTTON_7, BUTTON_8, BUTTON_9, BUTTON_10};
-    if (getConfig()->inputMode == 2)
+    if (inputFromBoard())
         for (int i = 0; i < 10; i++)
             if (player & jvsPiano[i])
                 piano |= 1u << i;
@@ -985,7 +986,7 @@ static void pm3Sample(IgsStm32 *s)
     static int keysSet;
     static double drumUntil[12];
     static int drumHeld[12];
-    int jvs = getConfig()->inputMode == 2;
+    int jvs = inputFromBoard();
     JVSIO *io = jvs ? getJVSIO() : desktopKeyboardState();
     struct timespec ts;
     double now;
@@ -997,7 +998,7 @@ static void pm3Sample(IgsStm32 *s)
         desktopKeyboardExtraKeys(keys, sizeof(keys) / sizeof(keys[0]));
         keysSet = 1;
     }
-    unsigned extra = jvs ? 0 : desktopKeyboardExtra();
+    unsigned extra = jvs && !tcpInputEnabled() ? 0 : desktopKeyboardExtra();
     drums = extra & 0xfff;
     // the keypad's digits (keypad 0..9 at 12..21), * and #
     static const int keypadKey[12] = {13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 12, 23};
@@ -1078,7 +1079,7 @@ void igsPm2008Sample(uint32_t switches[2])
     static const unsigned long keys[] = {'w', 'e', 'a', 's', 'd', 'f', 'n', 'm', 'h', 'j', 'k', 'l', 0xff0d};
     static int keysSet, lastCoins = -1;
     static double coinUntil;
-    int jvs = getConfig()->inputMode == 2;
+    int jvs = inputFromBoard();
     JVSIO *io = jvs ? getJVSIO() : desktopKeyboardState();
     struct timespec ts;
     uint32_t bits = 0;
@@ -1089,7 +1090,7 @@ void igsPm2008Sample(uint32_t switches[2])
         desktopKeyboardExtraKeys(keys, sizeof(keys) / sizeof(keys[0]));
         keysSet = 1;
     }
-    unsigned extra = jvs ? 0 : desktopKeyboardExtra();
+    unsigned extra = jvs && !tcpInputEnabled() ? 0 : desktopKeyboardExtra();
     drums = extra & 0xfff;
     static const unsigned jvsDrums[6] = {BUTTON_1, BUTTON_2, BUTTON_3, BUTTON_4, BUTTON_5, BUTTON_6};
     for (int p = 0; p < 2; p++)
@@ -1175,7 +1176,7 @@ void igsRf5Sample(uint32_t switches[2])
     static const unsigned jvsKit[7] = {BUTTON_1, BUTTON_2, BUTTON_3, BUTTON_4, BUTTON_5, BUTTON_6, BUTTON_7};
     static int keysSet, lastCoins = -1;
     static double coinUntil;
-    int jvs = getConfig()->inputMode == 2;
+    int jvs = inputFromBoard();
     JVSIO *io = jvs ? getJVSIO() : desktopKeyboardState();
     struct timespec ts;
     uint32_t bits = 0;
@@ -1185,7 +1186,7 @@ void igsRf5Sample(uint32_t switches[2])
         desktopKeyboardExtraKeys(keys, sizeof(keys) / sizeof(keys[0]) - 1);
         keysSet = 1;
     }
-    unsigned kit = jvs ? 0 : desktopKeyboardExtra();
+    unsigned kit = jvs && !tcpInputEnabled() ? 0 : desktopKeyboardExtra();
     for (int p = 0; p < 2; p++)
     {
         unsigned player = io->state.inputSwitch[p ? PLAYER_2 : PLAYER_1];
@@ -1268,7 +1269,7 @@ static void opSample(IgsStm32 *s)
         {SDL_GAMEPAD_BUTTON_LEFT_STICK, OP_CANCEL},    {SDL_GAMEPAD_BUTTON_RIGHT_STICK, OP_COIN_OUT},
     };
     static int keysSet;
-    int jvs = getConfig()->inputMode == 2;
+    int jvs = inputFromBoard();
     JVSIO *io = jvs ? getJVSIO() : desktopKeyboardState();
 
     if (!keysSet)
@@ -1309,7 +1310,7 @@ static void robotsSample(IgsStm32 *s)
     // the card binder's keys: Tab, Return, Backspace
     static const unsigned long keys[] = {0xff09, 0xff0d, 0xff08};
     static int keysSet;
-    JVSIO *io = getConfig()->inputMode == 2 ? getJVSIO() : desktopKeyboardState();
+    JVSIO *io = inputFromBoard() ? getJVSIO() : desktopKeyboardState();
     uint32_t bits = 0;
 
     if (!keysSet)
@@ -1396,7 +1397,7 @@ static void crazyShootSample(IgsStm32 *s)
     static const unsigned long keys[] = {'a', 's', 'd', 'j', 'k', 'l', '7', 0xffbf /* F2 */, 0xffc0 /* F3 */};
     static const int shoot[3][3] = {{4, 5, 28}, {12, 13, 29}, {20, 21, 59}};
     static int keysSet, padCoin[3];
-    JVSIO *io = getConfig()->inputMode == 2 ? getJVSIO() : desktopKeyboardState();
+    JVSIO *io = inputFromBoard() ? getJVSIO() : desktopKeyboardState();
     unsigned extra = 0, player = io->state.inputSwitch[PLAYER_1];
     uint8_t bits[10] = {0};
     struct timespec ts;
@@ -1414,7 +1415,7 @@ static void crazyShootSample(IgsStm32 *s)
     // shoot straight at their aims (AimGroup's [Left] [Center] [Right]), at
     // these fractions of the picture's width.
     static const float aimX[9] = {0.120f, 0.205f, 0.292f, 0.414f, 0.499f, 0.585f, 0.706f, 0.792f, 0.877f};
-    int evdev = getConfig()->inputMode == 2;
+    int evdev = inputFromBoard();
     int mouse = !evdev && (desktopPointerButtons() & DESKTOP_POINTER_LEFT);
     for (int g = 0; g < 3; g++)
     {
@@ -1501,7 +1502,7 @@ static void pandaSample(IgsStm32 *s)
 {
     static const unsigned long keys[] = {'a', 's', 'd', 'f', 'h', 'j', 'k', 'l', 0xff0d};
     static int keysSet;
-    int jvs = getConfig()->inputMode == 2;
+    int jvs = inputFromBoard();
     JVSIO *io = jvs ? getJVSIO() : desktopKeyboardState();
     struct timespec ts;
     uint32_t bits = 0;
@@ -1511,7 +1512,7 @@ static void pandaSample(IgsStm32 *s)
         desktopKeyboardExtraKeys(keys, sizeof(keys) / sizeof(keys[0]));
         keysSet = 1;
     }
-    unsigned extra = jvs ? 0 : desktopKeyboardExtra();
+    unsigned extra = jvs && !tcpInputEnabled() ? 0 : desktopKeyboardExtra();
     bits |= extra & 0xff;
     if (extra & (1u << 8))
         bits |= 1u << 1;
@@ -1672,12 +1673,12 @@ void igsStm32Sample(IgsStm32 *s)
         fishSample(s);
         return;
     }
-    JVSIO *io = getConfig()->inputMode == 2 ? getJVSIO() : desktopKeyboardState();
+    JVSIO *io = inputFromBoard() ? getJVSIO() : desktopKeyboardState();
     unsigned player = io->state.inputSwitch[PLAYER_1], switches = 0;
     double lean = desktopGamepadAxis(SDL_GAMEPAD_AXIS_LEFTX) / 32768.0;
     double gas = desktopGamepadAxis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) / 32767.0;
     double brake = desktopGamepadAxis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER) / 32767.0;
-    if (getConfig()->inputMode == 2 && io->analogueMax > 0)
+    if (inputFromBoard() && io->analogueMax > 0)
     {
         lean = io->state.analogueChannel[ANALOGUE_1] * 2.0 / io->analogueMax - 1;
         gas = io->state.analogueChannel[ANALOGUE_2] / (double)io->analogueMax;
