@@ -2505,6 +2505,108 @@ void saveGuidsToIni()
     gPlayerGUIDsDirty = false;
 }
 
+// --- TCP input (input/tcpInput.c, INPUT_MODE = 3) ---
+
+LogicalAction actionByName(const char *name)
+{
+    for (int i = 0; i < NUM_ACTION_NAMES; i++)
+        if (!strcmp(gActionNameMap[i].name, name))
+            return gActionNameMap[i].action;
+    return LA_INVALID;
+}
+
+// The JVS inputs the actions of every game type stand for, for the actions
+// this game type leaves unmapped (a Raw Thrills gun game's joystick: its
+// operator menu): the desktop keyboard's switches.
+static void mapUnmappedActions(void)
+{
+    static const struct
+    {
+        LogicalAction action;
+        JVSActionMapping map;
+    } natural[] = {
+        {LA_Up, {JVS_CALL_SWITCH, BUTTON_UP}},          {LA_Down, {JVS_CALL_SWITCH, BUTTON_DOWN}},
+        {LA_Left, {JVS_CALL_SWITCH, BUTTON_LEFT}},      {LA_Right, {JVS_CALL_SWITCH, BUTTON_RIGHT}},
+        {LA_Button1, {JVS_CALL_SWITCH, BUTTON_1}},      {LA_Button2, {JVS_CALL_SWITCH, BUTTON_2}},
+        {LA_Button3, {JVS_CALL_SWITCH, BUTTON_3}},      {LA_Button4, {JVS_CALL_SWITCH, BUTTON_4}},
+        {LA_Button5, {JVS_CALL_SWITCH, BUTTON_5}},      {LA_Button6, {JVS_CALL_SWITCH, BUTTON_6}},
+        {LA_Button7, {JVS_CALL_SWITCH, BUTTON_7}},      {LA_Button8, {JVS_CALL_SWITCH, BUTTON_8}},
+        {LA_Button9, {JVS_CALL_SWITCH, BUTTON_9}},      {LA_Button10, {JVS_CALL_SWITCH, BUTTON_10}},
+    };
+    for (size_t i = 0; i < sizeof(natural) / sizeof(natural[0]); i++)
+    {
+        int mapped = 0;
+        for (int q = PLAYER_1; q <= MAX_PLAYERS; q++)
+            mapped |= gJvsMap[q][natural[i].action].call_type != JVS_CALL_NONE;
+        for (int p = PLAYER_1; p <= MAX_PLAYERS && !mapped; p++)
+            gJvsMap[p][natural[i].action] = natural[i].map;
+    }
+}
+
+int initSdlInputMappings(void)
+{
+    gameType = getConfig()->gameType;
+    jvsAnalogueMaxValue = (1 << getJVSIO()->capabilities.analogueInBits) - 1;
+    jvsAnalogueCenterValue = jvsAnalogueMaxValue / 2;
+
+    // As initSdlInput(), without its devices.
+    if (gGrp == GROUP_HOD4 || gGrp == GROUP_HOD4_TEST)
+    {
+        setAnalogue(ANALOGUE_5, jvsAnalogueCenterValue);
+        setAnalogue(ANALOGUE_6, jvsAnalogueCenterValue);
+        setAnalogue(ANALOGUE_7, jvsAnalogueCenterValue);
+        setAnalogue(ANALOGUE_8, jvsAnalogueCenterValue);
+    }
+    else if (gId == HARLEY_DAVIDSON_SBRG)
+        setAnalogue(ANALOGUE_2, jvsAnalogueCenterValue);
+    else if (gameType == DRIVING)
+    {
+        setAnalogue(ANALOGUE_1, jvsAnalogueCenterValue);
+        setAnalogue(ANALOGUE_5, jvsAnalogueCenterValue);
+    }
+    initJvsMappings();
+    initActionProperties();
+    remapPerGame();
+    mapUnmappedActions();
+    for (int p = 0; p < MAX_ENTITIES; p++)
+        for (int i = 0; i < NUM_LOGICAL_ACTIONS; i++)
+            if (gActionProperties[p][i].isCentering)
+            {
+                gActionStates[p][i].analogValue = 0.5f;
+                if (gJvsMap[p][i].call_type == JVS_CALL_ANALOGUE)
+                    setAnalogue(gJvsMap[p][i].jvsInput, jvsAnalogueCenterValue);
+            }
+    return 0;
+}
+
+// A touch of the cabinet's touchscreen (MJ4, Answer x Answer, VF5's
+// terminal, Primeval Hunt's), as the mouse button's: x, y on the window
+// from 0 to 1, down 0 when the finger is lifted.
+void sdlInputTouch(int down, float x, float y)
+{
+    SDL_Event e;
+    int w = drawableW > 0 ? drawableW : gWidth, h = drawableH > 0 ? drawableH : gHeight;
+
+    memset(&e, 0, sizeof(e));
+    e.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+    e.button.button = SDL_BUTTON_LEFT;
+    e.button.down = down;
+    e.button.x = x * w;
+    e.button.y = y * h;
+    if (gId == PRIMEVAL_HUNT_SBPP && getConfig()->emulateTouchscreen)
+    {
+        float tX = 0.0f, tY = 0.0f;
+        int tx, ty;
+        blitWindowToRender(e.button.x, e.button.y, &tX, &tY);
+        if (phIsInsideTouchScreen(tX, tY, &tx, &ty))
+            phTouchClick(tx, ty, e.type);
+        return;
+    }
+    if ((gameType == MAHJONG && getConfig()->emulateTouchscreen) ||
+        (gGrp == GROUP_VF5 && getConfig()->vf5CabinetMode == TERMINAL))
+        handleEloTouch(&e, w, h);
+}
+
 #endif
 
 bool needsPlayer(LogicalAction action, const char *name)

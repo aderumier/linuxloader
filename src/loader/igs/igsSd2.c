@@ -19,6 +19,7 @@
 #include "../input/evdevFfb.h"
 #include "../log/log.h"
 #include "../patching/flowControl.h"
+#include "../input/tcpInput.h"
 
 #define EXT_SIZE 0x1000000
 #define SHARED_SIZE 0x20000
@@ -231,14 +232,14 @@ static void sampleInputs(void)
 {
     static int lastCoins = -1;
     static uint64_t coinUntil;
-    JVSIO *io = getConfig()->inputMode == 2 ? getJVSIO() : desktopKeyboardState();
+    JVSIO *io = inputFromBoard() ? getJVSIO() : desktopKeyboardState();
     unsigned player = io->state.inputSwitch[PLAYER_1];
     uint64_t switches = 0;
     double turn = desktopGamepadAxis(SDL_GAMEPAD_AXIS_LEFTX) / 32768.0;
     double gas = desktopGamepadAxis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) / 32767.0;
     double brake = desktopGamepadAxis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER) / 32767.0;
     uint64_t now = sd2Now();
-    if (getConfig()->inputMode == 2 && io->analogueMax > 0)
+    if (inputFromBoard() && io->analogueMax > 0)
     {
         turn = io->state.analogueChannel[ANALOGUE_1] * 2.0 / io->analogueMax - 1;
         gas = io->state.analogueChannel[ANALOGUE_2] / (double)io->analogueMax;
@@ -451,6 +452,6 @@ void igsSd2Install(const IgsGame *game, const char *dir)
     detourFunction(0x083387f0, plxRead);
     detourFunction(0x0811012a, doorbell);
     detourFunction(0x0811013c, commandRead);
-    if (getConfig()->inputMode != 2)
+    if (!inputFromBoard())
         desktopGamepadEnable();
 }
