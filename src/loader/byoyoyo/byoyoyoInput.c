@@ -39,6 +39,7 @@
 #include "../config/config.h"
 #include "../hardware/lindbergh/jvs.h"
 #include "../log/log.h"
+#include "../input/tcpInput.h"
 
 #define POLL_US 5000
 #define COIN_MS 150
@@ -189,7 +190,7 @@ static void *inputThread(void *arg)
     KeySym syms[KEY_COUNT];
     KeyCode codes[KEY_COUNT] = {0};
     unsigned int states[KEY_COUNT] = {0};
-    int evdev = getConfig()->inputMode == 2;
+    int evdev = inputFromBoard();
     Display *display;
 
     (void)arg;
@@ -274,7 +275,7 @@ void byoyoyoInputInstall(void)
     // queue too (the one display: no events of the game's read here).
     x11KeyEventsEnable();
 #endif
-    if (getConfig()->inputMode != 2)
+    if (!inputFromBoard())
         desktopGamepadEnableTwoPlayers();
     if (pthread_create(&thread, NULL, inputThread, NULL) == 0)
         pthread_detach(thread);

@@ -80,6 +80,7 @@
 #include "../log/log.h"
 #include "../patching/flowControl.h"
 #include "../../minhook/include/MinHook.h"
+#include "../input/tcpInput.h"
 
 #define A27_CLOCK 22000000
 #define A27_TIMER_DIVISOR 4263
@@ -298,7 +299,7 @@ static uint8_t ezSwitches(A27 *b)
 {
     static int lastCoins = -1;
     static uint64_t coinUntil;
-    JVSIO *io = getConfig()->inputMode == 2 ? getJVSIO() : desktopKeyboardState();
+    JVSIO *io = inputFromBoard() ? getJVSIO() : desktopKeyboardState();
     int coins = io->state.coinCount[0] + io->state.coinCount[1];
     uint8_t sw = 0;
 
@@ -331,7 +332,7 @@ static uint8_t ezSwitches(A27 *b)
 void igsA27Iq2008Inputs(uint32_t *mask, int *coins)
 {
     static int lastCoins = -1;
-    JVSIO *io = getConfig()->inputMode == 2 ? getJVSIO() : desktopKeyboardState();
+    JVSIO *io = inputFromBoard() ? getJVSIO() : desktopKeyboardState();
     int now = io->state.coinCount[0] + io->state.coinCount[1];
     uint32_t p1 = io->state.inputSwitch[PLAYER_1], sw = 0;
 
@@ -1354,7 +1355,7 @@ __attribute__((force_align_arg_pointer)) static off_t pccardLseek(int fd, off_t 
 
 static JVSIO *inputState(void)
 {
-    return getConfig()->inputMode == 2 ? getJVSIO() : desktopInputState();
+    return inputFromBoard() ? getJVSIO() : desktopInputState();
 }
 
 // IGS_A27_COINS=seconds:seat[,...] (debugging): a coin at that time.
@@ -1391,7 +1392,7 @@ static void controls(A27 *b)
     static int seenCoins[2] = {-1, -1}, pendingCoins[2];
     static uint64_t coinUntil[2];
     JVSIO *io = inputState();
-    int evdev = getConfig()->inputMode == 2 && io->analogueMax > 0;
+    int evdev = inputFromBoard() && io->analogueMax > 0;
 
     b->switches[0] = b->switches[1] = 0;
     if (io->state.inputSwitch[SYSTEM] & BUTTON_TEST)
@@ -2033,7 +2034,7 @@ __attribute__((force_align_arg_pointer)) static int songList(uint8_t *list, int 
 void igsA27Install(const IgsGame *game, const char *gameDir)
 {
     // With evdev input the pads are evdev's (read twice otherwise).
-    if (getConfig()->inputMode != 2)
+    if (!inputFromBoard())
     {
         desktopGamepadEnableTwoPlayers();
         desktopKeyboardEnableTwoPlayers();

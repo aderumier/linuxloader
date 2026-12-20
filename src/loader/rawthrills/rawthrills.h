@@ -96,6 +96,7 @@ int rtDondPortIo(int in, uint16_t port, uint32_t *eax);
 // A gun's position from the loader's input (evdev or the desktop pointer),
 // 0..1 from the picture's top left: 0 when it is off the screen.
 int rtGunOnScreen(int gun, float *x, float *y);
+int rtJammaGunOnScreen(int gun, float *x, float *y);
 void rtGlutSwapBuffers(void);
 void rtSdlGlSwapWindow(void (*real)(void *), void *window);
 void rtGlxSwapBuffers(void *display, unsigned long drawable);

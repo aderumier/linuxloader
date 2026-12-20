@@ -39,6 +39,7 @@
 #if defined(__linux__)
 #include "input/evdevInput.h"
 #endif
+#include "input/tcpInput.h"
 
 uint32_t gId = 0;
 int gGrp = -1;
@@ -108,6 +109,7 @@ void initMain(char *configPath, char *controlsPath)
         printf("  GAME:        %s\n", getGameName());
         printf("  GAME ID:     %s\n", getGameId());
         initJVS();
+        tcpInputStart(0);
         desktopStartQuitWatch();
         if (rtInit() != 0)
             exit(1);
@@ -124,6 +126,7 @@ void initMain(char *configPath, char *controlsPath)
         printf("  GAME:        %s\n", getGameName());
         printf("  GAME ID:     %s\n", getGameId());
         initJVS();
+        tcpInputStart(0);
         desktopStartQuitWatch();
         // The board's functions are detoured (MinHook), as the Lindbergh
         // path's hooks below are.
@@ -152,6 +155,7 @@ void initMain(char *configPath, char *controlsPath)
         printf("  GAME:        %s\n", getGameName());
         printf("  GAME ID:     %s\n", getGameId());
         initJVS();
+        tcpInputStart(0);
         desktopStartQuitWatch();
         preciseSleeps();
         if (MH_Initialize() != MH_OK || igsInit() != 0 || MH_EnableHook(MH_ALL_HOOKS) != MH_OK)
@@ -173,6 +177,7 @@ void initMain(char *configPath, char *controlsPath)
         printf("  GAME:        %s\n", getGameName());
         printf("  GAME ID:     %s\n", getGameId());
         initJVS();
+        tcpInputStart(0);
         desktopStartQuitWatch();
         preciseSleeps();
         if (MH_Initialize() != MH_OK || paokaiInit() != 0 || MH_EnableHook(MH_ALL_HOOKS) != MH_OK)
@@ -194,6 +199,7 @@ void initMain(char *configPath, char *controlsPath)
         printf("  GAME:        %s\n", getGameName());
         printf("  GAME ID:     %s\n", getGameId());
         initJVS();
+        tcpInputStart(0);
         desktopStartQuitWatch();
         preciseSleeps();
         if (gvrInit() != 0)
@@ -212,6 +218,7 @@ void initMain(char *configPath, char *controlsPath)
         printf("  GAME:        %s\n", getGameName());
         printf("  GAME ID:     %s\n", getGameId());
         initJVS();
+        tcpInputStart(0);
         desktopStartQuitWatch();
         preciseSleeps();
         if (MH_Initialize() != MH_OK || cecropiaInit() != 0 || MH_EnableHook(MH_ALL_HOOKS) != MH_OK)
@@ -233,6 +240,7 @@ void initMain(char *configPath, char *controlsPath)
         printf("  GAME:        %s\n", getGameName());
         printf("  GAME ID:     %s\n", getGameId());
         initJVS();
+        tcpInputStart(0);
         desktopStartQuitWatch();
         preciseSleeps();
         if (byoyoyoInit() != 0)
@@ -254,6 +262,7 @@ void initMain(char *configPath, char *controlsPath)
         printf("  GAME:        %s\n", getGameName());
         printf("  GAME ID:     %s\n", getGameId());
         initJVS();
+        tcpInputStart(0);
         desktopStartQuitWatch();
         preciseSleeps();
         if (MH_Initialize() != MH_OK || itechInit() != 0 || MH_EnableHook(MH_ALL_HOOKS) != MH_OK)
@@ -275,6 +284,7 @@ void initMain(char *configPath, char *controlsPath)
         printf("  GAME:        %s\n", getGameName());
         printf("  GAME ID:     %s\n", getGameId());
         initJVS();
+        tcpInputStart(0);
         if (namcoEs1Init() != 0)
             exit(1);
         printf("\n");
@@ -286,6 +296,7 @@ void initMain(char *configPath, char *controlsPath)
         printf("  GAME:        %s\n", getGameName());
         printf("  GAME ID:     %s\n", getGameId());
         initJVS();
+        tcpInputStart(0);
         if (namcoN2Init() != 0)
             exit(1);
         printf("\n");
@@ -313,6 +324,13 @@ void initMain(char *configPath, char *controlsPath)
                 if (controllers.controller[i].inUse)
                     printf("  CONTROLLER:  %s\n", controllers.controller[i].name);
         }
+        // TCP input: the launcher's sticks (the I/O hooks read them as the
+        // desktop keys)
+        if (tcpInputEnabled())
+        {
+            initJVS();
+            tcpInputStart(0);
+        }
         if (rtInit() != 0)
             exit(1);
         printf("\n");
@@ -328,6 +346,7 @@ void initMain(char *configPath, char *controlsPath)
         printf("  GAME:        %s\n", getGameName());
         printf("  GAME ID:     %s\n", getGameId());
         initJVS();
+        tcpInputStart(0);
         if (getConfig()->inputMode == 2)
         {
             if (initEvdevControllers(&controllers) != 0)
@@ -350,6 +369,7 @@ void initMain(char *configPath, char *controlsPath)
         printf("  GAME:        %s\n", getGameName());
         printf("  GAME ID:     %s\n", getGameId());
         initJVS();
+        tcpInputStart(0);
         if (getConfig()->inputMode == 2)
         {
             if (initEvdevControllers(&controllers) != 0)
@@ -373,6 +393,7 @@ void initMain(char *configPath, char *controlsPath)
         printf("  GAME:        %s\n", getGameName());
         printf("  GAME ID:     %s\n", getGameId());
         initJVS();
+        tcpInputStart(0);
         if (getConfig()->inputMode == 2)
         {
             if (initEvdevControllers(&controllers) != 0)
@@ -397,6 +418,7 @@ void initMain(char *configPath, char *controlsPath)
         printf("  GAME:        %s\n", getGameName());
         printf("  GAME ID:     %s\n", getGameId());
         initJVS();
+        tcpInputStart(0);
         if (getConfig()->inputMode == 2)
         {
             if (initEvdevControllers(&controllers) != 0)
@@ -427,6 +449,7 @@ void initMain(char *configPath, char *controlsPath)
         printf("  GAME:        %s\n", getGameName());
         printf("  GAME ID:     %s\n", getGameId());
         initJVS();
+        tcpInputStart(0);
         if (getConfig()->inputMode == 2)
         {
             if (initEvdevControllers(&controllers) != 0)
@@ -454,6 +477,7 @@ void initMain(char *configPath, char *controlsPath)
         printf("  GAME:        %s\n", getGameName());
         printf("  GAME ID:     %s\n", getGameId());
         initJVS();
+        tcpInputStart(0);
         if (getConfig()->inputMode == 2)
         {
             if (initEvdevControllers(&controllers) != 0)
@@ -481,6 +505,7 @@ void initMain(char *configPath, char *controlsPath)
         printf("  GAME:        %s\n", getGameName());
         printf("  GAME ID:     %s\n", getGameId());
         initJVS();
+        tcpInputStart(0);
         if (getConfig()->inputMode == 2)
         {
             if (initEvdevControllers(&controllers) != 0)
@@ -509,6 +534,7 @@ void initMain(char *configPath, char *controlsPath)
         printf("  GAME:        %s\n", getGameName());
         printf("  GAME ID:     %s\n", getGameId());
         initJVS();
+        tcpInputStart(0);
         if (getConfig()->inputMode == 2)
         {
             if (initEvdevControllers(&controllers) != 0)
@@ -537,6 +563,7 @@ void initMain(char *configPath, char *controlsPath)
         printf("  GAME:        %s\n", getGameName());
         printf("  GAME ID:     %s\n", getGameId());
         initJVS();
+        tcpInputStart(0);
         if (getConfig()->inputMode == 2)
         {
             if (initEvdevControllers(&controllers) != 0)
@@ -644,9 +671,10 @@ void initMain(char *configPath, char *controlsPath)
     }
     log_info("Card reader initialized");
 
-    if (initSdlInput(controlsPath) != 0)
+    // TCP input: the launcher's sticks on the JVS board, no device opened
+    if (tcpInputEnabled() ? tcpInputStart(1) != 0 : initSdlInput(controlsPath) != 0)
         exit(1);
-    log_info("SDL input initialized");
+    log_info("%s input initialized", tcpInputEnabled() ? "TCP" : "SDL");
 
 #if defined(__linux__)
     if (initEvdevControllers(&controllers) != 0)
