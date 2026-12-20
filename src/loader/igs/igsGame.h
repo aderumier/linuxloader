@@ -369,6 +369,12 @@ typedef struct
     // (system/CFVER read through the TDCR driver's /dev/tdcr, answered
     // with its plain text). 0: none.
     uint32_t wedoBoard[8];
+
+    // Its online service answered in the loader (igsOnline.h): IGS_ONLINE_*,
+    // the game's functions and data the server uses (onlineApi, its
+    // WEDO_* / PM3_* order).
+    int online;
+    const uint32_t *onlineApi;
     // Go Go Ball 2 DX: its A27 board (no firmware dumped) answered at the
     // game's mailbox (igsGgb.c), as We Dancing Online 2's: the card's
     // open (index: its handle), pcicard_vPciCardWrite and
