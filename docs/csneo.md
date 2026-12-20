@@ -7,6 +7,31 @@ the linuxloader generator's `csneo` kind starts `hlds_amd` directly (see
 layer on that path), and display bugs remain. The sections after this one are
 the October history.
 
+## The arcade launcher (2026-12-19)
+
+The Open Arcade PC loader's launcher runs it (profile `linuxloader/csneo.yaml`,
+its `linuxloader.command`): the dump's `csneo2/lib/ld-linux.so.2` with
+`--preload` of the launcher's `linuxloader/libcsneo_display.so` (built by
+CMake's `csneo_display` target), `../lib/libSDL-1.2.so.0`, `../shim/libCg*.so`
+(relative: ld.so splits the list on spaces too) and the system's GLU and
+OpenAL **by path** (`{lib:NAME}`): by name, `hlds_amd`'s RPATH finds
+`csneo2/lib`'s stub GLU first, no mipmaps are built and the first map change
+dies with `Cache_Alloc: decals/shot_all.tga is size 0`.
+
+- **TCP input.** With `TCP_PORT` the shim connects to the launcher
+  (`tcpClient.c`) and ignores the real keyboard and mouse: `TCP_MAP`'s
+  `Key_<X keysym>` (`Mouse1..3`, `WheelUp/Down`) become SDL 1.2 key and button
+  events through the game's own filter; the mouse's wrapping counter on the
+  pedal axes (`accel`/`brake`) and the right stick (`CSNEO_STICK_SPEED`) become
+  SDL motion events (menu cursor, mouse look); coin, test, service and card go
+  to the emulated I/O board and card reader.
+- **Axis C++.** Without `AXISCPP_DEPLOY` the shim writes
+  `/tmp/csneo-axis-<uid>/etc/axiscpp.conf` naming `csneo2/lib`'s parser and
+  transport.
+- **32-bit stat.** `__xstat`/`__fxstat` go through `stat64` with the inode
+  folded to 32 bits: a FUSE overlay's (the launcher's fuse-overlayfs) are past
+  32 bits, EOVERFLOW ("gfx.wad doesn't have WAD3 id").
+
 ## Batocera
 
 - Rom: `namcoes3/Counterstrike Neo.squashfs` (emulator `linuxloader`); the

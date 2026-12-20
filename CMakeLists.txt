@@ -164,6 +164,7 @@ if(CMAKE_SYSTEM_NAME MATCHES "Linux" AND NOT MINGW AND NOT CMAKE_C_COMPILER MATC
         src/loader/hardware/lindbergh/jvs.c
         src/loader/config/config.c
         src/loader/input/evdevInput.c
+        src/loader/input/tcpInputMode.c
         src/loader/config/gameData.c
         src/loader/config/configIni.c
         src/loader/common/sindenGuns.c
@@ -235,6 +236,13 @@ if(CMAKE_SYSTEM_NAME MATCHES "Linux" AND NOT MINGW AND NOT CMAKE_C_COMPILER MATC
     target_link_libraries(segaapi ${LIBSEGAAPI_LINKER_FLAGS})
     target_link_libraries(segaapi ${PROJECT_SOURCE_DIR}/libs/linux_x86/libFAudio.a)
     target_compile_options(segaapi PRIVATE ${LIBSEGAAPI_C_FLAGS})
+
+    # libcsneo_display.so (Counter Strike NEO, which the loader does not run:
+    # docs/csneo.md): its display shim, store server and TCP input
+    add_library(csneo_display SHARED libs/linux_x86/csneo_display.c src/loader/input/tcpClient.c src/loader/input/tcpInputMode.c)
+    target_include_directories(csneo_display PRIVATE ${PROJECT_SOURCE_DIR}/src/loader)
+    target_compile_options(csneo_display PRIVATE -m32 -fPIC -O1 -Wall -Wno-unused-function)
+    target_link_libraries(csneo_display -m32 -shared dl GL X11 m pthread)
 
     # libcurl.so.4 (WMMT4, WMMT5DX+, absent from Batocera's lib32): the seven
     # functions they import, the loader answering their transfers itself
@@ -322,6 +330,9 @@ if(CMAKE_SYSTEM_NAME MATCHES "Linux" AND NOT MINGW AND NOT CMAKE_C_COMPILER MATC
         ${LOADER64_SO_SRC}
         src/loader/config/iniParser.c
         src/loader/input/evdevFfb.c
+        # evdevFfb hands a force to the launcher when it drives the game (TCP input)
+        src/loader/input/tcpClient.c
+        src/loader/input/tcpInputMode.c
         src/loader/graphics/border.c
         src/loader/graphics/borderFrame.c
         src/loader/graphics/frameScale.c
@@ -479,6 +490,8 @@ elseif(WIN32 OR MINGW OR CMAKE_C_COMPILER MATCHES "mingw")
         src/loader/rawthrills/unity/unityRio2.c
         src/loader/rawthrills/unity/unityMono.c
         src/loader/input/evdevFfb.c
+        src/loader/input/tcpInputMode.c
+        src/loader/input/tcpClient.c
         src/loader/input/wheelSetup.c
         src/loader/config/iniParser.c
         src/minhook/src/buffer.c
@@ -494,7 +507,7 @@ elseif(WIN32 OR MINGW OR CMAKE_C_COMPILER MATCHES "mingw")
     target_link_options(sb3win PRIVATE -s -static -Wl,--export-all-symbols)
     target_link_directories(sb3win PRIVATE "libs/win32")
     target_link_libraries(sb3win -Wl,-Bstatic SDL3 -Wl,-Bdynamic gdi32 user32 shell32 ole32 oleaut32 uuid
-        setupapi hid imm32 version winmm cfgmgr32 advapi32)
+        setupapi hid imm32 version winmm cfgmgr32 advapi32 ws2_32)
 
     add_executable(fnfmega WIN32 src/loader/rawthrills/unity/win/unityLauncher.c)
     target_compile_options(fnfmega PRIVATE -O2 -Wall -municode)
