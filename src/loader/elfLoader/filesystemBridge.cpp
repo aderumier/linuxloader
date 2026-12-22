@@ -5,6 +5,7 @@
 #include "symbolResolver.hpp"
 #include "memoryManager.hpp"
 #include "../log/log.h"
+#include <process.h>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -357,7 +358,10 @@ namespace FileSystemBridge
         if (!path || !buf || bufsiz == 0)
             return -1;
 
-        if (strcmp(path, "/proc/self/exe") == 0)
+        // /proc/self/exe, or /proc/<our pid>/exe (Monopoly: its own folder from getpid's)
+        char ownPid[32];
+        snprintf(ownPid, sizeof(ownPid), "/proc/%lu/exe", (unsigned long)_getpid());
+        if (strcmp(path, "/proc/self/exe") == 0 || strcmp(path, ownPid) == 0)
         {
             const char *elfPath = g_absoluteElfPath.c_str();
             if (elfPath[0] == '\0')
