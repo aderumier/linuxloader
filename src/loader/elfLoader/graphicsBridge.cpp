@@ -99,6 +99,8 @@ namespace GraphicsBridge
         MAP("XSync", bridgeXSync);
         MAP("XFlush", bridgeXFlush);
         MAP("_XFlush", bridgeXFlush);
+        MAP("XDisplayString", bridgeXDisplayString);
+        MAP("XSynchronize", bridgeXSynchronize);
         MAP("_XReply", bridgeXReply);
         MAP("XCreateWindow", bridgeXCreateWindow);
         MAP("XDestroyWindow", bridgeXDestroyWindow);
