@@ -183,6 +183,22 @@ int bridgeXFlush(Display *dpy)
     return 1;
 }
 
+// The display's name (SDL 1.2's X11 driver: Monopoly's built-in SDL copies it)
+char *bridgeXDisplayString(Display *dpy)
+{
+    static char name[] = ":0.0";
+    (void)dpy;
+    return name;
+}
+
+// Synchronous mode: no X server here, the previous after-function (none)
+void *bridgeXSynchronize(Display *dpy, int onoff)
+{
+    (void)dpy;
+    (void)onoff;
+    return NULL;
+}
+
 void bridgeXLockDisplay(Display *dpy)
 {
 }
@@ -1687,9 +1703,13 @@ Display *bridgeXDisplayOfIM(void *im)
     return (Display *)&s_dummyDisplay;
 }
 
-int bridgeXSetLocaleModifiers(const char *mod)
+// The previous modifiers (a string, as Xlib: SDL 1.2 copies the one it reads
+// with NULL; Monopoly's strlen of the former 1 faulted)
+char *bridgeXSetLocaleModifiers(const char *mod)
 {
-    return 1;
+    static char none[] = "";
+    (void)mod;
+    return none;
 }
 
 int bridgeXFilterEvent(Display *dpy, XEvent *event, int num_vars, void *vars)
