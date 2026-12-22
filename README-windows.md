@@ -36,6 +36,7 @@ linuxloader\
   run-bbhd840.bat   games\Big Buck HD Wild 8.40\
   run-bbhr.bat      games\Big Buck Hunter Reloaded\
   run-bbs.bat       games\Big Buck Safari\
+  run-mono.bat      games\Monopoly Arcade\
   run-tc.bat        games\Tokyo Cop\
   run-rr.bat        games\Ring Riders\ (the whole disk)
   run-gctr.bat      games\Gaelco Championship Tuning Race\ (the whole disk)

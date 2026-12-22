@@ -20,6 +20,7 @@
 #define BIG_BUCK_HD_WILD_RT 0xc814b556                           // v08.29
 #define BIG_BUCK_HD_WILD_840_RT 0xbf99bb07                       // v08.40, patched copy (0x2120cafb untouched)
 #define BIG_BUCK_RELOADED_RT 0x66bb1df8                          // g6 bbh2019, patched copy (0x17d3253e untouched)
+#define MONOPOLY_RT 0x2ae1a931                                  // PlayMechanix g5, Feb 12 2015, patched copy (0x6e6cdb6a untouched)
 #define PACMAN_CHOMP_MANIA_RT 0xf841f9e7                         // Raw Thrills, v1.28C
 #define WHEEL_OF_FORTUNE_RT 0x4a739bbd                           // Raw Thrills, g3 engine
 #define DEAL_OR_NO_DEAL_RT 0x7d589b9a                             // Raw Thrills, v01.07.06

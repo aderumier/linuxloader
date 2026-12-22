@@ -25,6 +25,8 @@ extern "C" {
     int bridgeXResizeWindow(Display *dpy, Window win, unsigned int width, unsigned int height);
     int bridgeXSync(Display *dpy, int discard);
     int bridgeXFlush(Display *dpy);
+    char *bridgeXDisplayString(Display *dpy);
+    void *bridgeXSynchronize(Display *dpy, int onoff);
     void bridgeXLockDisplay(Display *dpy);
     void bridgeXUnlockDisplay(Display *dpy);
     void *bridgeXSetErrorHandler(void *handler);
@@ -229,7 +231,7 @@ extern "C" {
     int bridgeXSetICFocus(void *ic, Window w);
     int bridgeXUnsetICFocus(void *ic);
     Display *bridgeXDisplayOfIM(void *im);
-    int bridgeXSetLocaleModifiers(const char *mod);
+    char *bridgeXSetLocaleModifiers(const char *mod);
     int bridgeXFilterEvent(Display *dpy, XEvent *event, int num_vars, void *vars);
     int bridgeXRRQueryVersion(Display *dpy, int *maj, int *min);
     void *bridgeXRRGetScreenInfo(Display *dpy, Window w);
