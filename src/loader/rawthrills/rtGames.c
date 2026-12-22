@@ -1571,6 +1571,92 @@ static const RtIoInput mgpIoInputs[] = {
     {RT_IO_END, 0, 0, 0},
 };
 
+// ---------------------------------------------------------------------------
+// Monopoly (g5 engine, built Feb 12 2015): an older g5 than Big Buck HD
+// Wild, run from a patched copy (libcsv and libozcollide by absolute path).
+// Its HASP HL library is Big Buck HD Wild's at -0x1c98a0, its dongle layer,
+// file check and SDL at -0x11b270, each matched by its bytes. The data/prod
+// files are dongle-encrypted: see rtMono.c for how they are read decrypted.
+
+static const RtSymbol monoSymbols[] = {
+    {"hasp_login", 0x08366620},
+    {"hasp_logout", 0x083666c0},
+    {"hasp_encrypt", 0x083667ac},
+    {"hasp_decrypt", 0x08366898},
+    {"hasp_get_sessioninfo", 0x083671a0},
+    {"hasp_read", 0x08367418},
+    {"hasp_write", 0x083674e4},
+    {"DongleDecrypt", 0x0814b9d0},
+    {"DongleEncrypt", 0x0814ba40},
+    {"DiagCheckAllFiles", 0x08134e30},
+    // Called by the file key setup (0x810b2d0) before anything is read.
+    {"FileKeyInit", 0x0810ae00},
+    // The file check against the efilemaps (path, ...): 0 when it matches.
+    {"CheckFileIntegrity", 0x080a1400},
+    {"SDL_SetVideoMode", 0x0816d9f0},
+    // The io layer, as Big Buck HD Wild's at -0x117020. The backends' table
+    // is at 0x891be20 ({mask, init, quit, loop, state}, 0x54 bytes): the
+    // RIO's loop (mask 2) runs every frame, connected or not.
+    {"io_new_data_present", 0x0813f16f},
+    {"io_input_analog_update", 0x0813f1f0},
+    {"io_get_input_digital", 0x0813f448},
+    {"io_rio_loop", 0x08143bac},
+    // The RIO library under io_rio (Wheel of Fortune's, matched by its
+    // error strings and their order).
+    {"RIO_Connect", 0x08144b62},
+    {"RIO_ConnectEx", 0x08144c81},
+    {"RIO_Connected", 0x08144e10},
+    {"RIO_SendReport", 0x08144e2a},
+    {"RIO_SampleInput", 0x08144f48},
+    // io_spinner's "connected" (its device opened), which attract mode asks
+    // (ATTRACT_SPINNER_MISSING).
+    {"SpinnerConnected", 0x08141eaa},
+    // An operator adjustment's value (group, name): rtMono.c's free play.
+    {"AdjGetValue", 0x0807fc30},
+    {NULL, 0},
+};
+
+static const RtStub monoStubs[] = {
+    {"FileKeyInit", 0},
+    {"CheckFileIntegrity", 0},
+    {"DiagCheckAllFiles", 0},
+    {"SpinnerConnected", 1},
+    // The RIO board is connected and needs no transport: io_rio's state
+    // stays at rest, its slots are fed by the loader (ioInputs).
+    {"RIO_Connect", 0},
+    {"RIO_ConnectEx", 0},
+    {"RIO_Connected", 0},
+    {"RIO_SendReport", 0},
+    {"RIO_SampleInput", 0},
+    {NULL, 0},
+};
+
+// Its switches, the RIO's sources main maps (0x807a245 on).
+enum
+{
+    MONO_IO_COIN0 = 0x14c,    // -> 0x179
+    MONO_IO_COIN1 = 0x14d,    // -> 0x17a
+    MONO_IO_DIAG = 0x150,     // -> 0x178, 0x17f (test, select)
+    MONO_IO_SERVICE = 0x151,  // -> 0x177, 0x180 (service, back)
+    MONO_IO_VOL_UP = 0x152,   // -> 0x175, 0x17d
+    MONO_IO_VOL_DOWN = 0x153, // -> 0x176, 0x17e
+    MONO_IO_START = 0x154,    // -> 0x173, 0x17f (start, select)
+};
+
+static const RtIoInput monoIoInputs[] = {
+    {RT_IO_SWITCH, PLAYER_1, MONO_IO_START, BUTTON_START},
+    {RT_IO_SWITCH, PLAYER_1, MONO_IO_START, BUTTON_1},
+    // (a pad's A in the arcade launcher's layout: TCP input's b5)
+    {RT_IO_SWITCH, PLAYER_1, MONO_IO_START, BUTTON_5},
+    {RT_IO_SWITCH, PLAYER_1, MONO_IO_SERVICE, BUTTON_SERVICE},
+    {RT_IO_SWITCH, SYSTEM, MONO_IO_DIAG, BUTTON_TEST},
+    {RT_IO_SWITCH, PLAYER_1, MONO_IO_VOL_UP, BUTTON_UP},
+    {RT_IO_SWITCH, PLAYER_1, MONO_IO_VOL_DOWN, BUTTON_DOWN},
+    {RT_IO_COIN, 0, MONO_IO_COIN0, 0},
+    {RT_IO_COIN, 1, MONO_IO_COIN1, 0},
+    {RT_IO_END, 0, 0, 0},
+};
+
 // Pac-Man Chomp Mania (statically linked SDL 1.2), v1.28C: Galaga Assault's
 // RIO layer and switch numbers, one player.
 
@@ -2184,6 +2270,27 @@ static const RtGame rtGames[] = {
         .irGunSlotStride = 0xec,
         .irGunButtonSlot = 0x68,
         .frameDraw = rtCrosshairFrameDraw,
+    },
+    {
+        .crc32 = MONOPOLY_RT,
+        .fileCrc32 = 0xfdc89a2c,
+        .envelopeSelfSlot = -1,
+        .symbols = monoSymbols,
+        .haspFeature = 0xffff0000,
+        .haspMemoryFileId = 0xfff2,
+        .rootPath = "/pm",
+        .stubs = monoStubs,
+        .install = rtMonoInstall,
+        .sizeArgument = "-f%dx%d",
+        // "push %ebp; mov %esp,%ebp; sub $0x38,%esp"
+        .ioLoopSymbol = "io_rio_loop",
+        .ioLoopPrologue = 6,
+        .ioInputs = monoIoInputs,
+        .ioDesktop = 1,
+        // The pad's buttons on the switches, its left stick (and the
+        // arrows) on the spinner (rtMono.c).
+        .ioPad = 1,
+        .ioFrame = rtMonoIoFrame,
     },
     {
         .crc32 = PACMAN_CHOMP_MANIA_RT,
