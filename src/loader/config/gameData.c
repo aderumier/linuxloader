@@ -21,6 +21,7 @@ static const GameData gameData[] = {
     {PINK_PANTHER_RT, "Pink Panther Jewel Heist", "pink-panther", "Raw Thrills", "RT-PP", "2020", "768x1360", WORKING, NO_JVS_IO, DIGITAL, 768, 1360, -1, 0, 0, 0, 0, 0, 0, RED},
     {WHEEL_OF_FORTUNE_RT, "Wheel of Fortune", "wheel-of-fortune", "Raw Thrills", "RT-WOF", "2019", "1366x768", WORKING, NO_JVS_IO, SHOOTING, 1366, 768, -1, 0, 0, 0, 0, 0, 0, RED},
     {MONOPOLY_RT, "Monopoly", "monopoly", "Raw Thrills", "RT-MONO", "2015", "1920x1080", WORKING, NO_JVS_IO, DIGITAL, 1920, 1080, -1, 0, 0, 0, 0, 0, 0, RED},
+    {BARREL_OF_MONKEYS_RT, "Barrel of Monkeys", "barrel-of-monkeys", "Raw Thrills", "RT-BOM", "2014", "1920x1080", WORKING, NO_JVS_IO, DIGITAL, 1920, 1080, -1, 0, 0, 0, 0, 0, 0, RED},
     {DEAL_OR_NO_DEAL_RT, "Deal or No Deal", "deal-or-no-deal", "Raw Thrills", "RT-DOND", "2012", "1366x768", WORKING, NO_JVS_IO, DIGITAL, 1366, 768, -1, 0, 0, 0, 0, 0, 0, RED},
     {DEAL_OR_NO_DEAL_UK_RT, "Deal or No Deal UK", "deal-or-no-deal-uk", "Raw Thrills", "RT-DONDUK", "2009", "1366x768", WORKING, NO_JVS_IO, DIGITAL, 1366, 768, -1, 0, 0, 0, 0, 0, 0, RED},
     {DEAL_OR_NO_DEAL_DELUXE_RT, "Deal or No Deal Deluxe", "deal-or-no-deal-deluxe", "Raw Thrills", "RT-DONDDLX", "2012", "1366x768", WORKING, NO_JVS_IO, DIGITAL, 1366, 768, -1, 0, 0, 0, 0, 0, 0, RED},

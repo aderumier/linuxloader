@@ -1657,6 +1657,87 @@ static const RtIoInput monoIoInputs[] = {
     {RT_IO_END, 0, 0, 0},
 };
 
+// ---------------------------------------------------------------------------
+// Barrel of Monkeys (g6 engine, built Oct 6 2014): Monopoly's engine, four
+// months older, run from a patched copy too. Its HASP HL library is
+// Monopoly's at +0x23700, the rest matched by its bytes. Its data/prod files
+// are dongle-encrypted: rtBom.c reads them decrypted (docs/barrel-of-monkeys.md).
+
+static const RtSymbol bomSymbols[] = {
+    {"hasp_login", 0x08389d20},
+    {"hasp_logout", 0x08389dc0},
+    {"hasp_encrypt", 0x08389eac},
+    {"hasp_decrypt", 0x08389f98},
+    {"hasp_get_sessioninfo", 0x0838a8a0},
+    {"hasp_read", 0x0838ab18},
+    {"hasp_write", 0x0838abe4},
+    {"DongleDecrypt", 0x0816f1c0},
+    {"DongleEncrypt", 0x0816f230},
+    // The anti-debug guard (Big Buck HD Wild's): it forks and watches the game.
+    {"TracerGuard", 0x082901c6},
+    {"DiagCheckAllFiles", 0x0813cfa0},
+    // Called by the file key setup (0x8112220) before anything is read.
+    {"FileKeyInit", 0x08111d50},
+    // The file check against the efilemaps (path, ...): 0 when it matches.
+    {"CheckFileIntegrity", 0x0808e590},
+    {"SDL_SetVideoMode", 0x081911e0},
+    {"io_new_data_present", 0x081628e3},
+    {"io_input_analog_update", 0x08162964},
+    {"io_get_input_digital", 0x08162bbc},
+    {"io_rio_loop", 0x081673a4},
+    {"RIO_Connect", 0x0816835a},
+    {"RIO_ConnectEx", 0x08168479},
+    {"RIO_Connected", 0x08168608},
+    {"RIO_SendReport", 0x08168622},
+    {"RIO_SampleInput", 0x08168740},
+    // io_rio's 12 V supply fault, which attract mode shows (RIO_12V_ERROR).
+    {"Rio12vError", 0x08167a65},
+    // An operator adjustment's value (group, name): rtBom.c's free play.
+    {"AdjGetValue", 0x081373a0},
+    {NULL, 0},
+};
+
+static const RtStub bomStubs[] = {
+    {"TracerGuard", 1},
+    {"FileKeyInit", 0},
+    {"CheckFileIntegrity", 0},
+    {"DiagCheckAllFiles", 0},
+    // The RIO board, as Monopoly's: connected, no transport.
+    {"RIO_Connect", 0},
+    {"RIO_ConnectEx", 0},
+    {"RIO_Connected", 0},
+    {"RIO_SendReport", 0},
+    {"RIO_SampleInput", 0},
+    {"Rio12vError", 0},
+    {NULL, 0},
+};
+
+// Its switches, the RIO's sources main maps (0x8062766 on).
+enum
+{
+    BOM_IO_COIN0 = 0x14c,    // -> 0x17b
+    BOM_IO_COIN1 = 0x14d,    // -> 0x17c
+    BOM_IO_DIAG = 0x150,     // -> 0x17a, 0x181 (test, select)
+    BOM_IO_SERVICE = 0x151,  // -> 0x179, 0x182 (service, back)
+    BOM_IO_VOL_UP = 0x152,   // -> 0x177, 0x17f
+    BOM_IO_VOL_DOWN = 0x153, // -> 0x178, 0x180
+    BOM_IO_START = 0x154,    // -> 0x173, 0x181 (the game's one button, select)
+};
+
+static const RtIoInput bomIoInputs[] = {
+    {RT_IO_SWITCH, PLAYER_1, BOM_IO_START, BUTTON_START},
+    {RT_IO_SWITCH, PLAYER_1, BOM_IO_START, BUTTON_1},
+    // (a pad's A in the arcade launcher's layout: TCP input's b5)
+    {RT_IO_SWITCH, PLAYER_1, BOM_IO_START, BUTTON_5},
+    {RT_IO_SWITCH, PLAYER_1, BOM_IO_SERVICE, BUTTON_SERVICE},
+    {RT_IO_SWITCH, SYSTEM, BOM_IO_DIAG, BUTTON_TEST},
+    {RT_IO_SWITCH, PLAYER_1, BOM_IO_VOL_UP, BUTTON_UP},
+    {RT_IO_SWITCH, PLAYER_1, BOM_IO_VOL_DOWN, BUTTON_DOWN},
+    {RT_IO_COIN, 0, BOM_IO_COIN0, 0},
+    {RT_IO_COIN, 1, BOM_IO_COIN1, 0},
+    {RT_IO_END, 0, 0, 0},
+};
+
 // Pac-Man Chomp Mania (statically linked SDL 1.2), v1.28C: Galaga Assault's
 // RIO layer and switch numbers, one player.
 
@@ -2291,6 +2372,24 @@ static const RtGame rtGames[] = {
         // arrows) on the spinner (rtMono.c).
         .ioPad = 1,
         .ioFrame = rtMonoIoFrame,
+    },
+    {
+        .crc32 = BARREL_OF_MONKEYS_RT,
+        .fileCrc32 = 0xb005b13b,
+        .envelopeSelfSlot = -1,
+        .symbols = bomSymbols,
+        .haspFeature = 0xffff0000,
+        .haspMemoryFileId = 0xfff2,
+        .rootPath = "/pm",
+        .stubs = bomStubs,
+        .install = rtBomInstall,
+        .sizeArgument = "-f%dx%d",
+        // "push %ebp; mov %esp,%ebp; sub $0x38,%esp"
+        .ioLoopSymbol = "io_rio_loop",
+        .ioLoopPrologue = 6,
+        .ioInputs = bomIoInputs,
+        .ioDesktop = 1,
+        .ioPad = 1,
     },
     {
         .crc32 = PACMAN_CHOMP_MANIA_RT,
