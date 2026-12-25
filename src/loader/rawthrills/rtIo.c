@@ -161,6 +161,11 @@ typedef struct
 
 static int ioFromDesktop;
 
+int rtIoFromDesktop(void)
+{
+    return ioFromDesktop;
+}
+
 static void *(*ioGetInputAnalog)(int id);
 static void *(*ioGetInputDigital)(int id);
 static void (*ioInputAnalogUpdate)(void *slot, float raw);

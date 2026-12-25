@@ -531,6 +531,27 @@ void rtMonoInstall(const RtGame *game) __attribute__((weak));
 void rtMonoIoFrame(struct JVSIO *io) __attribute__((weak));
 // Barrel of Monkeys' plain files (rtBom.c), the same way.
 void rtBomInstall(const RtGame *game) __attribute__((weak));
+// Its parts for the games of the same engine: every data/prod file read as a
+// plain one (the addresses of the three openers' flag masks), and [Emulation]
+// FREEPLAY over the operator menu's.
+void rtPlainFiles(const char *name, uint32_t first, uint32_t second, uint32_t third);
+void rtPmFreeplay(const char *name);
+// Kung Fu Panda's plain files and six pads (rtKfp.c), the same way.
+void rtKfpInstall(const RtGame *game) __attribute__((weak));
+enum
+{
+    KFP_IO_VOL_UP = 0x152,       // -> 0x17b, 0x183
+    KFP_IO_VOL_DOWN = 0x153,     // -> 0x17c, 0x184
+    KFP_IO_BOTTOM_RIGHT = 0x159, // -> 0x19f
+    KFP_IO_LEFT_BOTTOM = 0x15a,  // -> 0x19d
+    KFP_IO_LEFT_TOP = 0x15b,     // -> 0x19c
+    KFP_IO_RIGHT_BOTTOM = 0x15c, // -> 0x1a0
+    KFP_IO_RIGHT_TOP = 0x15d,    // -> 0x1a1
+    KFP_IO_BOTTOM_LEFT = 0x15e,  // -> 0x19e
+};
+// Whether ioInputs come from the desktop's keys and gamepad, not evdev.
+int rtIoFromDesktop(void);
+int rtKfpIoSwitch(uint16_t io, int held) __attribute__((weak));
 // Tippin' Bloks' controller (rtTb.c), the same way.
 void rtTbInstall(const RtGame *game) __attribute__((weak));
 // Target: Terror's files, JAMMA board, window, clock and crosshairs (rtTt.c),

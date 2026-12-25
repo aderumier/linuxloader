@@ -29,7 +29,7 @@
 #include "../log/log.h"
 
 // The mask of an "and $0xf0000,%reg" at address (length opcode bytes first).
-static void clearMask(uint32_t address, const uint8_t *opcode, size_t length)
+static void clearMask(const char *name, uint32_t address, const uint8_t *opcode, size_t length)
 {
     static const uint8_t mask[] = {0x00, 0x00, 0x0f, 0x00};
     uint8_t *p = (uint8_t *)(uintptr_t)address;
@@ -38,7 +38,7 @@ static void clearMask(uint32_t address, const uint8_t *opcode, size_t length)
 
     if (memcmp(p, opcode, length) != 0 || memcmp(p + length, mask, sizeof(mask)) != 0)
     {
-        log_warn("Barrel of Monkeys: unexpected code at %#x, not patched", address);
+        log_warn("%s: unexpected code at %#x, not patched", name, address);
         return;
     }
 #ifdef _WIN32
@@ -55,6 +55,14 @@ static void clearMask(uint32_t address, const uint8_t *opcode, size_t length)
 #endif
 }
 
+void rtPlainFiles(const char *name, uint32_t first, uint32_t second, uint32_t third)
+{
+    static const uint8_t andEax[] = {0x25}, andEdx[] = {0x81, 0xe2};
+    clearMask(name, first, andEax, sizeof(andEax));
+    clearMask(name, second, andEdx, sizeof(andEdx));
+    clearMask(name, third, andEdx, sizeof(andEdx));
+}
+
 // [Emulation] FREEPLAY over the operator menu's own free play adjustment
 // (playerCost/freeplay, off by default), as Monopoly's (rtMono.c). Not set:
 // the operator menu's.
@@ -67,19 +75,20 @@ static int adjGetValue(const char *group, const char *name)
     return adjGetValueOrig(group, name);
 }
 
+void rtPmFreeplay(const char *name)
+{
+    if (getConfig()->freeplay == -1)
+        return;
+    // "push %ebp; mov %esp,%ebp; sub $0x18,%esp"
+    adjGetValueOrig = rtTrampoline("AdjGetValue", 6);
+    if (!adjGetValueOrig || rtDetour("AdjGetValue", adjGetValue) != 0)
+        log_error("%s: free play not set", name);
+}
+
 void rtBomInstall(const RtGame *game)
 {
-    static const uint8_t andEax[] = {0x25}, andEdx[] = {0x81, 0xe2};
     (void)game;
     desktopKeyboardEnableNumberPad();
-    clearMask(0x0808cf16, andEax, sizeof(andEax));
-    clearMask(0x0808cfda, andEdx, sizeof(andEdx));
-    clearMask(0x0808e992, andEdx, sizeof(andEdx));
-    if (getConfig()->freeplay != -1)
-    {
-        // "push %ebp; mov %esp,%ebp; sub $0x18,%esp"
-        adjGetValueOrig = rtTrampoline("AdjGetValue", 6);
-        if (!adjGetValueOrig || rtDetour("AdjGetValue", adjGetValue) != 0)
-            log_error("Barrel of Monkeys: free play not set");
-    }
+    rtPlainFiles("Barrel of Monkeys", 0x0808cf16, 0x0808cfda, 0x0808e992);
+    rtPmFreeplay("Barrel of Monkeys");
 }
