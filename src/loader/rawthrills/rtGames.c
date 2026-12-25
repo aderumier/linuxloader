@@ -1738,6 +1738,77 @@ static const RtIoInput bomIoInputs[] = {
     {RT_IO_END, 0, 0, 0},
 };
 
+// ---------------------------------------------------------------------------
+// Kung Fu Panda: Dojo Mojo (g6 engine, v02.08): Barrel of Monkeys' engine and
+// HASP HL library, at other addresses. Its data/prod files are dongle-encrypted
+// too: rtKfp.c reads them plain (docs/kung-fu-panda.md).
+
+static const RtSymbol kfpSymbols[] = {
+    {"hasp_login", 0x083c33e0},
+    {"hasp_logout", 0x083c3480},
+    {"hasp_encrypt", 0x083c356c},
+    {"hasp_decrypt", 0x083c3658},
+    {"hasp_get_sessioninfo", 0x083c3f60},
+    {"hasp_read", 0x083c41d8},
+    {"hasp_write", 0x083c42a4},
+    {"DongleDecrypt", 0x0817c5c0},
+    {"DongleEncrypt", 0x0817c630},
+    // As Barrel of Monkeys': the anti-debug guard, the file check of the
+    // operator menu, the file keys (called at 0x811ebd6), the check against
+    // the efilemaps.
+    {"TracerGuard", 0x082c96e6},
+    {"DiagCheckAllFiles", 0x0814af30},
+    {"FileKeyInit", 0x0811e6d0},
+    {"CheckFileIntegrity", 0x080955c0},
+    {"SDL_SetVideoMode", 0x0819e5e0},
+    {"io_new_data_present", 0x0816bb0f},
+    {"io_input_analog_update", 0x0816bb90},
+    {"io_get_input_digital", 0x0816c184},
+    {"io_rio_loop", 0x08170c26},
+    {"RIO_Connect", 0x08175292},
+    {"RIO_ConnectEx", 0x081753b1},
+    {"RIO_Connected", 0x08175540},
+    {"RIO_SendReport", 0x0817555a},
+    {"RIO_SampleInput", 0x08175678},
+    {"Rio12vError", 0x08171306},
+    {"AdjGetValue", 0x08144f90},
+    {NULL, 0},
+};
+
+// Its switches, the RIO's sources main maps. The six pads around the screen
+// are the select switch too (0x185).
+enum
+{
+    KFP_IO_COIN0 = 0x14c,        // -> 0x17f
+    KFP_IO_COIN1 = 0x14d,        // -> 0x180
+    KFP_IO_DIAG = 0x150,         // -> 0x17e, 0x185 (test, select)
+    KFP_IO_SERVICE = 0x151,      // -> 0x17d, 0x186 (service, back)
+    KFP_IO_START0 = 0x154,       // -> 0x177, 0x185
+    KFP_IO_START1 = 0x155,       // -> 0x178, 0x185
+};
+
+static const RtIoInput kfpIoInputs[] = {
+    {RT_IO_SWITCH, PLAYER_1, KFP_IO_START0, BUTTON_START},
+    {RT_IO_SWITCH, PLAYER_2, KFP_IO_START1, BUTTON_START},
+    {RT_IO_SWITCH, PLAYER_1, KFP_IO_SERVICE, BUTTON_SERVICE},
+    {RT_IO_SWITCH, SYSTEM, KFP_IO_DIAG, BUTTON_TEST},
+    {RT_IO_SWITCH, PLAYER_1, KFP_IO_VOL_UP, BUTTON_7},
+    {RT_IO_SWITCH, PLAYER_1, KFP_IO_VOL_DOWN, BUTTON_8},
+    // The left hand's three on the joystick, the right's on the buttons
+    // (the desktop keys and gamepad: rtKfp.c).
+    {RT_IO_SWITCH, PLAYER_1, KFP_IO_LEFT_TOP, BUTTON_UP},
+    {RT_IO_SWITCH, PLAYER_1, KFP_IO_LEFT_TOP, BUTTON_5},
+    {RT_IO_SWITCH, PLAYER_1, KFP_IO_LEFT_BOTTOM, BUTTON_LEFT},
+    {RT_IO_SWITCH, PLAYER_1, KFP_IO_BOTTOM_LEFT, BUTTON_DOWN},
+    {RT_IO_SWITCH, PLAYER_1, KFP_IO_BOTTOM_RIGHT, BUTTON_1},
+    {RT_IO_SWITCH, PLAYER_1, KFP_IO_RIGHT_BOTTOM, BUTTON_2},
+    {RT_IO_SWITCH, PLAYER_1, KFP_IO_RIGHT_TOP, BUTTON_3},
+    {RT_IO_SWITCH, PLAYER_1, KFP_IO_RIGHT_TOP, BUTTON_6},
+    {RT_IO_COIN, 0, KFP_IO_COIN0, 0},
+    {RT_IO_COIN, 1, KFP_IO_COIN1, 0},
+    {RT_IO_END, 0, 0, 0},
+};
+
 // Pac-Man Chomp Mania (statically linked SDL 1.2), v1.28C: Galaga Assault's
 // RIO layer and switch numbers, one player.
 
@@ -2390,6 +2461,25 @@ static const RtGame rtGames[] = {
         .ioInputs = bomIoInputs,
         .ioDesktop = 1,
         .ioPad = 1,
+    },
+    {
+        .crc32 = KUNG_FU_PANDA_RT,
+        .fileCrc32 = 0x42b819e7,
+        .envelopeSelfSlot = -1,
+        .symbols = kfpSymbols,
+        .haspFeature = 0xffff0000,
+        .haspMemoryFileId = 0xfff2,
+        .rootPath = "/pm",
+        .stubs = bomStubs,
+        .install = rtKfpInstall,
+        .sizeArgument = "-f%dx%d",
+        // "push %ebp; mov %esp,%ebp; sub $0x38,%esp"
+        .ioLoopSymbol = "io_rio_loop",
+        .ioLoopPrologue = 6,
+        .ioInputs = kfpIoInputs,
+        .ioDesktop = 1,
+        .ioPad = 1,
+        .ioSwitch = rtKfpIoSwitch,
     },
     {
         .crc32 = PACMAN_CHOMP_MANIA_RT,

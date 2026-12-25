@@ -22,6 +22,7 @@
 #define BIG_BUCK_RELOADED_RT 0x66bb1df8                          // g6 bbh2019, patched copy (0x17d3253e untouched)
 #define MONOPOLY_RT 0x2ae1a931                                  // PlayMechanix g5, Feb 12 2015, patched copy (0x6e6cdb6a untouched)
 #define BARREL_OF_MONKEYS_RT 0x5e46bd4c                         // PlayMechanix g6, Oct 6 2014, patched copy (0x33f0a4a1 untouched)
+#define KUNG_FU_PANDA_RT 0x46bc2e9d                             // PlayMechanix g6, v02.08, Nov 9 2017, patched copy (0x5d713928 untouched)
 #define PACMAN_CHOMP_MANIA_RT 0xf841f9e7                         // Raw Thrills, v1.28C
 #define WHEEL_OF_FORTUNE_RT 0x4a739bbd                           // Raw Thrills, g3 engine
 #define DEAL_OR_NO_DEAL_RT 0x7d589b9a                             // Raw Thrills, v01.07.06
