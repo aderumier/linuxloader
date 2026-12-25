@@ -529,6 +529,8 @@ void rtWofInstall(const RtGame *game) __attribute__((weak));
 // Monopoly's shader prefix and spinner (rtMono.c), the same way.
 void rtMonoInstall(const RtGame *game) __attribute__((weak));
 void rtMonoIoFrame(struct JVSIO *io) __attribute__((weak));
+// Barrel of Monkeys' plain files (rtBom.c), the same way.
+void rtBomInstall(const RtGame *game) __attribute__((weak));
 // Tippin' Bloks' controller (rtTb.c), the same way.
 void rtTbInstall(const RtGame *game) __attribute__((weak));
 // Target: Terror's files, JAMMA board, window, clock and crosshairs (rtTt.c),
