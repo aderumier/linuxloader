@@ -38,6 +38,7 @@ linuxloader\
   run-bbs.bat       games\Big Buck Safari\
   run-mono.bat      games\Monopoly Arcade\
   run-kfp.bat       games\Kung Fu Panda\
+  run-ice.bat       games\Ice Age Icebreaker\
   run-tc.bat        games\Tokyo Cop\
   run-rr.bat        games\Ring Riders\ (the whole disk)
   run-gctr.bat      games\Gaelco Championship Tuning Race\ (the whole disk)

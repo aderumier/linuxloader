@@ -60,6 +60,23 @@ void frameScaleBlackSides(int windowWidth, int windowHeight);
 // the frame's size.
 void frameScaleSetCrop(int x, int y, int width, int height);
 
+// Games drawing several monitors in one frame (Ice Age: Icebreaker's table and
+// its marquee): the window shows a canvas, width x height, fitted in it, with
+// parts of the frame at places of their own, each turned as
+// frameScaleSetRotation() says. All from the bottom left. layout() gives the
+// one for a window of the size given. Scaling is on from the first swap.
+typedef struct FrameLayout
+{
+    int width, height, count;
+    struct
+    {
+        float x, y, w, h;                         // of the frame, as fractions
+        int turns;                                // quarter turns
+        int canvasX, canvasY, canvasW, canvasH;
+    } parts[4];
+} FrameLayout;
+void frameScaleSetLayout(const FrameLayout *(*layout)(int windowWidth, int windowHeight));
+
 // Where the picture sits in the window, as fractions of it: a point x, y of
 // the window (0..1, from the top left) to the same point of the picture.
 // Returns 0 when the point falls outside the picture.

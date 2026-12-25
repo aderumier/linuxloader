@@ -393,7 +393,7 @@ int rtFixImports(const RtGame *game)
     // (frameTurn, Tippin Bloks) always keeps its shape, beside it the bezel
     // or black; the others fill the window.
     frameScaleInit((void *(*)(const char *))rtRealGlProc,
-                   game->frameTurn ? 1 : game->frameAspect[0] || game->fixedFrame ? getConfig()->keepAspectRatio : 0);
+                   game->frameTurn || game->frameLayout ? 1 : game->frameAspect[0] || game->fixedFrame ? getConfig()->keepAspectRatio : 0);
     // A dump's DT_NEEDED is the envelope's (stripped or the cabinet's): the
     // SDL it links is not loaded, and its imports would stay unfound.
     if (game->envelopeGot)
@@ -1102,7 +1102,7 @@ int rtFixImports(const RtGame *game)
     // (frameTurn, Tippin Bloks) always keeps its shape, beside it the bezel
     // or black; the others fill the window.
     frameScaleInit((void *(*)(const char *))dlsym(RTLD_DEFAULT, "glXGetProcAddressARB"),
-                   game->frameTurn ? 1 : game->frameAspect[0] || game->fixedFrame ? getConfig()->keepAspectRatio : 0);
+                   game->frameTurn || game->frameLayout ? 1 : game->frameAspect[0] || game->fixedFrame ? getConfig()->keepAspectRatio : 0);
     for (const char *const *lib = game->extraLibs; lib && *lib; lib++)
         if (!dlopen(*lib, RTLD_NOW | RTLD_GLOBAL))
             log_warn("Raw Thrills: %s: %s", *lib, dlerror());

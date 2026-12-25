@@ -45,6 +45,7 @@
 #define SPACE_INVADERS_FRENZY_RT 0xa3cdb3b6
 #define WORLDS_LARGEST_PACMAN_RT 0x604f0e91                         // Raw Thrills, v1.71
 #define DOODLE_JUMP_RT 0x7ae081d8                                // ICE (Raw Thrills pm platform), v1.28
+#define ICE_AGE_ICEBREAKER_RT 0xb181f68b                         // ICE (PlayMechanix g3), v01.90.00
 #define TIPPIN_BLOKS_RT 0x1b27d8e9                               // ICE (PlayMechanix g3), v1.80 (patched copy)
 #define TARGET_TERROR_GOLD_RT 0x595365af                         // Raw Thrills, 2004 engine, Gold (patched copy)
 #define BIG_BUCK_HUNTER_PRO_RT 0x5251b97d                        // Raw Thrills, v1.25, Rockey envelope removed

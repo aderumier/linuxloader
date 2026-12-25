@@ -477,6 +477,12 @@ static void boxWindow(void)
 }
 #endif
 
+// The size a game of several monitors draws at, given to its GLUT reshape
+// callback (see turnedReshape): the bridge calls none.
+#ifdef _WIN32
+static void frameSizeReshape(void);
+#endif
+
 // Bound in place of the game's glutSwapBuffers import (see rtDump.c): the
 // loader's own glutSwapBuffers is its Lindbergh glut bridge.
 void rtGlutSwapBuffers(void)
@@ -489,6 +495,7 @@ void rtGlutSwapBuffers(void)
     frameBegin(glutGet(GLUT_WINDOW_WIDTH), glutGet(GLUT_WINDOW_HEIGHT));
     bridgeGlutSwapBuffers();
     boxWindow();
+    frameSizeReshape();
 #else
     static void (*real)(void);
     if (!real)
@@ -812,9 +819,24 @@ static void turnedReshape(int width, int height)
         gameReshape(g->frameTurnWidth, g->frameTurnHeight);
 }
 
+#ifdef _WIN32
+static int reshapePending;
+
+static void frameSizeReshape(void)
+{
+    if (!reshapePending || !gameReshape || !rtCurrentGame()->frameLayout)
+        return;
+    reshapePending = 0;
+    turnedReshape(0, 0);
+}
+#endif
+
 static void reshapeFunc(void (*callback)(int, int))
 {
     gameReshape = callback;
+#ifdef _WIN32
+    reshapePending = 1;
+#endif
 #ifdef _WIN32
     bridgeGlutReshapeFunc(callback ? turnedReshape : NULL);
 #else
@@ -873,7 +895,7 @@ void *rtFrameOverride(const char *name)
         return (void *)enterGameMode;
     if (g && g->glutGameModeWindow && !strcmp(name, "glutGameModeString"))
         return (void *)gameModeString;
-    if (g && g->frameTurn && !getConfig()->rotateVertical && !strcmp(name, "glutReshapeFunc"))
+    if (g && ((g->frameTurn && !getConfig()->rotateVertical) || g->frameLayout) && !strcmp(name, "glutReshapeFunc"))
         return (void *)reshapeFunc;
     if (!g || !g->fixedFrame || strcmp(name, "SDL_SetVideoMode") != 0)
         return NULL;
@@ -1071,6 +1093,11 @@ void rtInstallVideo(const RtGame *game)
         frameScaleSetRotation(game->frameTurn);
         printf("Raw Thrills: the %dx%d frame turned upright in the window\n", game->frameTurnWidth,
                game->frameTurnHeight);
+    }
+    if (game->frameLayout)
+    {
+        frameScaleSetFrame(game->frameTurnWidth, game->frameTurnHeight, NULL);
+        frameScaleSetLayout(game->frameLayout);
     }
     // The game draws its own picture, at the size of the hole: the window,
     // the screen's size, gets it scaled there under the bezel.
