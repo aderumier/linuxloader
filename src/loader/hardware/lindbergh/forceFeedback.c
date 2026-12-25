@@ -211,19 +211,19 @@ void sdlFfbDriveboard(const unsigned char *buffer, size_t count)
     }
 }
 
-void ffb_output(const unsigned char *buffer, size_t count)
+// After Burner Climax: the stick's vibration motor is the I/O board's output
+// 0x40, on while a hit shakes the plane.
+void sdlFfbAbcOutput(unsigned char index, unsigned char value)
 {
-    /*     printf("FFB output: count=%zu, data:", count);
-        for (size_t i = 0; i < count; ++i)
-            printf(" 0x%02x", buffer[i]);
-        printf("\n"); */
+    static int on = 0;
+    int now = (value & 0x40) != 0;
 
-    if (count > 0)
-    {
-        if (buffer[0] & 0x40)
-        {
-            // printf("GPO: ABC Vibration triggered (bit 6 set)\n");
-            // sdlFfbRumble(1.0f, 1.0f, 120);
-        }
-    }
+    if (index != 0 || now == on)
+        return;
+    on = now;
+    // stopped by the game; at most 5 s
+    if (on)
+        sdlFfbRumble(1.0f, 1.0f, 5000);
+    else
+        sdlFfbRumble(0.0f, 0.0f, 1);
 }
