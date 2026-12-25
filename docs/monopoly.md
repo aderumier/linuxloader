@@ -54,14 +54,52 @@ the folder is assembled from three sources:
        turned the "Pick your piece" skyline cyan. Both read the packed
        texture; shader100b rewritten in the 1.40 style.
 
+     - `include/common_light.gls`, `include/vert_light.gls`: the lit shaders
+       (`shader3`, `shader5`) took `pow(0, 0)` = NaN on NVIDIA (a zero
+       `nDotHV` with a zero `uSpecExponent`, or a zero spot dot), which turned
+       every lit object black (the "Pick your piece" tokens). The base is
+       clamped: `pow(max(nDotHV, 0.0001), max(uSpecExponent, 0.0001))` (4
+       calls) and `pow(max(spotdot, 0.0001), uLights[i].pos.a)` (2 calls).
+
      All shaders then load (no "Failed to load shader" in gamelog.txt).
    - `prod/headers/core_statemachines_datatypes.h`: the decrypted one is a
      reconstruction with 80 of its 103 param structs as
      `char unresolved_fields[4096]` placeholders (those program commands
-     get no arguments: the "Pick your piece" hover box, SCALE_BOUNDS
+     are dropped: the "Pick your piece" hover box, SCALE_BOUNDS
      unresolved, grew until the screen was yellow). Replaced by Jurassic
      Park's real header (`g5/g5engine/src/g5/`), with the reconstruction's
      31 Monopoly-only structs appended before its `#endif`.
+
+     A placeholder does not just lose the arguments: the program line is
+     dropped at load (no exec, no log), so the command never runs. The dice
+     were the proof: `DICE_SPLINE` and `SET_PROJSHAD` (diceL/diceR.txt) were
+     dropped, the dice actors were created but never moved, sat at the
+     origin with a 0.56 bounding sphere and were frustum-culled, so no dice
+     ever drew. Real layouts, read from the handlers (the command table at
+     0x8ac4b0..: name, the parameter struct name 0x20 after it, the handler
+     pointer 0x68 after the name) and the programs' arguments, for the
+     placeholders the data uses:
+
+     ```c
+     typedef struct { char spline1[64]; char spline2[64]; char spline3[64]; char spline4[64]; float speed; int loop; int gcol; int pkill; } SM_DiceSpline_Params;
+     typedef struct { int enable; float a; float b; float c; float d; } SM_SetProjShad_Params;
+     typedef struct { char hop1[64]; char hop2[64]; char hop3[64]; char hop4[64]; char corner[64]; char land[64]; float speed; float blendFrames; int loop; int blendOut; int snap; int sync; int realtime; } SM_AnimPiece_Params;
+     typedef struct { float speed; char label[64]; } SM_ArrowHead_Params;
+     typedef struct { int a; int b; } SM_AttractInit_Params;
+     typedef struct { char label1[64]; char label2[64]; char label3[64]; } SM_BrOnMonopType_Params;
+     typedef struct { int numGames; char label[64]; } SM_BrOnNumGames_Params;
+     typedef struct { char label1[64]; char label2[64]; char label3[64]; char label4[64]; char label5[64]; } SM_BrOnNumHouses_Params;
+     typedef struct { char label1[64]; char label2[64]; char label3[64]; } SM_BrOnZipType_Params;
+     typedef struct { int a; int b; } SM_DbgPlaceTick_Params;
+     typedef struct { int value; } SM_DbgPointer_Params;
+     typedef struct { int a; int b; int c; int d; int e; float f; int g; } SM_GameSndDuckChannel_Params;
+     typedef struct { int on; int off; } SM_SetGlowTrig_Params;
+     typedef struct { int a; int b; } SM_ShowResultTrig_Params;
+     ```
+
+     The other placeholders (AttachToTxtActor, BttnThrob, ConfItem,
+     GameCommon, RunProgWithParamsPtr, Swipe2/3, TextSize, Travel,
+     UseSolidTex, VideoLoop) are used by no program and stay as they are.
 
 ## Loader side (rtMono.c, rtGames.c)
 
