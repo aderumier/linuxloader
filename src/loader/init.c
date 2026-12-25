@@ -644,6 +644,8 @@ void initMain(char *configPath, char *controlsPath)
 
     if (initJVS() != 0)
         exit(1);
+    if (gGrp == GROUP_ABC)
+        setJVSGpoHandler(sdlFfbAbcOutput);
     log_info("JVS initialized");
 
     if (initSecurityBoard() != 0)
