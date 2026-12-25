@@ -30,6 +30,7 @@ static const GameData gameData[] = {
     {ANGRY_BIRDS_RT, "Angry Birds Arcade", "angry-birds", "Raw Thrills", "RT-AB", "2016", "768x1360", WORKING, NO_JVS_IO, SHOOTING, 768, 1360, -1, 0, 0, 0, 0, 0, 0, RED},
     {MOTOGP_RT, "MotoGP", "motogp", "Raw Thrills", "RT-MGP", "2016", "1360x768", NOT_WORKING, NO_JVS_IO, DRIVING, 1360, 768, -1, 0, 0, 0, 0, 0, 0, RED},
     {DOODLE_JUMP_RT, "Doodle Jump", "doodle-jump", "ICE", "ICE-DJ", "2012", "1366x768", WORKING, NO_JVS_IO, DIGITAL, 1366, 768, -1, 0, 0, 0, 0, 0, 0, RED},
+    {ICE_AGE_ICEBREAKER_RT, "Ice Age: Icebreaker", "ice-age-icebreaker", "ICE", "ICE-IA", "2013", "1366x768", WORKING, NO_JVS_IO, DIGITAL, 1366, 768, -1, 0, 0, 0, 0, 0, 0, RED},
     {TIPPIN_BLOKS_RT, "Tippin' Bloks", "tippin-bloks", "ICE", "ICE-TB", "2018", "1366x768", WORKING, NO_JVS_IO, DIGITAL, 1366, 768, -1, 0, 0, 0, 0, 0, 0, RED},
     {TARGET_TERROR_GOLD_RT, "Target: Terror Gold", "target-terror-gold", "Raw Thrills", "RT-TTG", "2004", "640x480", WORKING, NO_JVS_IO, SHOOTING, 640, 480, -1, 0, 0, 0, 0, 0, 0, RED},
     {NIRIN_ES1, "Nirin", "nirin", "Namco ES1", "NRN100", "2009", "1360x768", WORKING, NAMCO_NA_JV, DRIVING, 1360, 768, -1, 0, 0, 0, 0, 0, 0, RED},

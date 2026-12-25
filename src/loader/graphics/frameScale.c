@@ -44,6 +44,14 @@ void frameScaleSetRotation(int turns)
     quarterTurns = turns;
 }
 
+static const FrameLayout *(*frameLayout)(int, int);
+static const FrameLayout *currentLayout; // the last present's
+
+void frameScaleSetLayout(const FrameLayout *(*layout)(int, int))
+{
+    frameLayout = layout;
+}
+
 static int cropX, cropY, cropWidth, cropHeight; // shown part of the frame (width 0: all)
 
 void frameScaleSetCrop(int x, int y, int width, int height)
@@ -308,10 +316,19 @@ static int activate(void)
     return 1;
 }
 
-// The frame (source, a framebuffer), turned a quarter turn (or not),
-// drawn into the window's back buffer at x, y, w x h: copied to a texture, drawn as a quad
-// with the fixed pipeline, the game's state put back after.
-static void drawTurned(GLuint source, int x, int y, int w, int h)
+// One quad of drawQuads(): a part of the frame (0..1, from its bottom left),
+// turned, at x, y, w x h of the window's back buffer.
+typedef struct
+{
+    float left, bottom, width, height;
+    int turns;
+    int x, y, w, h;
+} FrameQuad;
+
+// The frame (source, a framebuffer) drawn into the window's back buffer:
+// copied to a texture, drawn as quads with the fixed pipeline, the game's
+// state put back after.
+static void drawQuads(GLuint source, const FrameQuad *quads, int count)
 {
     static GLuint texture, framebuffer;
     GLint program = 0, activeTexture = GL_TEXTURE0, bound = 0;
@@ -364,7 +381,6 @@ static void drawTurned(GLuint source, int x, int y, int w, int h)
     glad_glPushMatrix();
     glad_glLoadIdentity();
 
-    glad_glViewport(x, y, w, h);
     glad_glDisable(GL_DEPTH_TEST);
     glad_glDisable(GL_STENCIL_TEST);
     glad_glDisable(GL_BLEND);
@@ -380,14 +396,19 @@ static void drawTurned(GLuint source, int x, int y, int w, int h)
     // frame's points shown there.
     static const float corner[4][2] = {{-1.f, -1.f}, {1.f, -1.f}, {1.f, 1.f}, {-1.f, 1.f}};
     static const float frameCorner[4][2] = {{0.f, 0.f}, {1.f, 0.f}, {1.f, 1.f}, {0.f, 1.f}};
-    int shift = quarterTurns > 0 ? 1 : quarterTurns < 0 ? 3 : 0;
-    glad_glBegin(GL_QUADS);
-    for (int i = 0; i < 4; i++)
+    for (const FrameQuad *q = quads; q < quads + count; q++)
     {
-        glad_glTexCoord2f(frameCorner[(i + shift) % 4][0], frameCorner[(i + shift) % 4][1]);
-        glad_glVertex2f(corner[i][0], corner[i][1]);
+        int shift = q->turns & 3;
+        glad_glViewport(q->x, q->y, q->w, q->h);
+        glad_glBegin(GL_QUADS);
+        for (int i = 0; i < 4; i++)
+        {
+            const float *from = frameCorner[(i + shift) % 4];
+            glad_glTexCoord2f(q->left + from[0] * q->width, q->bottom + from[1] * q->height);
+            glad_glVertex2f(corner[i][0], corner[i][1]);
+        }
+        glad_glEnd();
     }
-    glad_glEnd();
 
     glad_glMatrixMode(GL_MODELVIEW);
     glad_glPopMatrix();
@@ -403,6 +424,32 @@ static void drawTurned(GLuint source, int x, int y, int w, int h)
     glad_glPopAttrib();
 }
 
+// The whole frame, turned a quarter turn (or not), at x, y, w x h.
+static void drawTurned(GLuint source, int x, int y, int w, int h)
+{
+    FrameQuad quad = {0.f, 0.f, 1.f, 1.f, quarterTurns, x, y, w, h};
+    drawQuads(source, &quad, 1);
+}
+
+// The parts of a layout, whose canvas is at dest in the window.
+static void drawLayout(GLuint source, int areaX, int areaY)
+{
+    FrameQuad quads[4];
+    double scaleX = (double)dest.w / currentLayout->width, scaleY = (double)dest.h / currentLayout->height;
+    int count = currentLayout->count < 4 ? currentLayout->count : 4;
+
+    for (int i = 0; i < count; i++)
+        quads[i] = (FrameQuad){
+            currentLayout->parts[i].x, currentLayout->parts[i].y, currentLayout->parts[i].w,
+            currentLayout->parts[i].h, currentLayout->parts[i].turns,
+            areaX + dest.x + (int)(currentLayout->parts[i].canvasX * scaleX + 0.5),
+            areaY + dest.y + (int)(currentLayout->parts[i].canvasY * scaleY + 0.5),
+            (int)(currentLayout->parts[i].canvasW * scaleX + 0.5),
+            (int)(currentLayout->parts[i].canvasH * scaleY + 0.5),
+        };
+    drawQuads(source, quads, count);
+}
+
 int frameScalePresent(int areaX, int areaY, int windowWidth, int windowHeight, int border,
                       float whiteBorderPercentage, float blackBorderPercentage)
 {
@@ -414,9 +461,10 @@ int frameScalePresent(int areaX, int areaY, int windowWidth, int windowHeight, i
         renderHeight = windowHeight;
         return 0;
     }
-    if (!active && quarterTurns)
+    currentLayout = frameLayout ? frameLayout(windowWidth, windowHeight) : NULL;
+    if (!active && (quarterTurns || currentLayout))
     {
-        // A turned frame never fits the window as it is.
+        // A turned (or taken apart) frame never fits the window as it is.
         if (++mismatches >= 2)
         {
             failed = !activate();
@@ -452,7 +500,7 @@ int frameScalePresent(int areaX, int areaY, int windowWidth, int windowHeight, i
         return 0;
     }
 
-    if (!quarterTurns && cropWidth <= 0 && viewportWidth == windowWidth && viewportHeight == windowHeight &&
+    if (!quarterTurns && !currentLayout && cropWidth <= 0 && viewportWidth == windowWidth && viewportHeight == windowHeight &&
         (renderWidth != windowWidth || renderHeight != windowHeight))
         resizeFrame(windowWidth, windowHeight);
 
@@ -495,6 +543,11 @@ int frameScalePresent(int areaX, int areaY, int windowWidth, int windowHeight, i
         srcW = frameW = cropWidth;
         srcH = frameH = cropHeight;
     }
+    if (currentLayout)
+    {
+        frameW = currentLayout->width;
+        frameH = currentLayout->height;
+    }
     if (keepAspectRatio)
     {
         if ((double)hw * frameH > (double)hh * frameW)
@@ -516,7 +569,9 @@ int frameScalePresent(int areaX, int areaY, int windowWidth, int windowHeight, i
     // is drawn into it as a quad, as a turned one is.
     GLint windowSamples = 0;
     glad_glGetIntegerv(GL_SAMPLES, &windowSamples);
-    if (quarterTurns || (windowSamples > 0 && !(cropWidth > 0 && cropHeight > 0)))
+    if (currentLayout)
+        drawLayout(source, areaX, areaY);
+    else if (quarterTurns || (windowSamples > 0 && !(cropWidth > 0 && cropHeight > 0)))
         drawTurned(source, areaX + dest.x, areaY + dest.y, dest.w, dest.h);
     else
         glad_glBlitFramebuffer(srcX, srcY, srcX + srcW, srcY + srcH, areaX + dest.x, areaY + dest.y,
@@ -584,6 +639,28 @@ int frameScaleWindowToGame(float *x, float *y)
     // dest is from the bottom left, x and y from the top left.
     px = (*x * dest.windowWidth - dest.x) / dest.w;
     py = (*y * dest.windowHeight - (dest.windowHeight - dest.y - dest.h)) / dest.h;
+    // A layout: the point of the frame in the part there.
+    if (currentLayout)
+    {
+        float cx = px * currentLayout->width, cy = (1.f - py) * currentLayout->height;
+        for (int i = 0; i < currentLayout->count; i++)
+        {
+            float u = (cx - currentLayout->parts[i].canvasX) / currentLayout->parts[i].canvasW;
+            float v = (cy - currentLayout->parts[i].canvasY) / currentLayout->parts[i].canvasH, t;
+            if (u < 0.f || u > 1.f || v < 0.f || v > 1.f)
+                continue;
+            for (int turns = currentLayout->parts[i].turns & 3; turns; turns--)
+            {
+                t = u;
+                u = 1.f - v;
+                v = t;
+            }
+            *x = currentLayout->parts[i].x + u * currentLayout->parts[i].w;
+            *y = 1.f - (currentLayout->parts[i].y + v * currentLayout->parts[i].h);
+            return 1;
+        }
+        return 0;
+    }
     // A 4:3 game's picture in the middle of its frame (frameScaleSetAspect):
     // that box's point.
     if (boxWidth > 0.f)

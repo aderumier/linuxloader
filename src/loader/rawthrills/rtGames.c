@@ -1918,6 +1918,74 @@ static const RtIoInput tbRioSwitches[] = {
     {RT_IO_END, 0, 0, 0},
 };
 
+// Ice Age: Icebreaker (ICE, PlayMechanix g3 engine), v01.90.00: Wheel of
+// Fortune's engine, stripped but normally linked, its data plain. Two
+// players; the RIO board has the switches and the two ticket dispensers
+// (see rtIce.c).
+static const RtPathAlias iceRootAliases[] = {{"/iceageuser", "iceageuser"}, {NULL, NULL}};
+
+static const RtSymbol iceSymbols[] = {
+    {"hasp_login", 0x081de990},
+    {"hasp_logout", 0x081dea30},
+    {"hasp_encrypt", 0x081deb1c},
+    {"hasp_decrypt", 0x081dec08},
+    {"hasp_read", 0x081df788},
+    {"hasp_write", 0x081df854},
+    {"hasp_get_sessioninfo", 0x081df510},
+    {"DongleEncrypt", 0x081dd850},
+    {"DongleDecrypt", 0x081dd7e0},
+    {"DongleMemRead", 0x081de410},
+    {"DongleChecksum", 0x081c1cb8},
+    {"TracerGuard", 0x081bac0c},
+    // The RIO's opening (the USB device and its two threads), its status,
+    // and the output queue its thread empties.
+    {"RIO_Connect", 0x082feabe},
+    {"RIO_Connected", 0x082fedca},
+    {"RIO_QueueReport", 0x083016a7},
+    {"RIO_ProcessCallbacks", 0x082fef90},
+    // The game's switch callback, the same for the switches of its table
+    // (0x85aa0c0), and the ticket dispensers'.
+    {"ice_switch_event", 0x08083274},
+    {"ice_ticket_event", 0x0808338b},
+    {"RIO_SampleInput", 0x082fef02},
+    // The hit pads: the module's start (a thread per USB board) and frame,
+    // a pad's last hit (player, position, force), and whether it is there.
+    {"io_hitpad_init", 0x08320bd4},
+    {"io_hitpad_loop", 0x08320c9d},
+    {"hitpad_get", 0x083210fc},
+    {"hitpad_connected", 0x0832116c},
+    // The process asking the operator's server for the revenue share. It
+    // reads its argument again after each wait, when the scheduler has
+    // written over it: a wait of more than one turn, as without a server,
+    // ends in "LOCKUP: -11999" and the game's shutdown path, for ever.
+    {"RevenueShareProc", 0x080f106b},
+    {NULL, 0},
+};
+
+static const RtStub iceStubs[] = {
+    {"TracerGuard", 1},
+    {"RIO_Connect", 0},
+    {"RIO_Connected", 0},
+    {"RIO_QueueReport", 0},
+    {"io_hitpad_init", 0},
+    {"io_hitpad_loop", 0},
+    {"hitpad_connected", 1},
+    {"RevenueShareProc", 0},
+    {NULL, 0},
+};
+
+static const RtIoInput iceRioSwitches[] = {
+    {RT_IO_SWITCH, PLAYER_1, 0x07, BUTTON_START},
+    {RT_IO_SWITCH, PLAYER_2, 0x08, BUTTON_START},
+    {RT_IO_SWITCH, PLAYER_1, WOF_SW_SERVICE, BUTTON_SERVICE},
+    {RT_IO_SWITCH, SYSTEM, WOF_SW_TEST, BUTTON_TEST},
+    {RT_IO_SWITCH, PLAYER_1, WOF_SW_VOL_UP, BUTTON_UP},
+    {RT_IO_SWITCH, PLAYER_1, WOF_SW_VOL_DOWN, BUTTON_DOWN},
+    {RT_IO_COIN, 0, WOF_SW_COIN1, 0},
+    {RT_IO_COIN, 1, WOF_SW_COIN2, 0},
+    {RT_IO_END, 0, 0, 0},
+};
+
 // Jurassic Park's renderer: its viewports, render targets, frame grabs and
 // screen-space shaders are sized from the real screen (see layoutRealSize).
 static const char *const jpLayoutRealSize[] = {
@@ -3067,6 +3135,29 @@ static const RtGame rtGames[] = {
         // its settings and audits are written by absolute path): the data
         // files are opened relative to it.
         .workDir = "data",
+    },
+    {
+        .crc32 = ICE_AGE_ICEBREAKER_RT,
+        .envelopeSelfSlot = -1,
+        .symbols = iceSymbols,
+        .haspFeature = 0xffff0000,
+        .haspMemoryFileId = 0xfff2,
+        .stubs = iceStubs,
+        .install = rtIceInstall,
+        .glutGameModeWindow = 1,
+        .rioSwitches = iceRioSwitches,
+        .rioDesktopKeys = 1,
+        .rioEventSymbol = "ice_switch_event",
+        // "push %ebp; mov %esp,%ebp; sub $0x38,%esp"
+        .ioLoopSymbol = "RIO_ProcessCallbacks",
+        .ioLoopPrologue = 6,
+        // Its two monitors, 1024x768 and 640x480 to its right, at twice
+        // their size (they are fitted in the window after).
+        .frameTurnWidth = 3328,
+        .frameTurnHeight = 1536,
+        .frameLayout = rtIceFrameLayout,
+        .rootPath = "/g3",
+        .rootAliases = iceRootAliases,
     },
     {
         .crc32 = TIPPIN_BLOKS_RT,

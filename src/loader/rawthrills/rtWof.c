@@ -186,12 +186,17 @@ static int spinnerUsbRead(void *handle, int endpoint, char *buffer, int size, in
     return 4;
 }
 
+void rtDongleRecordInstall(void)
+{
+    dongleChecksum = (uint32_t (*)(const void *, int))rtSymbol("DongleChecksum");
+    if (rtDetour("DongleMemRead", dongleMemRead) != 0)
+        log_warn("Raw Thrills: cannot hook the dongle memory read");
+}
+
 void rtWofInstall(const RtGame *game)
 {
     (void)game;
-    dongleChecksum = (uint32_t (*)(const void *, int))rtSymbol("DongleChecksum");
-    if (rtDetour("DongleMemRead", dongleMemRead) != 0)
-        log_warn("Raw Thrills: cannot hook Wheel of Fortune's dongle memory read");
+    rtDongleRecordInstall();
 #ifdef __linux__
     stickMapped = inputAxisMapped("ANALOGUE_3");
 #endif

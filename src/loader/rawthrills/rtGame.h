@@ -382,6 +382,10 @@ typedef struct RtGame
     // (sizeArgument), its only one, whatever [Display] says.
     int frameTurn;
     uint16_t frameTurnWidth, frameTurnHeight;
+    // GLUT games drawing several monitors in one frame: drawn at
+    // frameTurnWidth x frameTurnHeight, its parts laid out in the window as
+    // this says for the window's size (frameScaleSetLayout).
+    const struct FrameLayout *(*frameLayout)(int windowWidth, int windowHeight);
     // Games opening their window in GLUT's game mode at the cabinet's
     // resolution: a window at [Display]'s size instead (see rtFrame.c).
     int glutGameModeWindow;
@@ -526,6 +530,11 @@ typedef struct RtGame
 // Wheel of Fortune's own hooks (rtWof.c), its descriptor's install. Weak:
 // the launcher links the descriptors without them (NULL there, never called).
 void rtWofInstall(const RtGame *game) __attribute__((weak));
+// The blank dongle record Wheel of Fortune's engine boots with (rtWof.c):
+// DongleMemRead and DongleChecksum answered.
+void rtDongleRecordInstall(void);
+void rtIceInstall(const RtGame *game) __attribute__((weak));
+const struct FrameLayout *rtIceFrameLayout(int windowWidth, int windowHeight) __attribute__((weak));
 // Monopoly's shader prefix and spinner (rtMono.c), the same way.
 void rtMonoInstall(const RtGame *game) __attribute__((weak));
 void rtMonoIoFrame(struct JVSIO *io) __attribute__((weak));
