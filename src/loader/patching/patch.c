@@ -500,6 +500,9 @@ int initPatch()
             {
                 detourFunction(0x0804e244, gl_ProgramStringARB);
             }
+            // Its boot code always sets the super deluxe cabinet, whose motor drive it waits for
+            // forever (INITIALIZING CABINET ...): a cabinet that does not move
+            detourFunction((size_t)findStaticFnAddr("_Z24is_config_cabinet_movingv"), stubRetZero);
             // Disable Controllers
             detourFunction((size_t)findStaticFnAddr("_Z11init_io_usbv"), stubReturn);
             detourFunction((size_t)findStaticFnAddr("_Z11ctrl_io_usbv"), stubReturn);
@@ -526,6 +529,9 @@ int initPatch()
             {
                 detourFunction(0x0804e24c, gl_ProgramStringARB);
             }
+            // Its boot code always sets the super deluxe cabinet, whose motor drive it waits for
+            // forever (INITIALIZING CABINET ...): a cabinet that does not move
+            detourFunction((size_t)findStaticFnAddr("_Z24is_config_cabinet_movingv"), stubRetZero);
             // Disable Controllers
             detourFunction((size_t)findStaticFnAddr("_Z11init_io_usbv"), stubReturn);
             detourFunction((size_t)findStaticFnAddr("_Z11ctrl_io_usbv"), stubReturn);
